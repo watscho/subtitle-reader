@@ -49,6 +49,10 @@ curl -fL https://models.silero.ai/models/tts/en/v3_en.pt -o .silero/v3_en.pt
 
 The development app is built at `build/Subtitle Reader.app` and reads its models from `.silero/` in the project. To make a portable disk image, run `./package.sh /path/to/standalone-python` with a Python Build Standalone distribution matching the development runtime.
 
+## License
+
+The Subtitle Reader application code and project documentation are available under the [MIT License](LICENSE). Copyright © 2026 Vacho Aivazov.
+
 ## Third-party credits
 
 Audio is synthesized by [Silero Models](https://github.com/snakers4/silero-models). The original Russian and English models are bundled under **CC BY-NC-SA 4.0** for noncommercial use. The installer also contains CPython, Python Build Standalone, PyTorch, and their dependencies. See the [third-party notices](Licenses/README.md) for licenses and where their full texts are shipped.
