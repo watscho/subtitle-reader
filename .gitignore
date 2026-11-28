@@ -1,0 +1,6 @@
+.DS_Store
+/build/
+/.silero/
+__pycache__/
+*.pyc
+/test-frames/*.png

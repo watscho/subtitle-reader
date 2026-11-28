@@ -1,0 +1,407 @@
+import AppKit
+import ScreenCaptureKit
+import SwiftUI
+
+@main
+struct SubtitleReaderApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var reader = Reader()
+
+    var body: some Scene {
+        WindowGroup("Озвучка субтитров") {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Озвучка субтитров").font(.title2).fontWeight(.semibold)
+                Text("Открой PS Remote Play и включи русские субтитры в игре.")
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Button("Старт") { reader.startSavedRegion() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(reader.savedRegion == nil || reader.isBusy || reader.isRunning)
+                    Button(reader.savedRegion == nil ? "Выбрать область" : "Сменить область") {
+                        reader.selectRegion()
+                    }
+                    .disabled(reader.isBusy)
+                    Button("Стоп") { reader.stop() }
+                        .disabled(!reader.isRunning)
+                    Button("Проверить голос") { reader.previewVoice() }
+                        .disabled(reader.isBusy || reader.isRunning)
+                }
+
+                HStack {
+                    Picker("Голос", selection: Binding(get: { reader.speaker }, set: reader.setSpeaker)) {
+                        ForEach(reader.availableSpeakers, id: \.self) { speaker in
+                            Text(speaker.title).tag(speaker)
+                        }
+                    }
+                    Spacer()
+                    Button(reader.replayButtonTitle) { reader.repeatLastSubtitle() }
+                        .disabled(reader.isBusy || reader.queue.lastCompleted == nil)
+                        .help(reader.replayButtonHelp)
+                }
+
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Скорость")
+                        Slider(value: Binding(get: { reader.voiceSettings.speed }, set: reader.setSpeed),
+                               in: VoiceSettings.speedRange, step: 0.01) {
+                            Text("Скорость")
+                        }
+                        Text(reader.voiceSettings.speed.formatted(.number.precision(.fractionLength(2))) + "×")
+                            .monospacedDigit()
+                    }
+                    GridRow {
+                        Text("Громкость")
+                        Slider(value: Binding(get: { reader.voiceSettings.volume }, set: reader.setVolume),
+                               in: VoiceSettings.volumeRange, step: 0.01) {
+                            Text("Громкость")
+                        }
+                        Text(reader.voiceSettings.volume.formatted(.percent.precision(.fractionLength(0))))
+                            .monospacedDigit()
+                    }
+                }
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text(reader.status).textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    if reader.queue.count > 0 {
+                        Text("В очереди: \(reader.queue.count)").monospacedDigit()
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                Text(reader.subtitle.isEmpty ? "Здесь появится последняя реплика" : reader.subtitle)
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                    .padding(12)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .padding(24)
+            .frame(minWidth: 465)
+        }
+        .windowResizability(.contentSize)
+        .defaultSize(width: 490, height: 325)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+@MainActor
+final class Reader: ObservableObject {
+    @Published private(set) var status = "Выдели на экране только полосу субтитров."
+    @Published private(set) var subtitle = ""
+    @Published private(set) var isBusy = false
+    @Published private(set) var isRunning = false
+    @Published private(set) var savedRegion = SavedRegion.load()
+    @Published private(set) var voiceSettings = VoiceSettings.load()
+    @Published private(set) var queue = SubtitleQueue()
+
+    private let selector = RegionSelector()
+    private let voice = SubtitleVoice()
+    private var stream: SCStream?
+    private var capture: SubtitleCapture?
+    private var sessionID = UUID()
+    private var previewID = UUID()
+    private var activePreview: (stream: SCStream, capture: SubtitleCapture)?
+    private var replayHotKey: ReplayHotKey?
+    private var currentSubtitle: SubtitleQueue.Item?
+    private var pace = SubtitlePace()
+    private var paceTask: Task<Void, Never>?
+
+    var replayButtonTitle: String {
+        replayHotKey == nil ? "Повторить" : "Повторить \(ReplayHotKey.label)"
+    }
+
+    var replayButtonHelp: String {
+        if replayHotKey == nil { return "Глобальное сочетание недоступно." }
+        return "Повторить последнюю полностью озвученную реплику."
+    }
+
+    var availableSpeakers: [SubtitleSpeaker] { voice.availableSpeakers }
+    var speaker: SubtitleSpeaker {
+        if let selected = voiceSettings.speaker, availableSpeakers.contains(selected) { return selected }
+        return availableSpeakers.first ?? .milena
+    }
+
+    init() {
+        replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() }
+        voice.prewarm(speaker)
+        if savedRegion != nil {
+            status = "Область сохранена. Открой игру на прежнем месте и нажми «Старт»."
+        }
+    }
+
+    func startSavedRegion() {
+        guard let savedRegion, !isBusy, !isRunning else { return }
+        isBusy = true
+        subtitle = ""
+        status = "Запускаю захват…"
+        Task {
+            await start(region: savedRegion.frame, expectedSize: savedRegion.displaySize) {
+                Self.persistentID(for: $0.displayID) == savedRegion.displayID
+            }
+        }
+    }
+
+    func selectRegion() {
+        guard !isBusy, requestCaptureAccess() else { return }
+        isBusy = true
+        if isRunning || voice.isSpeaking { stop() }
+        subtitle = ""
+        status = "Выдели полосу субтитров на экране."
+        selector.show(onRedraw: { [weak self] in
+            self?.stopRegionPreview()
+        }, preview: { [weak self] displayID, region in
+            guard let self else { return }
+            let id = self.previewID
+            Task { @MainActor [weak self] in
+                await self?.previewRegion(region, displayID: displayID, id: id)
+            }
+        }, completion: { [weak self] displayID, region in
+            self?.stopRegionPreview()
+            Task { @MainActor in
+                await self?.start(region: region) { $0.displayID == displayID }
+            }
+        }, cancel: { [weak self] in
+            self?.stopRegionPreview()
+            self?.isBusy = false
+            self?.status = "Выбор отменён."
+        })
+    }
+
+    func stop() {
+        sessionID = UUID()
+        isRunning = false
+        queue.clearPending()
+        resetPace()
+        currentSubtitle = nil
+        voice.stop()
+        let oldStream = stream
+        stream = nil
+        capture = nil
+        if let oldStream { Task { try? await oldStream.stopCapture() } }
+        status = "Остановлено."
+    }
+
+    func previewVoice() {
+        queue.clearPending()
+        resetPace()
+        voice.stop()
+        speak("Привет. Так будут звучать субтитры в игре.")
+    }
+
+    func setSpeaker(_ speaker: SubtitleSpeaker) {
+        voiceSettings = VoiceSettings(speed: voiceSettings.speed, volume: voiceSettings.volume, speaker: speaker)
+        voiceSettings.save()
+        voice.prewarm(speaker)
+    }
+
+    func setSpeed(_ speed: Double) {
+        voiceSettings = VoiceSettings(speed: speed, volume: voiceSettings.volume, speaker: voiceSettings.speaker)
+        voiceSettings.save()
+        voice.updatePlaybackSpeed(playbackSpeed)
+    }
+
+    func setVolume(_ volume: Double) {
+        voiceSettings = VoiceSettings(speed: voiceSettings.speed, volume: volume, speaker: voiceSettings.speaker)
+        voiceSettings.save()
+        voice.setVolume(voiceSettings)
+    }
+
+    private func start(region: CGRect, expectedSize: CGSize? = nil,
+                       onDisplay matches: (SCDisplay) -> Bool) async {
+        defer { isBusy = false }
+        guard requestCaptureAccess() else { return }
+
+        let id = UUID()
+        sessionID = id
+        do {
+            let (selection, filter, configuration) = try await Self.captureSource(
+                region: region, expectedSize: expectedSize, onDisplay: matches)
+            guard sessionID == id else { return }
+            let capture = try SubtitleCapture { [weak self] line in
+                Task { @MainActor in
+                    guard let self, self.sessionID == id else { return }
+                    self.receive(line)
+                }
+            } onFailure: { [weak self] message in
+                Task { @MainActor in
+                    guard let self, self.sessionID == id else { return }
+                    self.stop()
+                    self.status = message
+                }
+            }
+            let stream = SCStream(filter: filter, configuration: configuration, delegate: capture)
+            try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: capture.queue)
+            self.capture = capture
+            self.stream = stream
+            try await stream.startCapture()
+            guard sessionID == id else { return }
+            selection.save()
+            savedRegion = selection
+            isRunning = true
+            status = "Слушаю субтитры. Оставь игру видимой в выбранной области."
+        } catch {
+            guard sessionID == id else { return }
+            stop()
+            status = error.localizedDescription
+        }
+    }
+
+    private func requestCaptureAccess() -> Bool {
+        if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() { return true }
+        status = "Разреши запись экрана в настройках macOS и перезапусти приложение."
+        return false
+    }
+
+    private func previewRegion(_ region: CGRect, displayID: CGDirectDisplayID, id: UUID) async {
+        guard previewID == id else { return }
+        do {
+            let (_, filter, configuration) = try await Self.captureSource(region: region) {
+                $0.displayID == displayID
+            }
+            guard previewID == id else { return }
+            let capture = try SubtitleCapture(onSubtitle: { _ in }, onFailure: { [weak self] message in
+                Task { @MainActor in
+                    guard let self, self.previewID == id else { return }
+                    self.stopRegionPreview()
+                    self.selector.showPreview(message)
+                }
+            }, onPreview: { [weak self] text in
+                Task { @MainActor in
+                    guard let self, self.previewID == id else { return }
+                    self.selector.showPreview(text.isEmpty ? "Субтитры пока не найдены. Дождись реплики или выдели область заново." : text)
+                }
+            })
+            let stream = SCStream(filter: filter, configuration: configuration, delegate: capture)
+            try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: capture.queue)
+            try await stream.startCapture()
+            guard previewID == id else {
+                try? await stream.stopCapture()
+                return
+            }
+            activePreview = (stream, capture)
+        } catch {
+            guard previewID == id else { return }
+            stopRegionPreview()
+            selector.showPreview(error.localizedDescription)
+        }
+    }
+
+    private func stopRegionPreview() {
+        previewID = UUID()
+        let preview = activePreview
+        activePreview = nil
+        if let preview { Task { try? await preview.stream.stopCapture() } }
+    }
+
+    private static func captureSource(region: CGRect, expectedSize: CGSize? = nil,
+                                      onDisplay matches: (SCDisplay) -> Bool) async throws
+        -> (SavedRegion, SCContentFilter, SCStreamConfiguration) {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: matches) else {
+            throw NSError(domain: "SubtitleReader", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "Экран недоступен. Выбери область заново."
+            ])
+        }
+        let excluded = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+        let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
+        let displaySize = filter.contentRect.size
+        let selection = SavedRegion(displayID: persistentID(for: display.displayID),
+                                    displaySize: expectedSize ?? displaySize, frame: region)
+        guard selection.fits(displaySize: displaySize) else {
+            throw NSError(domain: "SubtitleReader", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "Размер экрана изменился. Выбери область заново."
+            ])
+        }
+        let configuration = SCStreamConfiguration()
+        configuration.sourceRect = region
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        let scale = min(max(CGFloat(filter.pointPixelScale), 1), 2)
+        configuration.width = max(2, Int(region.width * scale) / 2 * 2)
+        configuration.height = max(2, Int(region.height * scale) / 2 * 2)
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 5)
+        configuration.queueDepth = 3
+        configuration.showsCursor = false
+        configuration.capturesAudio = false
+        return (selection, filter, configuration)
+    }
+
+    private static func persistentID(for displayID: CGDirectDisplayID) -> String {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+            return String(displayID)
+        }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    private func receive(_ line: String) {
+        subtitle = line
+        queue.append(line)
+        if voice.isSpeaking {
+            startPacing()
+        } else {
+            playNext()
+        }
+    }
+
+    func repeatLastSubtitle() {
+        guard !isBusy, queue.requestReplay() else { return }
+        playNext()
+    }
+
+    private func playNext() {
+        guard !voice.isSpeaking, let item = queue.next() else { return }
+        if queue.count > 0 { startPacing() }
+        speak(item.text, item: item)
+    }
+
+    private var playbackSpeed: Double {
+        currentSubtitle?.isReplay == false ? pace.speed(base: voiceSettings.speed) : voiceSettings.speed
+    }
+
+    private func startPacing() {
+        guard paceTask == nil else { return }
+        paceTask = Task { @MainActor [weak self] in
+            var lastTick = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                if let item = self.currentSubtitle, !item.isReplay {
+                    let remaining = self.voice.remainingNormalSeconds(estimate: item.estimatedSeconds)
+                    self.pace.advance(normalSeconds: remaining + self.queue.pendingSeconds,
+                                      base: self.voiceSettings.speed, elapsed: now - lastTick)
+                    self.voice.updatePlaybackSpeed(self.playbackSpeed)
+                }
+                lastTick = now
+            }
+        }
+    }
+
+    private func resetPace() {
+        paceTask?.cancel()
+        paceTask = nil
+        pace = SubtitlePace()
+    }
+
+    private func speak(_ line: String, item: SubtitleQueue.Item? = nil) {
+        currentSubtitle = item
+        voice.speak(line, speaker: speaker, settings: voiceSettings, speed: playbackSpeed) { [weak self] error in
+            guard let self else { return }
+            self.currentSubtitle = nil
+            if let error {
+                self.status = error
+            } else if let item {
+                self.queue.didFinish(item)
+            }
+            if self.queue.hasPending {
+                Task { @MainActor [weak self] in self?.playNext() }
+            } else {
+                self.resetPace()
+            }
+        }
+    }
+}
