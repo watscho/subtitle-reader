@@ -2,7 +2,7 @@
 
 <h1 align="center">Subtitle Reader</h1>
 
-<p align="center"><strong>Hear game subtitles while you play.</strong><br>
+<p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
 <p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a></p>
@@ -13,18 +13,22 @@ Subtitle Reader started when **Grand Theft Auto VI** came out. During a chase or
 
 Use it with **GTA VI through PS Remote Play** or another game visible on your Mac. Subtitle Reader detects whether each line is in English or Russian and uses the voice you chose for that language. Recognition and speech synthesis run locally.
 
+## Watch movies without a Russian dub
+
+If a movie or series has Russian subtitles and plays with its original audio, turn on the Russian subtitles in your player and select the subtitle area in Subtitle Reader. The app reads each line aloud in your chosen Russian voice over the original audio. Use the preview to check that macOS can capture the subtitles in your player.
+
 ## Get started
 
 **Requirements:** Apple Silicon Mac, macOS 15 or later, and screen recording permission.
 
 1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
-2. Enable subtitles in the game and keep the game visible on your Mac.
+2. Enable subtitles in your game or video player and keep them visible on your Mac.
 3. Choose a **Russian voice** and an **English voice**. Use the speaker buttons to hear a sample. **Interface language** switches the app between English and Russian independently.
 4. Click **Select region**, draw a box around the subtitles, and check the preview. Press **Enter** or click **Start reading**.
 
-The app remembers the region. Use **Start** next time or **Change region** if the game window moves. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
+The app remembers the region. Use **Start** next time or **Change region** if the subtitles move. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
 
-## During play
+## While playing or watching
 
 | Feature | What it does |
 | --- | --- |
