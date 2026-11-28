@@ -6,8 +6,10 @@ The disk image includes the original, unmodified **Silero Team** speech models u
 
 | Model | Voices available in the app | Original download |
 | --- | --- | --- |
-| `v5_6_ru` | Kseniya, Xenia | [Russian model](https://models.silero.ai/models/tts/ru/v5_6_ru.pt) |
-| `v3_en` | English 1 (`en_0`), English 2 (`en_1`) | [English model](https://models.silero.ai/models/tts/en/v3_en.pt) |
+| `v5_6_ru` | Kseniya, Xenia, Aidar, Eugene | [Russian model](https://models.silero.ai/models/tts/ru/v5_6_ru.pt) |
+| `v3_en` | Alex (`en_0`), Jamie (`en_1`), Emma (`en_18`), Ryan (`en_2`) | [English model](https://models.silero.ai/models/tts/en/v3_en.pt) |
+
+The English names are labels used by Subtitle Reader for Silero's speaker IDs.
 
 [Upstream project and attribution](https://github.com/snakers4/silero-models) · [Upstream license](https://github.com/snakers4/silero-models/blob/master/LICENSE)
 

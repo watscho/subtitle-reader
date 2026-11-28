@@ -11,7 +11,7 @@ Offline English and Russian subtitle reading for macOS.</p>
 
 Subtitle Reader started when **Grand Theft Auto VI** came out. During a chase or a fast cutscene, reading subtitles means looking away from the action. Subtitle Reader reads the dialogue already on your screen so you can keep watching the game.
 
-Use it with **GTA VI through PS Remote Play** or another game visible on your Mac. Enable English or Russian subtitles in the game and choose a voice for that language. The app reads the text as displayed and performs all recognition and speech synthesis locally.
+Use it with **GTA VI through PS Remote Play** or another game visible on your Mac. Subtitle Reader detects whether each line is in English or Russian and uses the voice you chose for that language. Recognition and speech synthesis run locally.
 
 ## Get started
 
@@ -19,7 +19,7 @@ Use it with **GTA VI through PS Remote Play** or another game visible on your Ma
 
 1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
 2. Enable subtitles in the game and keep the game visible on your Mac.
-3. Choose a **Voice** for your subtitles. **Interface language** switches the app between English and Russian independently.
+3. Choose a **Russian voice** and an **English voice**. Use the speaker buttons to hear a sample. **Interface language** switches the app between English and Russian independently.
 4. Click **Select region**, draw a box around the subtitles, and check the preview. Press **Enter** or click **Start reading**.
 
 The app remembers the region. Use **Start** next time or **Change region** if the game window moves. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
@@ -28,7 +28,8 @@ The app remembers the region. Use **Start** next time or **Change region** if th
 
 | Feature | What it does |
 | --- | --- |
-| **Four offline voices** | Russian Kseniya and Xenia, plus English 1 and English 2 from Silero. |
+| **Eight offline voices** | Russian Kseniya, Xenia, Aidar, and Eugene, plus English Alex, Jamie, Emma, and Ryan. |
+| **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
 | **Two-line preview** | Shows both rows before reading. The OCR filter helps ignore signs and license plates. |
 | **Adaptive playback** | Keeps dialogue in order, gradually speeds up when speech accumulates, and returns to your selected rate. |
 | **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |

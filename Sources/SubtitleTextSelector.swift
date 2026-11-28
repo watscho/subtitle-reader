@@ -13,8 +13,8 @@ enum SubtitleTextSelector {
         options: .caseInsensitive
     )
 
-    static func select(from observations: [Observation], frameSize: CGSize, language: AppLanguage = .russian,
-                       rowSeparator: String = " ") -> String {
+    static func recognize(from observations: [Observation], frameSize: CGSize,
+                          rowSeparator: String = " ") -> SubtitleLine? {
         let minHeight = max(8, min(12, frameSize.width * 0.006))
         let candidates = observations.filter { line in
             line.bounds.height * frameSize.height >= minHeight
@@ -22,16 +22,13 @@ enum SubtitleTextSelector {
                 && !isPlate(line.text)
                 && (line.whiteFraction.map { (0.055...0.72).contains($0) } ?? true)
         }
-        let languageMatches = candidates.filter {
-            $0.text.range(of: language.scriptPattern, options: .regularExpression) != nil
-        }
-        let anchors = languageMatches.filter { line in
+        let anchors = candidates.filter { line in
             abs(line.bounds.midX - 0.5) <= 0.28
                 && (line.bounds.midY <= 0.58 || line.bounds.height >= 0.17)
         }
-        guard let primary = anchors.min(by: { anchorScore($0) < anchorScore($1) }) else { return "" }
+        guard let primary = anchors.min(by: { anchorScore($0) < anchorScore($1) }) else { return nil }
 
-        let companion = languageMatches.filter { line in
+        let companion = candidates.filter { line in
             let height = max(line.bounds.height, primary.bounds.height)
             let distance = abs(line.bounds.midY - primary.bounds.midY)
             let alignment = max(0.055, height * frameSize.height * 1.5 / frameSize.width)
@@ -43,11 +40,12 @@ enum SubtitleTextSelector {
         })
 
         let rows = [primary, companion].compactMap { $0 }.sorted { $0.bounds.midY > $1.bounds.midY }
-        return rows.map { row in
+        let text = rows.map { row in
             fragments(of: row, in: candidates, frameSize: frameSize)
                 .map(\.text)
                 .joined(separator: " ")
         }.joined(separator: rowSeparator)
+        return SubtitleLine(text: text)
     }
 
     private static func anchorScore(_ line: Observation) -> Double {

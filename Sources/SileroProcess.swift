@@ -23,7 +23,6 @@ final class SileroProcess {
             .deletingLastPathComponent().appendingPathComponent(".silero")
     }()
     private var process: Process?
-    private var loadedLanguage: AppLanguage?
     private var input: FileHandle?
     private var output: FileHandle?
     private var received = Data()
@@ -39,10 +38,9 @@ final class SileroProcess {
         runtime.appendingPathComponent(language == .russian ? "v5_6_ru.pt" : "v3_en.pt")
     }
 
-    func prewarm(_ speaker: SubtitleSpeaker) {
-        let language = speaker.language
-        if loadedLanguage == language, process?.isRunning == true { return }
-        guard availableSpeakers.contains(speaker),
+    func prewarm() {
+        if process?.isRunning == true { return }
+        guard !availableSpeakers.isEmpty,
               let script = Bundle.main.url(forResource: "silero_worker", withExtension: "py") else { return }
         closeProcess()
 
@@ -52,7 +50,7 @@ final class SileroProcess {
         let outputHandle = output.fileHandleForReading
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         process.executableURL = runtime.appendingPathComponent("venv/bin/python")
-        process.arguments = ["-I", "-B", script.path, model(for: language).path, language.rawValue]
+        process.arguments = ["-I", "-B", script.path, runtime.path]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -73,7 +71,6 @@ final class SileroProcess {
         do {
             try process.run()
             self.process = process
-            self.loadedLanguage = language
             self.input = input.fileHandleForWriting
             self.output = outputHandle
         } catch {
@@ -82,8 +79,8 @@ final class SileroProcess {
     }
 
     func request(id: UUID, text: String, speaker: SubtitleSpeaker, completion: @escaping (Data?) -> Void) {
-        prewarm(speaker)
-        guard let input, process?.isRunning == true,
+        prewarm()
+        guard availableSpeakers.contains(speaker), let input, process?.isRunning == true,
               var message = try? JSONEncoder().encode(Request(id: id, text: text, speaker: speaker.rawValue)) else {
             completion(nil)
             return
@@ -126,7 +123,6 @@ final class SileroProcess {
         try? input?.close()
         if let process, process.isRunning { process.terminate() }
         process = nil
-        loadedLanguage = nil
         input = nil
         output = nil
         received.removeAll()

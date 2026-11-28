@@ -3,22 +3,30 @@ import Foundation
 enum SubtitleSpeaker: String, CaseIterable {
     case kseniya
     case xenia
-    case englishOne = "en_0"
-    case englishTwo = "en_1"
+    case aidar
+    case eugene
+    case alex = "en_0"
+    case jamie = "en_1"
+    case emma = "en_18"
+    case ryan = "en_2"
 
     var title: String {
         switch self {
         case .kseniya: "Kseniya"
         case .xenia: "Xenia"
-        case .englishOne: "English 1"
-        case .englishTwo: "English 2"
+        case .aidar: "Aidar"
+        case .eugene: "Eugene"
+        case .alex: "Alex"
+        case .jamie: "Jamie"
+        case .emma: "Emma"
+        case .ryan: "Ryan"
         }
     }
 
     var language: AppLanguage {
         switch self {
-        case .kseniya, .xenia: .russian
-        case .englishOne, .englishTwo: .english
+        case .kseniya, .xenia, .aidar, .eugene: .russian
+        case .alex, .jamie, .emma, .ryan: .english
         }
     }
 }
@@ -28,21 +36,41 @@ struct VoiceSettings: Equatable {
     static let volumeRange = 0.0...2.0
     private static let speedKey = "subtitleVoiceSpeed"
     private static let volumeKey = "subtitleVoiceVolume"
+    private static let russianSpeakerKey = "subtitleVoiceRussianSpeaker"
+    private static let englishSpeakerKey = "subtitleVoiceEnglishSpeaker"
+    private static let legacySpeakerKey = "subtitleVoiceSpeaker"
 
-    private static let speakerKey = "subtitleVoiceSpeaker"
+    private(set) var speed = 1.12
+    private(set) var volume = 1.0
+    private(set) var russianSpeaker: SubtitleSpeaker = .kseniya
+    private(set) var englishSpeaker: SubtitleSpeaker = .alex
 
-    let speed: Double
-    let volume: Double
-    let speaker: SubtitleSpeaker?
+    init(speed: Double = 1.12, volume: Double = 1, russianSpeaker: SubtitleSpeaker = .kseniya,
+         englishSpeaker: SubtitleSpeaker = .alex) {
+        setSpeed(speed)
+        setVolume(volume)
+        if russianSpeaker.language == .russian { select(russianSpeaker) }
+        if englishSpeaker.language == .english { select(englishSpeaker) }
+    }
 
-    init(speed: Double = 1.12, volume: Double = 1, speaker: SubtitleSpeaker? = nil) {
-        self.speaker = speaker
-        self.speed = speed.isFinite
-            ? min(max(speed, Self.speedRange.lowerBound), Self.speedRange.upperBound)
-            : 1.12
-        self.volume = volume.isFinite
-            ? min(max(volume, Self.volumeRange.lowerBound), Self.volumeRange.upperBound)
-            : 1
+    func speaker(for language: AppLanguage) -> SubtitleSpeaker {
+        language == .russian ? russianSpeaker : englishSpeaker
+    }
+
+    mutating func select(_ speaker: SubtitleSpeaker) {
+        if speaker.language == .russian {
+            russianSpeaker = speaker
+        } else {
+            englishSpeaker = speaker
+        }
+    }
+
+    mutating func setSpeed(_ speed: Double) {
+        self.speed = speed.isFinite ? min(max(speed, Self.speedRange.lowerBound), Self.speedRange.upperBound) : 1.12
+    }
+
+    mutating func setVolume(_ volume: Double) {
+        self.volume = volume.isFinite ? min(max(volume, Self.volumeRange.lowerBound), Self.volumeRange.upperBound) : 1
     }
 
     var gainDecibels: Float {
@@ -50,14 +78,21 @@ struct VoiceSettings: Equatable {
     }
 
     static func load(from defaults: UserDefaults = .standard) -> VoiceSettings {
-        VoiceSettings(speed: (defaults.object(forKey: speedKey) as? NSNumber)?.doubleValue ?? 1.12,
-                      volume: (defaults.object(forKey: volumeKey) as? NSNumber)?.doubleValue ?? 1,
-                      speaker: defaults.string(forKey: speakerKey).flatMap(SubtitleSpeaker.init(rawValue:)))
+        let legacy = defaults.string(forKey: legacySpeakerKey).flatMap(SubtitleSpeaker.init(rawValue:))
+        func storedSpeaker(_ key: String, language: AppLanguage, defaultSpeaker: SubtitleSpeaker) -> SubtitleSpeaker {
+            let selected = defaults.string(forKey: key).flatMap(SubtitleSpeaker.init(rawValue:))
+            return [selected, legacy].compactMap { $0 }.first { $0.language == language } ?? defaultSpeaker
+        }
+        return VoiceSettings(speed: (defaults.object(forKey: speedKey) as? NSNumber)?.doubleValue ?? 1.12,
+                             volume: (defaults.object(forKey: volumeKey) as? NSNumber)?.doubleValue ?? 1,
+                             russianSpeaker: storedSpeaker(russianSpeakerKey, language: .russian, defaultSpeaker: .kseniya),
+                             englishSpeaker: storedSpeaker(englishSpeakerKey, language: .english, defaultSpeaker: .alex))
     }
 
     func save(to defaults: UserDefaults = .standard) {
         defaults.set(speed, forKey: Self.speedKey)
         defaults.set(volume, forKey: Self.volumeKey)
-        defaults.set(speaker?.rawValue, forKey: Self.speakerKey)
+        defaults.set(russianSpeaker.rawValue, forKey: Self.russianSpeakerKey)
+        defaults.set(englishSpeaker.rawValue, forKey: Self.englishSpeakerKey)
     }
 }

@@ -37,8 +37,8 @@ final class SubtitleVoice {
         silero.availableSpeakers
     }
 
-    func prewarm(_ speaker: SubtitleSpeaker) {
-        silero.prewarm(speaker)
+    func prewarm() {
+        silero.prewarm()
     }
 
     init() {

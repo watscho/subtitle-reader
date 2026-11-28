@@ -1,15 +1,15 @@
 struct SubtitleQueue {
     struct Item {
-        let text: String
+        let subtitle: SubtitleLine
         let isReplay: Bool
         let estimatedSeconds: Double
 
-        init(text: String, isReplay: Bool) {
-            self.text = text
+        init(subtitle: SubtitleLine, isReplay: Bool) {
+            self.subtitle = subtitle
             self.isReplay = isReplay
             // Approximate normal-speed speech until the synthesizer produces audio.
             var seconds = 0.0
-            for character in text {
+            for character in subtitle.text {
                 if character.isLetter { seconds += 1.0 / 14 }
                 else if character.isNumber { seconds += 0.22 }
                 else if ",;:—".contains(character) { seconds += 0.12 }
@@ -20,15 +20,15 @@ struct SubtitleQueue {
     }
 
     private var lines: [Item] = []
-    private var requestedReplay: String?
-    private(set) var lastCompleted: String?
+    private var requestedReplay: SubtitleLine?
+    private(set) var lastCompleted: SubtitleLine?
     private(set) var pendingSeconds = 0.0
 
     var count: Int { lines.count }
     var hasPending: Bool { !lines.isEmpty || requestedReplay != nil }
 
-    mutating func append(_ line: String) {
-        let item = Item(text: line, isReplay: false)
+    mutating func append(_ line: SubtitleLine) {
+        let item = Item(subtitle: line, isReplay: false)
         lines.append(item)
         pendingSeconds += item.estimatedSeconds
     }
@@ -42,7 +42,7 @@ struct SubtitleQueue {
     mutating func next() -> Item? {
         if let requestedReplay {
             self.requestedReplay = nil
-            return Item(text: requestedReplay, isReplay: true)
+            return Item(subtitle: requestedReplay, isReplay: true)
         }
         guard !lines.isEmpty else { return nil }
         let item = lines.removeFirst()
@@ -51,7 +51,7 @@ struct SubtitleQueue {
     }
 
     mutating func didFinish(_ item: Item) {
-        if !item.isReplay { lastCompleted = item.text }
+        if !item.isReplay { lastCompleted = item.subtitle }
     }
 
     mutating func clearPending() {

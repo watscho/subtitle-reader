@@ -25,21 +25,39 @@ struct SubtitleReaderApp: App {
                     .disabled(!reader.hasVoices || reader.isBusy)
                     Button(language.text("Stop", "Стоп")) { reader.stop() }
                         .disabled(!reader.isRunning)
-                    Button(language.text("Test voice", "Проверить голос")) { reader.previewVoice() }
-                        .disabled(!reader.hasVoices || reader.isBusy || reader.isRunning)
-                }
-
-                HStack {
-                    Picker(language.text("Voice", "Голос"), selection: Binding(get: { reader.speaker }, set: reader.setSpeaker)) {
-                        ForEach(reader.availableSpeakers, id: \.self) { speaker in
-                            Text("\(speaker.title) · \(speaker.language.title)").tag(speaker)
-                        }
-                    }
-                    .disabled(!reader.hasVoices || reader.isBusy)
-                    Spacer()
                     Button(reader.replayButtonTitle) { reader.repeatLastSubtitle() }
                         .disabled(reader.isBusy || reader.queue.lastCompleted == nil)
                         .help(reader.replayButtonHelp)
+                }
+
+                ForEach([AppLanguage.russian, .english], id: \.self) { voiceLanguage in
+                    let title = voiceLanguage == .russian
+                        ? language.text("Russian voice", "Русский голос")
+                        : language.text("English voice", "Английский голос")
+                    let testTitle = voiceLanguage == .russian
+                        ? language.text("Test Russian voice", "Проверить русский голос")
+                        : language.text("Test English voice", "Проверить английский голос")
+                    let speakers = reader.availableSpeakers(for: voiceLanguage)
+                    HStack {
+                        if speakers.isEmpty {
+                            Text(title)
+                            Text(language.text("Unavailable", "Недоступен")).foregroundStyle(.secondary)
+                        } else {
+                            Picker(title, selection: Binding(get: { reader.voiceSettings.speaker(for: voiceLanguage) },
+                                                            set: reader.setSpeaker)) {
+                                ForEach(speakers, id: \.self) { speaker in
+                                    Text(speaker.title).tag(speaker)
+                                }
+                            }
+                            .disabled(reader.isBusy)
+                            Button { reader.previewVoice(voiceLanguage) } label: {
+                                Label(testTitle, systemImage: "speaker.wave.2")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .help(testTitle)
+                            .disabled(reader.isBusy || reader.isRunning)
+                        }
+                    }
                 }
 
                 Picker(language.text("Interface language", "Язык интерфейса"),
@@ -91,7 +109,7 @@ struct SubtitleReaderApp: App {
             .frame(minWidth: 505)
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 525, height: 370)
+        .defaultSize(width: 525, height: 405)
     }
 }
 
@@ -132,16 +150,15 @@ final class Reader: ObservableObject {
         return interfaceLanguage.text("Repeat the last completed subtitle.", "Повторить последнюю полностью озвученную реплику.")
     }
 
-    var availableSpeakers: [SubtitleSpeaker] { voice.availableSpeakers }
-    var hasVoices: Bool { !availableSpeakers.isEmpty }
-    var speaker: SubtitleSpeaker {
-        if let selected = voiceSettings.speaker, availableSpeakers.contains(selected) { return selected }
-        return availableSpeakers.first ?? .kseniya
+    var hasVoices: Bool { !voice.availableSpeakers.isEmpty }
+
+    func availableSpeakers(for language: AppLanguage) -> [SubtitleSpeaker] {
+        voice.availableSpeakers.filter { $0.language == language }
     }
 
     init() {
         replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() }
-        voice.prewarm(speaker)
+        voice.prewarm()
         if !hasVoices {
             status = BilingualText("Silero voices are missing. Install Subtitle Reader from the full disk image.",
                                    "Голоса Silero отсутствуют. Установи Subtitle Reader из полного образа.")
@@ -202,12 +219,13 @@ final class Reader: ObservableObject {
         status = BilingualText("Stopped.", "Остановлено.")
     }
 
-    func previewVoice() {
+    func previewVoice(_ language: AppLanguage) {
+        guard !isBusy, !isRunning, !availableSpeakers(for: language).isEmpty else { return }
         queue.clearPending()
         resetPace()
         voice.stop()
-        speak(speaker.language.text("Hi. This is what your game subtitles will sound like.",
-                                    "Привет. Так будут звучать субтитры в игре."))
+        speak(language.text("Wait. Did you see that? Come on, let's go!",
+                            "Подожди. Ты видишь? Давай, поехали!"), language: language)
     }
 
     func setInterfaceLanguage(_ language: AppLanguage) {
@@ -216,28 +234,19 @@ final class Reader: ObservableObject {
     }
 
     func setSpeaker(_ speaker: SubtitleSpeaker) {
-        guard !isBusy, availableSpeakers.contains(speaker) else { return }
-        let changesLanguage = speaker.language != self.speaker.language
-        let restartCapture = changesLanguage && isRunning
-        if changesLanguage {
-            if isRunning || voice.isSpeaking { stop() }
-            queue = SubtitleQueue()
-            subtitle = ""
-        }
-        voiceSettings = VoiceSettings(speed: voiceSettings.speed, volume: voiceSettings.volume, speaker: speaker)
+        guard !isBusy, availableSpeakers(for: speaker.language).contains(speaker) else { return }
+        voiceSettings.select(speaker)
         voiceSettings.save()
-        voice.prewarm(speaker)
-        if restartCapture { startSavedRegion() }
     }
 
     func setSpeed(_ speed: Double) {
-        voiceSettings = VoiceSettings(speed: speed, volume: voiceSettings.volume, speaker: voiceSettings.speaker)
+        voiceSettings.setSpeed(speed)
         voiceSettings.save()
         voice.updatePlaybackSpeed(playbackSpeed)
     }
 
     func setVolume(_ volume: Double) {
-        voiceSettings = VoiceSettings(speed: voiceSettings.speed, volume: volume, speaker: voiceSettings.speaker)
+        voiceSettings.setVolume(volume)
         voiceSettings.save()
         voice.setVolume(voiceSettings)
     }
@@ -253,7 +262,7 @@ final class Reader: ObservableObject {
             let (selection, filter, configuration) = try await Self.captureSource(
                 region: region, expectedSize: expectedSize, onDisplay: matches)
             guard sessionID == id else { return }
-            let capture = try SubtitleCapture(language: speaker.language) { [weak self] line in
+            let capture = try SubtitleCapture { [weak self] line in
                 Task { @MainActor in
                     guard let self, self.sessionID == id else { return }
                     self.receive(line)
@@ -295,7 +304,7 @@ final class Reader: ObservableObject {
                 $0.displayID == displayID
             }
             guard previewID == id else { return }
-            let capture = try SubtitleCapture(language: speaker.language, onSubtitle: { _ in }, onFailure: { [weak self] message in
+            let capture = try SubtitleCapture(onSubtitle: { _ in }, onFailure: { [weak self] message in
                 Task { @MainActor in
                     guard let self, self.previewID == id else { return }
                     self.stopRegionPreview()
@@ -368,8 +377,14 @@ final class Reader: ObservableObject {
         return CFUUIDCreateString(nil, uuid) as String
     }
 
-    private func receive(_ line: String) {
-        subtitle = line
+    private func receive(_ line: SubtitleLine) {
+        subtitle = line.text
+        guard !availableSpeakers(for: line.language).isEmpty else {
+            status = line.language == .russian
+                ? BilingualText("Russian voices are missing.", "Русские голоса отсутствуют.")
+                : BilingualText("English voices are missing.", "Английские голоса отсутствуют.")
+            return
+        }
         queue.append(line)
         if voice.isSpeaking {
             startPacing()
@@ -386,7 +401,7 @@ final class Reader: ObservableObject {
     private func playNext() {
         guard !voice.isSpeaking, let item = queue.next() else { return }
         if queue.count > 0 { startPacing() }
-        speak(item.text, item: item)
+        speak(item.subtitle.text, language: item.subtitle.language, item: item)
     }
 
     private var playbackSpeed: Double {
@@ -418,9 +433,10 @@ final class Reader: ObservableObject {
         pace = SubtitlePace()
     }
 
-    private func speak(_ line: String, item: SubtitleQueue.Item? = nil) {
+    private func speak(_ line: String, language: AppLanguage, item: SubtitleQueue.Item? = nil) {
         currentSubtitle = item
-        voice.speak(line, speaker: speaker, settings: voiceSettings, speed: playbackSpeed) { [weak self] error in
+        voice.speak(line, speaker: voiceSettings.speaker(for: language), settings: voiceSettings,
+                    speed: playbackSpeed) { [weak self] error in
             guard let self else { return }
             self.currentSubtitle = nil
             if let error {

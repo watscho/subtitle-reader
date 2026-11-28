@@ -3,16 +3,16 @@ struct SubtitleQueueTests {
     static func main() {
         var queue = SubtitleQueue()
         let short = ["Да.", "Нет.", "Да."]
-        for line in short { queue.append(line) }
+        for line in short { queue.append(SubtitleLine(text: line)!) }
         let shortSeconds = queue.pendingSeconds
         var pace = SubtitlePace()
         pace.advance(normalSeconds: shortSeconds, base: 1, elapsed: 0.1)
         expectNear(pace.speed(base: 1), 1)
-        for line in short { precondition(queue.next()?.text == line) }
+        for line in short { precondition(queue.next()?.subtitle.text == line) }
         expectNear(queue.pendingSeconds, 0)
 
         let long = Array(repeating: "Подожди здесь, пока я позвоню и узнаю, когда мы сможем уехать.", count: 3)
-        for line in long { queue.append(line) }
+        for line in long { queue.append(SubtitleLine(text: line)!) }
         precondition(queue.pendingSeconds > shortSeconds && queue.pendingSeconds > 10)
         let total = queue.pendingSeconds
         let first = queue.next()!

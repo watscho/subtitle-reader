@@ -5,36 +5,35 @@ import Vision
 final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "SubtitleReader.recognition", qos: .userInitiated)
     private let request = VNRecognizeTextRequest()
-    private let language: AppLanguage
     private var gate = SubtitleGate()
     private var consecutiveErrors = 0
     private var latestImage: CVPixelBuffer?
-    private var lastText = ""
+    private var lastSubtitle: SubtitleLine?
     private var lastPreview: String?
     private var timer: DispatchSourceTimer?
-    private let onSubtitle: @Sendable (String) -> Void
+    private let onSubtitle: @Sendable (SubtitleLine) -> Void
     private let onFailure: @Sendable (BilingualText) -> Void
     private let onPreview: (@Sendable (String) -> Void)?
 
-    init(language: AppLanguage,
-         onSubtitle: @escaping @Sendable (String) -> Void,
+    init(onSubtitle: @escaping @Sendable (SubtitleLine) -> Void,
          onFailure: @escaping @Sendable (BilingualText) -> Void,
          onPreview: (@Sendable (String) -> Void)? = nil) throws {
         self.onSubtitle = onSubtitle
         self.onFailure = onFailure
         self.onPreview = onPreview
-        self.language = language
         super.init()
         request.recognitionLevel = .accurate
         let languages = try request.supportedRecognitionLanguages()
-        let code = language.rawValue
-        let preferred = language == .english ? "en-US" : "ru-RU"
-        guard let recognitionLanguage = languages.first(where: { $0 == preferred })
-                ?? languages.first(where: { $0 == code || $0.hasPrefix(code + "-") }) else {
-            throw BilingualText("This version of macOS does not support the selected subtitle language.",
-                                "Эта версия macOS не поддерживает выбранный язык субтитров.")
+        request.recognitionLanguages = ["en-US", "ru-RU"].compactMap { preferred in
+            let code = preferred.prefix(2)
+            return languages.first(where: { $0 == preferred })
+                ?? languages.first(where: { $0 == code || $0.hasPrefix(code + "-") })
         }
-        request.recognitionLanguages = [recognitionLanguage]
+        guard request.recognitionLanguages.count == 2 else {
+            throw BilingualText("This version of macOS cannot recognize both subtitle languages.",
+                                "Эта версия macOS не распознаёт оба языка субтитров.")
+        }
+        request.automaticallyDetectsLanguage = true
         request.usesLanguageCorrection = true
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(20))
@@ -61,24 +60,25 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func sampleSubtitle() {
         guard let pixels = latestImage else {
-            if onPreview == nil, let line = gate.accept(lastText) { onSubtitle(line) }
+            if onPreview == nil { acceptSubtitle() }
             return
         }
         latestImage = nil
         do {
             try VNImageRequestHandler(cvPixelBuffer: pixels).perform([request])
             consecutiveErrors = 0
-            lastText = subtitle(from: request.results ?? [], in: pixels)
+            lastSubtitle = subtitle(from: request.results ?? [], in: pixels)
             if let onPreview {
-                if lastPreview != lastText {
-                    lastPreview = lastText
-                    onPreview(lastText)
+                let text = lastSubtitle?.text ?? ""
+                if lastPreview != text {
+                    lastPreview = text
+                    onPreview(text)
                 }
-            } else if let line = gate.accept(lastText) {
-                onSubtitle(line)
+            } else {
+                acceptSubtitle()
             }
         } catch {
-            lastText = ""
+            lastSubtitle = nil
             consecutiveErrors += 1
             if consecutiveErrors == 3 {
                 onFailure(BilingualText("Text recognition stopped. \(error.localizedDescription)",
@@ -87,7 +87,12 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func subtitle(from results: [VNRecognizedTextObservation], in pixels: CVPixelBuffer) -> String {
+    private func acceptSubtitle() {
+        let accepted = gate.accept(lastSubtitle?.text ?? "")
+        if accepted != nil, let lastSubtitle { onSubtitle(lastSubtitle) }
+    }
+
+    private func subtitle(from results: [VNRecognizedTextObservation], in pixels: CVPixelBuffer) -> SubtitleLine? {
         let width = CVPixelBufferGetWidth(pixels)
         let height = CVPixelBufferGetHeight(pixels)
         let hasBGRA = CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA
@@ -104,9 +109,8 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             return SubtitleTextSelector.Observation(text: text, bounds: rect, whiteFraction: fraction)
         }
-        return SubtitleTextSelector.select(from: lines, frameSize: CGSize(width: width, height: height),
-                                           language: language,
-                                           rowSeparator: onPreview == nil ? " " : "\n")
+        return SubtitleTextSelector.recognize(from: lines, frameSize: CGSize(width: width, height: height),
+                                              rowSeparator: onPreview == nil ? " " : "\n")
     }
 
     private static func whiteFraction(in rect: CGRect, bytes: UnsafePointer<UInt8>, width: Int,

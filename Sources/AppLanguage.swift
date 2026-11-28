@@ -8,7 +8,6 @@ enum AppLanguage: String, CaseIterable, Sendable {
 
     var title: String { self == .english ? "English" : "Русский" }
     var locale: Locale { Locale(identifier: rawValue) }
-    var scriptPattern: String { self == .english ? "[A-Za-z]" : "[А-Яа-яЁё]" }
 
     static func load(from defaults: UserDefaults = .standard) -> Self {
         if let value = defaults.string(forKey: preferenceKey), let language = Self(rawValue: value) {
