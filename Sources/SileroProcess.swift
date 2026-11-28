@@ -23,20 +23,28 @@ final class SileroProcess {
             .deletingLastPathComponent().appendingPathComponent(".silero")
     }()
     private var process: Process?
+    private var loadedLanguage: AppLanguage?
     private var input: FileHandle?
     private var output: FileHandle?
     private var received = Data()
     private var pending: (id: UUID, completion: (Data?) -> Void)?
 
-    var isInstalled: Bool {
-        FileManager.default.isExecutableFile(atPath: runtime.appendingPathComponent("venv/bin/python").path)
-            && FileManager.default.fileExists(atPath: runtime.appendingPathComponent("v5_6_ru.pt").path)
-            && Bundle.main.url(forResource: "silero_worker", withExtension: "py") != nil
+    var availableSpeakers: [SubtitleSpeaker] {
+        guard FileManager.default.isExecutableFile(atPath: runtime.appendingPathComponent("venv/bin/python").path),
+              Bundle.main.url(forResource: "silero_worker", withExtension: "py") != nil else { return [] }
+        return SubtitleSpeaker.allCases.filter { FileManager.default.fileExists(atPath: model(for: $0.language).path) }
     }
 
-    func prewarm() {
-        guard process == nil, isInstalled,
+    private func model(for language: AppLanguage) -> URL {
+        runtime.appendingPathComponent(language == .russian ? "v5_6_ru.pt" : "v3_en.pt")
+    }
+
+    func prewarm(_ speaker: SubtitleSpeaker) {
+        let language = speaker.language
+        if loadedLanguage == language, process?.isRunning == true { return }
+        guard availableSpeakers.contains(speaker),
               let script = Bundle.main.url(forResource: "silero_worker", withExtension: "py") else { return }
+        closeProcess()
 
         let process = Process()
         let input = Pipe()
@@ -44,7 +52,7 @@ final class SileroProcess {
         let outputHandle = output.fileHandleForReading
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         process.executableURL = runtime.appendingPathComponent("venv/bin/python")
-        process.arguments = ["-I", "-B", script.path, runtime.appendingPathComponent("v5_6_ru.pt").path]
+        process.arguments = ["-I", "-B", script.path, model(for: language).path, language.rawValue]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -65,6 +73,7 @@ final class SileroProcess {
         do {
             try process.run()
             self.process = process
+            self.loadedLanguage = language
             self.input = input.fileHandleForWriting
             self.output = outputHandle
         } catch {
@@ -73,7 +82,7 @@ final class SileroProcess {
     }
 
     func request(id: UUID, text: String, speaker: SubtitleSpeaker, completion: @escaping (Data?) -> Void) {
-        prewarm()
+        prewarm(speaker)
         guard let input, process?.isRunning == true,
               var message = try? JSONEncoder().encode(Request(id: id, text: text, speaker: speaker.rawValue)) else {
             completion(nil)
@@ -88,7 +97,7 @@ final class SileroProcess {
             return
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             guard let self, self.pending?.id == id else { return }
             self.closeProcess()
         }
@@ -117,6 +126,7 @@ final class SileroProcess {
         try? input?.close()
         if let process, process.isRunning { process.terminate() }
         process = nil
+        loadedLanguage = nil
         input = nil
         output = nil
         received.removeAll()

@@ -3,4 +3,4 @@
 /.silero/
 __pycache__/
 *.pyc
-/test-frames/*.png
+/test-frames/

@@ -19,6 +19,14 @@ struct SubtitleTextSelectorTests {
         precondition(SubtitleTextSelector.select(from: [bottom, plate, top] + signs, frameSize: wide,
                                                 rowSeparator: "\n")
             == "Ключи в бардачке.\nВозьми их, пока я за рулём.")
+        let englishTop = observation("The keys are in the glove box.", x: 0.50, y: 0.22, white: 0.21)
+        let englishBottom = observation("Grab them while I drive.", x: 0.50, y: 0.13, white: 0.19)
+        let englishPlate = observation("ABC-1234", x: 0.50, y: 0.07, white: 0.21)
+        precondition(SubtitleTextSelector.select(from: [englishBottom, englishPlate, englishTop], frameSize: wide,
+                                                language: .english, rowSeparator: "\n")
+            == "The keys are in the glove box.\nGrab them while I drive.")
+        precondition(SubtitleTextSelector.select(from: [top, bottom], frameSize: wide, language: .english).isEmpty)
+        precondition(SubtitleTextSelector.select(from: [englishTop, englishBottom], frameSize: wide).isEmpty)
         precondition(SubtitleTextSelector.select(from: [plate, bottom], frameSize: wide)
             == "Возьми их, пока я за рулём.")
         let numbered = observation("Жди у дома 4827.", x: 0.50, y: 0.12, white: 0.23)

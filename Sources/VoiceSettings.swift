@@ -3,13 +3,22 @@ import Foundation
 enum SubtitleSpeaker: String, CaseIterable {
     case kseniya
     case xenia
-    case milena
+    case englishOne = "en_0"
+    case englishTwo = "en_1"
 
     var title: String {
         switch self {
-        case .kseniya: "Kseniya (Silero)"
-        case .xenia: "Xenia (Silero)"
-        case .milena: "Милена (macOS)"
+        case .kseniya: "Kseniya"
+        case .xenia: "Xenia"
+        case .englishOne: "English 1"
+        case .englishTwo: "English 2"
+        }
+    }
+
+    var language: AppLanguage {
+        switch self {
+        case .kseniya, .xenia: .russian
+        case .englishOne, .englishTwo: .english
         }
     }
 }

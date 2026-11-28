@@ -6,7 +6,8 @@ final class RegionSelector {
     private var windows: [NSWindow] = []
     private weak var activeView: SelectionView?
 
-    func show(onRedraw: @escaping () -> Void, preview: @escaping (CGDirectDisplayID, CGRect) -> Void,
+    func show(language: AppLanguage, onRedraw: @escaping () -> Void,
+              preview: @escaping (CGDirectDisplayID, CGRect) -> Void,
               completion: @escaping (CGDirectDisplayID, CGRect) -> Void, cancel: @escaping () -> Void) {
         NSApp.activate(ignoringOtherApps: true)
         for screen in NSScreen.screens {
@@ -21,7 +22,7 @@ final class RegionSelector {
             window.level = .screenSaver
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             window.isReleasedWhenClosed = false
-            let view = SelectionView(frame: CGRect(origin: .zero, size: screen.frame.size))
+            let view = SelectionView(frame: CGRect(origin: .zero, size: screen.frame.size), language: language)
             view.didBegin = { [weak self, weak view, weak window] in
                 guard let self else { return }
                 if self.activeView !== view { self.activeView?.clearSelection() }
@@ -69,10 +70,12 @@ private final class SelectionView: NSView {
     var didCancel: (() -> Void)?
     private var start: CGPoint?
     private var region = CGRect.zero
+    private let language: AppLanguage
     private let panel = NSVisualEffectView()
-    private let hint = NSTextField(wrappingLabelWithString: "Обведи полосу субтитров мышью.")
+    private let hint = NSTextField(wrappingLabelWithString: "")
     private let preview = NSTextField(wrappingLabelWithString: "")
-    private lazy var confirm = NSButton(title: "Озвучивать", target: self, action: #selector(confirmRegion))
+    private lazy var confirm = NSButton(title: language.text("Start reading", "Озвучивать"),
+                                       target: self, action: #selector(confirmRegion))
     private lazy var panelTop = panel.topAnchor.constraint(equalTo: topAnchor, constant: 20)
     private lazy var panelBottom = panel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20)
 
@@ -80,7 +83,8 @@ private final class SelectionView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, language: AppLanguage) {
+        self.language = language
         super.init(frame: frameRect)
         panel.material = .hudWindow
         panel.state = .active
@@ -93,7 +97,7 @@ private final class SelectionView: NSView {
         preview.maximumNumberOfLines = 5
         preview.lineBreakMode = .byTruncatingTail
 
-        let cancel = NSButton(title: "Отмена", target: self, action: #selector(cancelSelection))
+        let cancel = NSButton(title: language.text("Cancel", "Отмена"), target: self, action: #selector(cancelSelection))
         cancel.keyEquivalent = "\u{1b}"
         confirm.keyEquivalent = "\r"
         let buttons = NSStackView(views: [cancel, confirm])
@@ -123,7 +127,7 @@ private final class SelectionView: NSView {
 
     func clearSelection() {
         region = .zero
-        hint.stringValue = "Обведи полосу субтитров мышью."
+        hint.stringValue = language.text("Draw a box around the subtitles.", "Обведи полосу субтитров мышью.")
         preview.isHidden = true
         confirm.isEnabled = false
         needsDisplay = true
@@ -185,8 +189,8 @@ private final class SelectionView: NSView {
             clearSelection()
             return
         }
-        hint.stringValue = "Предпросмотр · Выдели заново или нажми Return"
-        preview.stringValue = "Распознаю субтитры…"
+        hint.stringValue = language.text("Preview · Draw again or press Enter", "Предпросмотр · Выдели заново или нажми Enter")
+        preview.stringValue = language.text("Recognizing subtitles…", "Распознаю субтитры…")
         preview.isHidden = false
         confirm.isEnabled = true
         let placeBelow = region.minY < 190 && region.midY < bounds.midY

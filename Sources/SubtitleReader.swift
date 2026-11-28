@@ -8,69 +8,79 @@ struct SubtitleReaderApp: App {
     @StateObject private var reader = Reader()
 
     var body: some Scene {
-        WindowGroup("Озвучка субтитров") {
+        let language = reader.interfaceLanguage
+        WindowGroup("Subtitle Reader") {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Озвучка субтитров").font(.title2).fontWeight(.semibold)
-                Text("Открой PS Remote Play и включи русские субтитры в игре.")
+                Text(language.text("Subtitle Reader", "Озвучка субтитров")).font(.title2).fontWeight(.semibold)
+                Text(language.text("Open a game or PS Remote Play and turn on subtitles.", "Открой игру или PS Remote Play и включи субтитры."))
                     .foregroundStyle(.secondary)
 
                 HStack {
-                    Button("Старт") { reader.startSavedRegion() }
+                    Button(language.text("Start", "Старт")) { reader.startSavedRegion() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(reader.savedRegion == nil || reader.isBusy || reader.isRunning)
-                    Button(reader.savedRegion == nil ? "Выбрать область" : "Сменить область") {
+                        .disabled(!reader.hasVoices || reader.savedRegion == nil || reader.isBusy || reader.isRunning)
+                    Button(reader.savedRegion == nil ? language.text("Select region", "Выбрать область") : language.text("Change region", "Сменить область")) {
                         reader.selectRegion()
                     }
-                    .disabled(reader.isBusy)
-                    Button("Стоп") { reader.stop() }
+                    .disabled(!reader.hasVoices || reader.isBusy)
+                    Button(language.text("Stop", "Стоп")) { reader.stop() }
                         .disabled(!reader.isRunning)
-                    Button("Проверить голос") { reader.previewVoice() }
-                        .disabled(reader.isBusy || reader.isRunning)
+                    Button(language.text("Test voice", "Проверить голос")) { reader.previewVoice() }
+                        .disabled(!reader.hasVoices || reader.isBusy || reader.isRunning)
                 }
 
                 HStack {
-                    Picker("Голос", selection: Binding(get: { reader.speaker }, set: reader.setSpeaker)) {
+                    Picker(language.text("Voice", "Голос"), selection: Binding(get: { reader.speaker }, set: reader.setSpeaker)) {
                         ForEach(reader.availableSpeakers, id: \.self) { speaker in
-                            Text(speaker.title).tag(speaker)
+                            Text("\(speaker.title) · \(speaker.language.title)").tag(speaker)
                         }
                     }
+                    .disabled(!reader.hasVoices || reader.isBusy)
                     Spacer()
                     Button(reader.replayButtonTitle) { reader.repeatLastSubtitle() }
                         .disabled(reader.isBusy || reader.queue.lastCompleted == nil)
                         .help(reader.replayButtonHelp)
                 }
 
+                Picker(language.text("Interface language", "Язык интерфейса"),
+                       selection: Binding(get: { reader.interfaceLanguage }, set: reader.setInterfaceLanguage)) {
+                    ForEach(AppLanguage.allCases, id: \.self) { language in
+                        Text(language.title).tag(language)
+                    }
+                }
+                .disabled(reader.isBusy)
+
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                     GridRow {
-                        Text("Скорость")
+                        Text(language.text("Speed", "Скорость"))
                         Slider(value: Binding(get: { reader.voiceSettings.speed }, set: reader.setSpeed),
                                in: VoiceSettings.speedRange, step: 0.01) {
-                            Text("Скорость")
+                            Text(language.text("Speed", "Скорость"))
                         }
-                        Text(reader.voiceSettings.speed.formatted(.number.precision(.fractionLength(2))) + "×")
+                        Text(reader.voiceSettings.speed.formatted(.number.precision(.fractionLength(2)).locale(language.locale)) + "×")
                             .monospacedDigit()
                     }
                     GridRow {
-                        Text("Громкость")
+                        Text(language.text("Volume", "Громкость"))
                         Slider(value: Binding(get: { reader.voiceSettings.volume }, set: reader.setVolume),
                                in: VoiceSettings.volumeRange, step: 0.01) {
-                            Text("Громкость")
+                            Text(language.text("Volume", "Громкость"))
                         }
-                        Text(reader.voiceSettings.volume.formatted(.percent.precision(.fractionLength(0))))
+                        Text(reader.voiceSettings.volume.formatted(.percent.precision(.fractionLength(0)).locale(language.locale)))
                             .monospacedDigit()
                     }
                 }
 
                 HStack(alignment: .firstTextBaseline) {
-                    Text(reader.status).textSelection(.enabled)
+                    Text(reader.status.localized(in: language)).textSelection(.enabled)
                     Spacer(minLength: 0)
                     if reader.queue.count > 0 {
-                        Text("В очереди: \(reader.queue.count)").monospacedDigit()
+                        Text(language.text("Queued: \(reader.queue.count)", "В очереди: \(reader.queue.count)")).monospacedDigit()
                     }
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                Text(reader.subtitle.isEmpty ? "Здесь появится последняя реплика" : reader.subtitle)
+                Text(reader.subtitle.isEmpty ? language.text("The latest subtitle appears here", "Здесь появится последняя реплика") : reader.subtitle)
                     .font(.body)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
@@ -78,10 +88,10 @@ struct SubtitleReaderApp: App {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             }
             .padding(24)
-            .frame(minWidth: 465)
+            .frame(minWidth: 505)
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 490, height: 325)
+        .defaultSize(width: 525, height: 370)
     }
 }
 
@@ -91,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 final class Reader: ObservableObject {
-    @Published private(set) var status = "Выдели на экране только полосу субтитров."
+    @Published private(set) var status = BilingualText("Draw a box around the subtitles.", "Выдели на экране только полосу субтитров.")
+    @Published private(set) var interfaceLanguage = AppLanguage.load()
     @Published private(set) var subtitle = ""
     @Published private(set) var isBusy = false
     @Published private(set) var isRunning = false
@@ -112,33 +123,38 @@ final class Reader: ObservableObject {
     private var paceTask: Task<Void, Never>?
 
     var replayButtonTitle: String {
-        replayHotKey == nil ? "Повторить" : "Повторить \(ReplayHotKey.label)"
+        let title = interfaceLanguage.text("Repeat", "Повторить")
+        return replayHotKey == nil ? title : "\(title) \(ReplayHotKey.label)"
     }
 
     var replayButtonHelp: String {
-        if replayHotKey == nil { return "Глобальное сочетание недоступно." }
-        return "Повторить последнюю полностью озвученную реплику."
+        if replayHotKey == nil { return interfaceLanguage.text("Global shortcut unavailable.", "Глобальное сочетание недоступно.") }
+        return interfaceLanguage.text("Repeat the last completed subtitle.", "Повторить последнюю полностью озвученную реплику.")
     }
 
     var availableSpeakers: [SubtitleSpeaker] { voice.availableSpeakers }
+    var hasVoices: Bool { !availableSpeakers.isEmpty }
     var speaker: SubtitleSpeaker {
         if let selected = voiceSettings.speaker, availableSpeakers.contains(selected) { return selected }
-        return availableSpeakers.first ?? .milena
+        return availableSpeakers.first ?? .kseniya
     }
 
     init() {
         replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() }
         voice.prewarm(speaker)
-        if savedRegion != nil {
-            status = "Область сохранена. Открой игру на прежнем месте и нажми «Старт»."
+        if !hasVoices {
+            status = BilingualText("Silero voices are missing. Install Subtitle Reader from the full disk image.",
+                                   "Голоса Silero отсутствуют. Установи Subtitle Reader из полного образа.")
+        } else if savedRegion != nil {
+            status = BilingualText("Region saved. Open the game in the same spot and press Start.", "Область сохранена. Открой игру на прежнем месте и нажми «Старт».")
         }
     }
 
     func startSavedRegion() {
-        guard let savedRegion, !isBusy, !isRunning else { return }
+        guard hasVoices, let savedRegion, !isBusy, !isRunning else { return }
         isBusy = true
         subtitle = ""
-        status = "Запускаю захват…"
+        status = BilingualText("Starting screen capture…", "Запускаю захват…")
         Task {
             await start(region: savedRegion.frame, expectedSize: savedRegion.displaySize) {
                 Self.persistentID(for: $0.displayID) == savedRegion.displayID
@@ -147,12 +163,12 @@ final class Reader: ObservableObject {
     }
 
     func selectRegion() {
-        guard !isBusy, requestCaptureAccess() else { return }
+        guard hasVoices, !isBusy, requestCaptureAccess() else { return }
         isBusy = true
         if isRunning || voice.isSpeaking { stop() }
         subtitle = ""
-        status = "Выдели полосу субтитров на экране."
-        selector.show(onRedraw: { [weak self] in
+        status = BilingualText("Draw a box around the subtitles.", "Выдели полосу субтитров на экране.")
+        selector.show(language: interfaceLanguage, onRedraw: { [weak self] in
             self?.stopRegionPreview()
         }, preview: { [weak self] displayID, region in
             guard let self else { return }
@@ -168,7 +184,7 @@ final class Reader: ObservableObject {
         }, cancel: { [weak self] in
             self?.stopRegionPreview()
             self?.isBusy = false
-            self?.status = "Выбор отменён."
+            self?.status = BilingualText("Selection canceled.", "Выбор отменён.")
         })
     }
 
@@ -183,20 +199,35 @@ final class Reader: ObservableObject {
         stream = nil
         capture = nil
         if let oldStream { Task { try? await oldStream.stopCapture() } }
-        status = "Остановлено."
+        status = BilingualText("Stopped.", "Остановлено.")
     }
 
     func previewVoice() {
         queue.clearPending()
         resetPace()
         voice.stop()
-        speak("Привет. Так будут звучать субтитры в игре.")
+        speak(speaker.language.text("Hi. This is what your game subtitles will sound like.",
+                                    "Привет. Так будут звучать субтитры в игре."))
+    }
+
+    func setInterfaceLanguage(_ language: AppLanguage) {
+        interfaceLanguage = language
+        language.save()
     }
 
     func setSpeaker(_ speaker: SubtitleSpeaker) {
+        guard !isBusy, availableSpeakers.contains(speaker) else { return }
+        let changesLanguage = speaker.language != self.speaker.language
+        let restartCapture = changesLanguage && isRunning
+        if changesLanguage {
+            if isRunning || voice.isSpeaking { stop() }
+            queue = SubtitleQueue()
+            subtitle = ""
+        }
         voiceSettings = VoiceSettings(speed: voiceSettings.speed, volume: voiceSettings.volume, speaker: speaker)
         voiceSettings.save()
         voice.prewarm(speaker)
+        if restartCapture { startSavedRegion() }
     }
 
     func setSpeed(_ speed: Double) {
@@ -222,7 +253,7 @@ final class Reader: ObservableObject {
             let (selection, filter, configuration) = try await Self.captureSource(
                 region: region, expectedSize: expectedSize, onDisplay: matches)
             guard sessionID == id else { return }
-            let capture = try SubtitleCapture { [weak self] line in
+            let capture = try SubtitleCapture(language: speaker.language) { [weak self] line in
                 Task { @MainActor in
                     guard let self, self.sessionID == id else { return }
                     self.receive(line)
@@ -243,17 +274,17 @@ final class Reader: ObservableObject {
             selection.save()
             savedRegion = selection
             isRunning = true
-            status = "Слушаю субтитры. Оставь игру видимой в выбранной области."
+            status = BilingualText("Reading subtitles. Keep the game visible in the selected region.", "Слушаю субтитры. Оставь игру видимой в выбранной области.")
         } catch {
             guard sessionID == id else { return }
             stop()
-            status = error.localizedDescription
+            status = (error as? BilingualText) ?? BilingualText(error.localizedDescription, error.localizedDescription)
         }
     }
 
     private func requestCaptureAccess() -> Bool {
         if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() { return true }
-        status = "Разреши запись экрана в настройках macOS и перезапусти приложение."
+        status = BilingualText("Allow screen recording in macOS Settings and relaunch the app.", "Разреши запись экрана в настройках macOS и перезапусти приложение.")
         return false
     }
 
@@ -264,16 +295,18 @@ final class Reader: ObservableObject {
                 $0.displayID == displayID
             }
             guard previewID == id else { return }
-            let capture = try SubtitleCapture(onSubtitle: { _ in }, onFailure: { [weak self] message in
+            let capture = try SubtitleCapture(language: speaker.language, onSubtitle: { _ in }, onFailure: { [weak self] message in
                 Task { @MainActor in
                     guard let self, self.previewID == id else { return }
                     self.stopRegionPreview()
-                    self.selector.showPreview(message)
+                    self.selector.showPreview(message.localized(in: self.interfaceLanguage))
                 }
             }, onPreview: { [weak self] text in
                 Task { @MainActor in
                     guard let self, self.previewID == id else { return }
-                    self.selector.showPreview(text.isEmpty ? "Субтитры пока не найдены. Дождись реплики или выдели область заново." : text)
+                    let empty = self.interfaceLanguage.text("No subtitles yet. Wait for a line or redraw the region.",
+                                                            "Субтитры пока не найдены. Дождись реплики или выдели область заново.")
+                    self.selector.showPreview(text.isEmpty ? empty : text)
                 }
             })
             let stream = SCStream(filter: filter, configuration: configuration, delegate: capture)
@@ -287,7 +320,7 @@ final class Reader: ObservableObject {
         } catch {
             guard previewID == id else { return }
             stopRegionPreview()
-            selector.showPreview(error.localizedDescription)
+            selector.showPreview((error as? BilingualText)?.localized(in: interfaceLanguage) ?? error.localizedDescription)
         }
     }
 
@@ -303,9 +336,8 @@ final class Reader: ObservableObject {
         -> (SavedRegion, SCContentFilter, SCStreamConfiguration) {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: matches) else {
-            throw NSError(domain: "SubtitleReader", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "Экран недоступен. Выбери область заново."
-            ])
+            throw BilingualText("The display is unavailable. Choose the region again.",
+                                "Экран недоступен. Выбери область заново.")
         }
         let excluded = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
@@ -313,9 +345,8 @@ final class Reader: ObservableObject {
         let selection = SavedRegion(displayID: persistentID(for: display.displayID),
                                     displaySize: expectedSize ?? displaySize, frame: region)
         guard selection.fits(displaySize: displaySize) else {
-            throw NSError(domain: "SubtitleReader", code: 3, userInfo: [
-                NSLocalizedDescriptionKey: "Размер экрана изменился. Выбери область заново."
-            ])
+            throw BilingualText("The display size changed. Choose the region again.",
+                                "Размер экрана изменился. Выбери область заново.")
         }
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = region

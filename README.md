@@ -2,43 +2,54 @@
 
 <h1 align="center">Subtitle Reader</h1>
 
-<p align="center"><strong>Hear Russian subtitles while you play GTA VI.</strong><br>
-A macOS app that reads the subtitles already on your game screen.</p>
+<p align="center"><strong>Hear game subtitles while you play.</strong><br>
+Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a> · <a href="README.ru.md">Русская версия</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a></p>
 
-![Two Russian subtitle lines over a rainy scene from the demo](Assets/game-subtitle-demo.jpg)
+## Inspired by the launch of GTA VI
 
-*Original test footage with two-line Russian subtitles. [Watch the 16-second demo](test-frames/game-subtitle-test.mp4).*
+Subtitle Reader started when **Grand Theft Auto VI** came out. During a chase or a fast cutscene, reading subtitles means looking away from the action. Subtitle Reader reads the dialogue already on your screen so you can keep watching the game.
 
-## Keep your eyes on the game
+Use it with **GTA VI through PS Remote Play** or another game visible on your Mac. Enable English or Russian subtitles in the game and choose a voice for that language. The app reads the text as displayed and performs all recognition and speech synthesis locally.
 
-In a GTA VI chase or a fast cutscene, reading Russian subtitles means looking down just when something happens on screen. Subtitle Reader watches a small region of your Mac display and reads the Russian dialogue aloud. Use it with GTA VI in PS Remote Play or with another game visible on your Mac.
+## Get started
 
-The app recognizes subtitles already displayed in Russian. Your game needs Russian subtitles enabled, and the picture has to be visible on your Mac.
+**Requirements:** Apple Silicon Mac, macOS 15 or later, and screen recording permission.
 
-## Install and play
+1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
+2. Enable subtitles in the game and keep the game visible on your Mac.
+3. Choose a **Voice** for your subtitles. **Interface language** switches the app between English and Russian independently.
+4. Click **Select region**, draw a box around the subtitles, and check the preview. Press **Enter** or click **Start reading**.
 
-**Requirements:** Apple Silicon Mac, macOS 15 or later, and macOS screen recording permission.
-
-1. Download the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest), open it, and drag **Subtitle Reader** into **Applications**.
-2. Open your game or PS Remote Play and enable Russian subtitles.
-3. Open Subtitle Reader and click **«Выбрать область»** (Select region). Draw a box around the subtitles.
-4. Check the live preview, then press **Enter** or click **«Озвучивать»** (Start reading).
-
-The app remembers the selected region. Use **«Старт»** (Start) next time, or **«Сменить область»** (Change region) if the game window moved. The current interface is in Russian.
-
-This local build uses an ad hoc signature. If macOS asks for launch approval, use **System Settings → Privacy & Security**.
+The app remembers the region. Use **Start** next time or **Change region** if the game window moves. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
 
 ## During play
 
-- **Two-line subtitles.** Both rows appear in the preview and are read as one utterance. The text filter helps ignore signs and license plates.
-- **A voice that catches up.** Utterances stay in order. Playback speeds up gradually as seconds of speech accumulate, then returns to your selected rate.
-- **Repeat without leaving the game.** Press **Control + Shift + R** to replay the last completed utterance.
-- **Local voices.** The installer includes Silero's Kseniya and Xenia voices. You can also choose macOS Milena and adjust volume and speed. Screen frames and speech processing stay on your Mac.
+| Feature | What it does |
+| --- | --- |
+| **Four offline voices** | Russian Kseniya and Xenia, plus English 1 and English 2 from Silero. |
+| **Two-line preview** | Shows both rows before reading. The OCR filter helps ignore signs and license plates. |
+| **Adaptive playback** | Keeps dialogue in order, gradually speeds up when speech accumulates, and returns to your selected rate. |
+| **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |
 
 ## Build from source
 
-Run `./build.sh` on a Mac with the Xcode command-line tools. It creates `build/Subtitle Reader.app` and uses the system voice by default when no Silero runtime is present. To package the optional voices, `package.sh` takes a standalone Python distribution that matches the Python version in the project's local `.silero/venv` and uses the local `.silero/v5_6_ru.pt` model.
+Install the Xcode Command Line Tools and [uv](https://docs.astral.sh/uv/), then set up the local speech runtime:
 
-Subtitle Reader is an independent project. Grand Theft Auto VI is a Rockstar Games title. The original speech model is credited to the [Silero Team](https://github.com/snakers4/silero-models) and distributed under [CC BY-NC-SA 4.0](https://github.com/snakers4/silero-models/blob/master/LICENSE).
+```sh
+mkdir -p .silero
+uv venv --python 3.14.7 .silero/venv
+uv pip install --python .silero/venv/bin/python 'torch==2.15.0'
+curl -fL https://models.silero.ai/models/tts/ru/v5_6_ru.pt -o .silero/v5_6_ru.pt
+curl -fL https://models.silero.ai/models/tts/en/v3_en.pt -o .silero/v3_en.pt
+./build.sh
+```
+
+The development app is built at `build/Subtitle Reader.app` and reads its models from `.silero/` in the project. To make a portable disk image, run `./package.sh /path/to/standalone-python` with a Python Build Standalone distribution matching the development runtime.
+
+## Third-party credits
+
+Audio is synthesized by [Silero Models](https://github.com/snakers4/silero-models). The original Russian and English models are bundled under **CC BY-NC-SA 4.0** for noncommercial use. The installer also contains CPython, Python Build Standalone, PyTorch, and their dependencies. See the [third-party notices](Licenses/README.md) for licenses and where their full texts are shipped.
+
+Subtitle Reader is an independent project inspired by the launch of [Grand Theft Auto VI](https://www.rockstargames.com/VI), a Rockstar Games title.

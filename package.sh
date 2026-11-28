@@ -9,9 +9,9 @@ standalone_python="$(cd "$1" && pwd -P)"
 cd "$(dirname "$0")"
 project="$PWD"
 development_python="$project/.silero/venv/bin/python"
-model="$project/.silero/v5_6_ru.pt"
-if [[ ! -x "$development_python" || ! -f "$model" ]]; then
-    echo "The local Silero runtime and model are required to package the installer." >&2
+models=(v5_6_ru.pt v3_en.pt)
+if [[ ! -x "$development_python" || ! -f "$project/.silero/${models[0]}" || ! -f "$project/.silero/${models[1]}" ]]; then
+    echo "The local Silero runtime and both voice models are required to package the installer." >&2
     exit 1
 fi
 
@@ -35,8 +35,19 @@ if [[ "$bundled_site" != "$silero/venv/"* ]]; then
     exit 1
 fi
 ditto "$site_packages" "$bundled_site"
-cp "$model" "$silero/v5_6_ru.pt"
+for model in "${models[@]}"; do
+    cp "$project/.silero/$model" "$silero/"
+done
 ditto "$project/Licenses" "$app/Contents/Resources/Licenses"
+"$silero/venv/bin/python" -I -B - <<'PY' > "$app/Contents/Resources/Licenses/Python-packages.txt"
+from importlib.metadata import distributions
+
+print("Bundled Python distributions. Full and vendored notices are in site-packages.")
+for package in sorted(distributions(), key=lambda item: item.metadata["Name"].lower()):
+    name = package.metadata["Name"]
+    license_id = package.metadata.get("License-Expression") or "see bundled license text"
+    print(f"{name} {package.version} — {license_id}")
+PY
 "$project/build.sh" "$app"
 codesign --verify --strict "$app"
 ln -s /Applications "$volume/Applications"

@@ -5,6 +5,7 @@ import Vision
 final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "SubtitleReader.recognition", qos: .userInitiated)
     private let request = VNRecognizeTextRequest()
+    private let language: AppLanguage
     private var gate = SubtitleGate()
     private var consecutiveErrors = 0
     private var latestImage: CVPixelBuffer?
@@ -12,24 +13,28 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lastPreview: String?
     private var timer: DispatchSourceTimer?
     private let onSubtitle: @Sendable (String) -> Void
-    private let onFailure: @Sendable (String) -> Void
+    private let onFailure: @Sendable (BilingualText) -> Void
     private let onPreview: (@Sendable (String) -> Void)?
 
-    init(onSubtitle: @escaping @Sendable (String) -> Void,
-         onFailure: @escaping @Sendable (String) -> Void,
+    init(language: AppLanguage,
+         onSubtitle: @escaping @Sendable (String) -> Void,
+         onFailure: @escaping @Sendable (BilingualText) -> Void,
          onPreview: (@Sendable (String) -> Void)? = nil) throws {
         self.onSubtitle = onSubtitle
         self.onFailure = onFailure
         self.onPreview = onPreview
+        self.language = language
         super.init()
         request.recognitionLevel = .accurate
         let languages = try request.supportedRecognitionLanguages()
-        guard let russian = languages.first(where: { $0 == "ru" || $0.hasPrefix("ru-") }) else {
-            throw NSError(domain: "SubtitleReader", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Эта версия macOS не поддерживает распознавание русского текста."
-            ])
+        let code = language.rawValue
+        let preferred = language == .english ? "en-US" : "ru-RU"
+        guard let recognitionLanguage = languages.first(where: { $0 == preferred })
+                ?? languages.first(where: { $0 == code || $0.hasPrefix(code + "-") }) else {
+            throw BilingualText("This version of macOS does not support the selected subtitle language.",
+                                "Эта версия macOS не поддерживает выбранный язык субтитров.")
         }
-        request.recognitionLanguages = [russian]
+        request.recognitionLanguages = [recognitionLanguage]
         request.usesLanguageCorrection = true
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(20))
@@ -76,7 +81,8 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             lastText = ""
             consecutiveErrors += 1
             if consecutiveErrors == 3 {
-                onFailure("Распознавание остановлено. \(error.localizedDescription)")
+                onFailure(BilingualText("Text recognition stopped. \(error.localizedDescription)",
+                                        "Распознавание остановлено. \(error.localizedDescription)"))
             }
         }
     }
@@ -99,6 +105,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             return SubtitleTextSelector.Observation(text: text, bounds: rect, whiteFraction: fraction)
         }
         return SubtitleTextSelector.select(from: lines, frameSize: CGSize(width: width, height: height),
+                                           language: language,
                                            rowSeparator: onPreview == nil ? " " : "\n")
     }
 
@@ -126,6 +133,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        onFailure("Захват остановлен. \(error.localizedDescription)")
+        onFailure(BilingualText("Screen capture stopped. \(error.localizedDescription)",
+                                "Захват остановлен. \(error.localizedDescription)"))
     }
 }
