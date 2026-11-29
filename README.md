@@ -23,16 +23,28 @@ If a movie or series has Russian subtitles and plays with its original audio, tu
 
 1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
 2. Enable subtitles in your game or video player and keep them visible on your Mac.
-3. Choose a **Russian voice** and an **English voice**. Use the speaker buttons to hear a sample. **Interface language** switches the app between English and Russian independently.
+3. Install a pack under **Offline voice packs**. **Download Silero** gives you voices for both languages. Choose a voice for each language and click a speaker button to hear a sample. Click **EN** or **RU** in the upper-right corner to change the interface language.
 4. Click **Select region**, draw a box around the subtitles, and check the preview. Press **Enter** or click **Start reading**.
 
-The app remembers the region. Use **Start** next time or **Change region** if the subtitles move. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
+The preview and live reading automatically correct horizontally mirrored text in camera windows. The app remembers the region. Use **Start** next time or **Change region** if the subtitles move. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
+
+## Download voices
+
+The lightweight DMG is about **2.4 MB**. Download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed.
+
+| In-app download | Voices |
+| --- | --- |
+| **Silero** | 4 Russian and 4 English voices. Setup also installs PyTorch. |
+| **Kokoro** | 2 English voices. |
+| **Qwen** | 1 Russian voice. The download is about 2 GB. |
+
+To free up space, hover over an installed pack and click **×**. To import your own **Piper** voice, click **+** next to the matching Russian or English speaker button and select the `.onnx` file. Keep its matching `.onnx.json` file in the same folder. The first import downloads the Piper runtime.
 
 ## While playing or watching
 
 | Feature | What it does |
 | --- | --- |
-| **Eight offline voices** | Russian Kseniya, Xenia, Aidar, and Eugene, plus English Alex, Jamie, Emma, and Ryan. |
+| **Eight offline Silero voices** | Russian Kseniya, Xenia, Aidar, and Eugene, plus English Alex, Jamie, Emma, and Ryan. |
 | **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
 | **Two-line preview** | Shows both rows before reading. The OCR filter helps ignore signs and license plates. |
 | **Adaptive playback** | Keeps dialogue in order, gradually speeds up when speech accumulates, and returns to your selected rate. |
@@ -40,18 +52,15 @@ The app remembers the region. Use **Start** next time or **Change region** if th
 
 ## Build from source
 
-Install the Xcode Command Line Tools and [uv](https://docs.astral.sh/uv/), then set up the local speech runtime:
+Install the Xcode Command Line Tools and build the app:
 
 ```sh
-mkdir -p .silero
-uv venv --python 3.14.7 .silero/venv
-uv pip install --python .silero/venv/bin/python 'torch==2.15.0'
-curl -fL https://models.silero.ai/models/tts/ru/v5_6_ru.pt -o .silero/v5_6_ru.pt
-curl -fL https://models.silero.ai/models/tts/en/v3_en.pt -o .silero/v3_en.pt
 ./build.sh
 ```
 
-The development app is built at `build/Subtitle Reader.app` and reads its models from `.silero/` in the project. To make a portable disk image, run `./package.sh /path/to/standalone-python` with a Python Build Standalone distribution matching the development runtime.
+The development app is built at `build/Subtitle Reader.app`. Run `./package.sh` to make the disk image.
+
+Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, `./setup-voices.sh silero`, `./setup-voices.sh kokoro`, and `./setup-voices.sh qwen` use the same installer as the app.
 
 ## License
 
@@ -59,6 +68,6 @@ The Subtitle Reader application code and project documentation are available und
 
 ## Third-party credits
 
-Audio is synthesized by [Silero Models](https://github.com/snakers4/silero-models). The original Russian and English models are bundled under **CC BY-NC-SA 4.0** for noncommercial use. The installer also contains CPython, Python Build Standalone, PyTorch, and their dependencies. See the [third-party notices](Licenses/README.md) for licenses and where their full texts are shipped.
+The Silero voice pack downloads the original Russian and English [Silero Models](https://github.com/snakers4/silero-models) under **CC BY-NC-SA 4.0** for noncommercial use. It also installs Python Build Standalone, PyTorch, and their dependencies. See the [third-party notices](Licenses/README.md) for license details.
 
 Subtitle Reader is an independent project inspired by the launch of [Grand Theft Auto VI](https://www.rockstargames.com/VI), a Rockstar Games title.

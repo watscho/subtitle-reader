@@ -5,6 +5,8 @@ import Vision
 final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "SubtitleReader.recognition", qos: .userInitiated)
     private let request = VNRecognizeTextRequest()
+    private let retryRequest = VNRecognizeTextRequest()
+    private var orientation = SubtitleOrientation()
     private var gate = SubtitleGate()
     private var consecutiveErrors = 0
     private var latestImage: CVPixelBuffer?
@@ -35,6 +37,8 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         request.automaticallyDetectsLanguage = true
         request.usesLanguageCorrection = true
+        retryRequest.recognitionLevel = .accurate
+        retryRequest.usesLanguageCorrection = true
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(20))
         timer.setEventHandler { [weak self] in self?.sampleSubtitle() }
@@ -60,14 +64,14 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func sampleSubtitle() {
         guard let pixels = latestImage else {
-            if onPreview == nil { acceptSubtitle() }
+            if onPreview == nil { acceptSubtitle(isFresh: false) }
             return
         }
         latestImage = nil
         do {
-            try VNImageRequestHandler(cvPixelBuffer: pixels).perform([request])
+            let recognized = try recognize(in: pixels)
             consecutiveErrors = 0
-            lastSubtitle = subtitle(from: request.results ?? [], in: pixels)
+            lastSubtitle = recognized
             if let onPreview {
                 let text = lastSubtitle?.text ?? ""
                 if lastPreview != text {
@@ -75,7 +79,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                     onPreview(text)
                 }
             } else {
-                acceptSubtitle()
+                acceptSubtitle(isFresh: true)
             }
         } catch {
             lastSubtitle = nil
@@ -87,12 +91,53 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func acceptSubtitle() {
-        let accepted = gate.accept(lastSubtitle?.text ?? "")
-        if accepted != nil, let lastSubtitle { onSubtitle(lastSubtitle) }
+    private func acceptSubtitle(isFresh: Bool) {
+        guard let accepted = gate.accept(lastSubtitle?.text ?? "", isFresh: isFresh),
+              let subtitle = SubtitleLine(text: accepted.replacingOccurrences(of: "\n", with: " ")) else { return }
+        onSubtitle(subtitle)
     }
 
-    private func subtitle(from results: [VNRecognizedTextObservation], in pixels: CVPixelBuffer) -> SubtitleLine? {
+    private func recognize(in pixels: CVPixelBuffer) throws -> SubtitleLine? {
+        let mirrored = orientation.mirrored
+        let primary = try recognition(in: pixels, mirrored: mirrored)
+        let opposite = orientation.shouldCheckOpposite(primary: primary)
+            ? try? recognition(in: pixels, mirrored: !mirrored)
+            : nil
+        return orientation.select(primary: primary, opposite: opposite)?.line
+    }
+
+    private func recognition(in pixels: CVPixelBuffer, mirrored: Bool) throws -> SubtitleRecognition? {
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: mirrored ? .upMirrored : .up)
+        try handler.perform([request])
+        let results = request.results ?? []
+        guard let match = subtitle(from: results, in: pixels, mirrored: mirrored) else { return nil }
+        let line = match.line
+
+        // A short lookalike can be assigned to the wrong alphabet by automatic detection.
+        guard line.text.count <= 12, !line.text.contains(where: \.isWhitespace),
+              let original = results.first(where: {
+                  $0.topCandidates(1).first?.string == line.text && $0.confidence <= 0.5
+              }) else { return match }
+
+        let alternative: AppLanguage = line.language == .russian ? .english : .russian
+        retryRequest.recognitionLanguages = [request.recognitionLanguages[alternative == .russian ? 1 : 0]]
+        guard (try? handler.perform([retryRequest])) != nil else { return match }
+        let bounds = original.boundingBox
+        for result in retryRequest.results ?? [] where result.confidence >= 0.9 {
+            let candidateBounds = result.boundingBox
+            let overlap = bounds.intersection(candidateBounds)
+            let area = max(bounds.width * bounds.height, candidateBounds.width * candidateBounds.height)
+            guard !overlap.isNull, overlap.width * overlap.height >= area * 0.8,
+                  let text = result.topCandidates(1).first?.string,
+                  !text.contains(where: \.isWhitespace),
+                  let corrected = SubtitleLine(text: text), corrected.language == alternative else { continue }
+            return SubtitleRecognition(line: corrected, confidence: result.confidence)
+        }
+        return match
+    }
+
+    private func subtitle(from results: [VNRecognizedTextObservation], in pixels: CVPixelBuffer,
+                          mirrored: Bool) -> SubtitleRecognition? {
         let width = CVPixelBufferGetWidth(pixels)
         let height = CVPixelBufferGetHeight(pixels)
         let hasBGRA = CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA
@@ -104,36 +149,19 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let lines = results.compactMap { result -> SubtitleTextSelector.Observation? in
             guard let text = result.topCandidates(1).first?.string else { return nil }
             let rect = result.boundingBox
-            let fraction = base.map {
-                Self.whiteFraction(in: rect, bytes: $0, width: width, height: height, stride: stride)
+            let fraction = base.map { bytes in
+                // Vision returns upright bounds, but the pixel buffer still contains the original frame.
+                let pixelRect = mirrored
+                    ? CGRect(x: 1 - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
+                    : rect
+                return SubtitleTextSelector.textInkFraction(in: pixelRect, bytes: bytes,
+                                                             width: width, height: height, stride: stride)
             }
-            return SubtitleTextSelector.Observation(text: text, bounds: rect, whiteFraction: fraction)
+            return SubtitleTextSelector.Observation(text: text, bounds: rect, inkFraction: fraction,
+                                                    confidence: result.confidence)
         }
         return SubtitleTextSelector.recognize(from: lines, frameSize: CGSize(width: width, height: height),
-                                              rowSeparator: onPreview == nil ? " " : "\n")
-    }
-
-    private static func whiteFraction(in rect: CGRect, bytes: UnsafePointer<UInt8>, width: Int,
-                                      height: Int, stride: Int) -> Double {
-        let x0 = max(0, Int((rect.minX * Double(width)).rounded(.down)))
-        let x1 = min(width, Int((rect.maxX * Double(width)).rounded(.up)))
-        let y0 = max(0, Int(((1 - rect.maxY) * Double(height)).rounded(.down)))
-        let y1 = min(height, Int(((1 - rect.minY) * Double(height)).rounded(.up)))
-        guard x1 > x0, y1 > y0 else { return 0 }
-        let step = (x1 - x0) * (y1 - y0) > 12_000 ? 2 : 1
-
-        var white = 0
-        var sampled = 0
-        for y in Swift.stride(from: y0, to: y1, by: step) {
-            for x in Swift.stride(from: x0, to: x1, by: step) {
-                let pixel = bytes.advanced(by: y * stride + x * 4)
-                let low = min(Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
-                let high = max(Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
-                if low >= 190, high - low <= 42 { white += 1 }
-                sampled += 1
-            }
-        }
-        return Double(white) / Double(sampled)
+                                              rowSeparator: "\n")
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

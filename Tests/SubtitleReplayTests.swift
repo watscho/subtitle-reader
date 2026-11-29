@@ -27,6 +27,15 @@ struct SubtitleReplayTests {
         precondition(queue.requestReplay())
         queue.clearPending()
         precondition(queue.next() == nil)
-        print("Replay snapshots the last completed subtitle, preserves queue order, and cancels on Stop.")
+
+        queue.append(SubtitleLine(text: "Ты где?")!)
+        queue.didFinish(queue.next()!)
+        precondition(queue.requestReplay())
+        queue.append(SubtitleLine(text: "Там никого.")!)
+        queue.append(SubtitleLine(text: "Keep going.")!)
+        let readable = queue.next(where: { $0.language == .english })
+        precondition(readable?.subtitle.text == "Keep going." && readable?.isReplay == false)
+        precondition(!queue.hasPending && queue.pendingSeconds == 0)
+        print("Replay preserves queue order, cancels on Stop, and skips subtitles whose voice was removed.")
     }
 }

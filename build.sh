@@ -7,6 +7,8 @@ trap 'rm -rf "$cache"' EXIT
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Licenses"
 cp LICENSE "$app/Contents/Resources/Licenses/Subtitle-Reader-MIT.txt"
 cp Voice/silero_worker.py "$app/Contents/Resources/silero_worker.py"
+cp Voice/experimental_worker.py "$app/Contents/Resources/experimental_worker.py"
+cp Voice/install_voice_pack.sh Voice/qwen-reference.wav Voice/qwen-reference.txt "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/Info.plist"
 cp Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 arch="$(uname -m)"

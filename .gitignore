@@ -1,6 +1,7 @@
 .DS_Store
 /build/
 /.silero/
+/.voice-models/
 __pycache__/
 *.pyc
 /test-frames/

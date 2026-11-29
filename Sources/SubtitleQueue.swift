@@ -39,15 +39,17 @@ struct SubtitleQueue {
         return true
     }
 
-    mutating func next() -> Item? {
+    mutating func next(where canRead: (SubtitleLine) -> Bool = { _ in true }) -> Item? {
         if let requestedReplay {
             self.requestedReplay = nil
-            return Item(subtitle: requestedReplay, isReplay: true)
+            if canRead(requestedReplay) { return Item(subtitle: requestedReplay, isReplay: true) }
         }
-        guard !lines.isEmpty else { return nil }
-        let item = lines.removeFirst()
-        pendingSeconds = lines.isEmpty ? 0 : max(0, pendingSeconds - item.estimatedSeconds)
-        return item
+        while !lines.isEmpty {
+            let item = lines.removeFirst()
+            pendingSeconds = lines.isEmpty ? 0 : max(0, pendingSeconds - item.estimatedSeconds)
+            if canRead(item.subtitle) { return item }
+        }
+        return nil
     }
 
     mutating func didFinish(_ item: Item) {

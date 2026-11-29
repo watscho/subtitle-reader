@@ -6,7 +6,7 @@ final class SubtitleVoice {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let pitch = AVAudioUnitTimePitch()
-    private let silero = SileroProcess()
+    private let processes = Dictionary(uniqueKeysWithValues: VoiceBackend.allCases.map { ($0, VoiceProcess($0)) })
     private let gain = AVAudioUnitEQ(numberOfBands: 0)
     private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
         componentType: kAudioUnitType_Effect,
@@ -19,13 +19,19 @@ final class SubtitleVoice {
     private var audioFormat: AVAudioFormat?
     private var converter: AVAudioConverter?
     private var phraseID: UUID?
+    private var activeBackend: VoiceBackend?
+    private var selectedBackends: Set<VoiceBackend> = []
     private var scheduledSeconds = 0.0
+    private var buffersInFlight = 0
+    private var synthesisFinished = false
     private var completion: ((BilingualText?) -> Void)?
 
     var isSpeaking: Bool { phraseID != nil }
 
+    func isSpeaking(using backend: VoiceBackend) -> Bool { activeBackend == backend }
+
     func remainingNormalSeconds(estimate: Double) -> Double {
-        let total = scheduledSeconds > 0 ? scheduledSeconds : estimate
+        let total = synthesisFinished ? scheduledSeconds : max(scheduledSeconds, estimate)
         guard player.isPlaying, let renderTime = player.lastRenderTime,
               let position = player.playerTime(forNodeTime: renderTime), position.sampleRate > 0 else {
             return total
@@ -34,11 +40,23 @@ final class SubtitleVoice {
         return max(0, total - played)
     }
     var availableSpeakers: [SubtitleSpeaker] {
-        silero.availableSpeakers
+        VoiceBackend.allCases.flatMap { processes[$0]?.availableSpeakers ?? [] }
     }
 
-    func prewarm() {
-        silero.prewarm()
+    func usesInstalledPack(_ backend: VoiceBackend) -> Bool {
+        processes[backend]?.usesInstalledPack == true
+    }
+
+    func prewarm(_ speakers: [SubtitleSpeaker]) {
+        selectedBackends = Set(speakers.map(\.backend))
+        unloadUnusedProcesses()
+        for backend in selectedBackends { processes[backend]?.prewarm() }
+    }
+
+    private func unloadUnusedProcesses() {
+        for (backend, process) in processes where backend != activeBackend && !selectedBackends.contains(backend) {
+            process.unload()
+        }
     }
 
     init() {
@@ -62,27 +80,51 @@ final class SubtitleVoice {
                completion: @escaping (BilingualText?) -> Void) {
         setVolume(settings)
         scheduledSeconds = 0
+        buffersInFlight = 0
+        synthesisFinished = false
         let id = UUID()
         phraseID = id
+        activeBackend = speaker.backend
         self.completion = completion
         updatePlaybackSpeed(speed)
-        silero.request(id: id, text: text, speaker: speaker) { [weak self] data in
+        guard let process = processes[speaker.backend] else {
+            fail(Self.synthesisError(speaker.backend))
+            return
+        }
+        process.request(id: id, text: text, speaker: speaker) { [weak self] event in
             guard let self, self.phraseID == id else { return }
-            guard let data, let buffer = Self.decodeSilero(data) else {
-                self.fail(BilingualText("Silero could not read the subtitle. Try again.",
-                                        "Silero не смог озвучить субтитры. Попробуй ещё раз."))
-                return
+            switch event {
+            case .audio(let data, let sampleRate):
+                guard let buffer = Self.decodePCM(data, sampleRate: sampleRate) else {
+                    self.fail(Self.synthesisError(speaker.backend))
+                    return
+                }
+                self.play(buffer, id: id)
+            case .finished:
+                guard self.scheduledSeconds > 0 else {
+                    self.fail(Self.synthesisError(speaker.backend))
+                    return
+                }
+                self.synthesisFinished = true
+                self.finishIfPlayed()
+            case .failed:
+                self.fail(Self.synthesisError(speaker.backend))
             }
-            self.play(buffer, id: id)
         }
     }
 
-    private static func decodeSilero(_ data: Data) -> AVAudioPCMBuffer? {
+    private static func synthesisError(_ backend: VoiceBackend) -> BilingualText {
+        let name = backend.rawValue.capitalized
+        return BilingualText("\(name) could not read the subtitle. Try again.",
+                             "\(name) не смог озвучить субтитры. Попробуй ещё раз.")
+    }
+
+    private static func decodePCM(_ data: Data, sampleRate: Double) -> AVAudioPCMBuffer? {
         let sampleSize = MemoryLayout<Int16>.stride
         let frameCount = data.count / sampleSize
-        guard frameCount > 0, data.count.isMultiple(of: sampleSize),
+        guard frameCount > 0, data.count.isMultiple(of: sampleSize), (8_000...96_000).contains(sampleRate),
               let capacity = AVAudioFrameCount(exactly: frameCount),
-              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24000,
+              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate,
                                          channels: 1, interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
               let samples = buffer.int16ChannelData?.pointee else { return nil }
@@ -95,30 +137,41 @@ final class SubtitleVoice {
     func stop() {
         phraseID = nil
         completion = nil
-        silero.cancel()
+        if let activeBackend { processes[activeBackend]?.cancel() }
+        activeBackend = nil
         player.stop()
         engine.stop()
+        unloadUnusedProcesses()
     }
 
     private func play(_ buffer: AVAudioPCMBuffer, id: UUID) {
         do {
             let playable = try prepare(buffer)
-            scheduledSeconds = Double(playable.frameLength) / playable.format.sampleRate
+            scheduledSeconds += Double(playable.frameLength) / playable.format.sampleRate
+            buffersInFlight += 1
             player.scheduleBuffer(playable, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                 DispatchQueue.main.async {
                     guard let self, self.phraseID == id else { return }
-                    let callback = self.completion
-                    self.phraseID = nil
-                    self.completion = nil
-                    self.player.stop()
-                    callback?(nil)
+                    self.buffersInFlight -= 1
+                    self.finishIfPlayed()
                 }
             }
-            player.play()
+            if !player.isPlaying { player.play() }
         } catch {
             fail(BilingualText("Audio playback failed. \(error.localizedDescription)",
                                "Не удалось воспроизвести голос. \(error.localizedDescription)"))
         }
+    }
+
+    private func finishIfPlayed() {
+        guard synthesisFinished, buffersInFlight == 0 else { return }
+        let callback = completion
+        phraseID = nil
+        completion = nil
+        activeBackend = nil
+        player.stop()
+        unloadUnusedProcesses()
+        callback?(nil)
     }
 
     private func prepare(_ buffer: AVAudioPCMBuffer) throws -> AVAudioPCMBuffer {

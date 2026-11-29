@@ -36,21 +36,28 @@ def synthesize(model, text, speaker, language):
 def main():
     torch.set_num_threads(2)
     runtime = Path(sys.argv[1])
+    verify = sys.argv[2:] == ["--verify"]
     voices = {}
     for language, (filename, speakers, warmup) in LANGUAGES.items():
         model_path = runtime / filename
         if not model_path.is_file():
+            if verify:
+                raise FileNotFoundError(model_path)
             continue
         try:
             model = torch.package.PackageImporter(str(model_path)).load_pickle("tts_models", "model")
             model.to(torch.device("cpu"))
             synthesize(model, warmup, speakers[0], language)
         except Exception as error:
+            if verify:
+                raise
             print(f"Unable to load {filename}: {error}", file=sys.stderr)
             continue
         voices.update({speaker: (model, language) for speaker in speakers})
     if not voices:
         raise RuntimeError("No Silero models loaded")
+    if verify:
+        return
     send({"ready": True})
 
     for line in sys.stdin:

@@ -1,34 +1,49 @@
 import Foundation
 
-enum SubtitleSpeaker: String, CaseIterable {
-    case kseniya
-    case xenia
-    case aidar
-    case eugene
-    case alex = "en_0"
-    case jamie = "en_1"
-    case emma = "en_18"
-    case ryan = "en_2"
+enum VoiceBackend: String, CaseIterable {
+    case silero, kokoro, qwen, piper
+
+    static let downloadablePacks: [Self] = [.silero, .kokoro, .qwen]
 
     var title: String {
         switch self {
-        case .kseniya: "Kseniya"
-        case .xenia: "Xenia"
-        case .aidar: "Aidar"
-        case .eugene: "Eugene"
-        case .alex: "Alex"
-        case .jamie: "Jamie"
-        case .emma: "Emma"
-        case .ryan: "Ryan"
+        case .silero: "Silero"
+        case .kokoro: "Kokoro"
+        case .qwen: "Qwen"
+        case .piper: "Piper"
         }
     }
 
-    var language: AppLanguage {
+    var downloadDescription: BilingualText? {
         switch self {
-        case .kseniya, .xenia, .aidar, .eugene: .russian
-        case .alex, .jamie, .emma, .ryan: .english
+        case .silero: BilingualText("4 Russian · 4 English", "4 русских · 4 английских")
+        case .kokoro: BilingualText("2 English voices", "2 английских голоса")
+        case .qwen: BilingualText("1 Russian voice", "1 русский голос")
+        case .piper: nil
         }
     }
+}
+
+struct SubtitleSpeaker: Hashable {
+    let rawValue: String
+    let title: String
+    let language: AppLanguage
+    let backend: VoiceBackend
+
+    static let kseniya = Self(rawValue: "kseniya", title: "Kseniya", language: .russian, backend: .silero)
+    static let xenia = Self(rawValue: "xenia", title: "Xenia", language: .russian, backend: .silero)
+    static let aidar = Self(rawValue: "aidar", title: "Aidar", language: .russian, backend: .silero)
+    static let eugene = Self(rawValue: "eugene", title: "Eugene", language: .russian, backend: .silero)
+    static let alex = Self(rawValue: "en_0", title: "Alex", language: .english, backend: .silero)
+    static let jamie = Self(rawValue: "en_1", title: "Jamie", language: .english, backend: .silero)
+    static let emma = Self(rawValue: "en_18", title: "Emma", language: .english, backend: .silero)
+    static let ryan = Self(rawValue: "en_2", title: "Ryan", language: .english, backend: .silero)
+    static let heart = Self(rawValue: "af_heart", title: "Heart (Kokoro)", language: .english, backend: .kokoro)
+    static let bella = Self(rawValue: "af_bella", title: "Bella (Kokoro)", language: .english, backend: .kokoro)
+    static let qwenRussian = Self(rawValue: "qwen_ru", title: "Qwen (RU)", language: .russian, backend: .qwen)
+
+    static let allCases: [Self] = [.kseniya, .xenia, .aidar, .eugene, .alex, .jamie, .emma, .ryan,
+                                   .heart, .bella, .qwenRussian]
 }
 
 struct VoiceSettings: Equatable {
@@ -57,6 +72,14 @@ struct VoiceSettings: Equatable {
         language == .russian ? russianSpeaker : englishSpeaker
     }
 
+    func speaker(for language: AppLanguage, available: [SubtitleSpeaker]) -> SubtitleSpeaker? {
+        let selected = speaker(for: language)
+        if available.contains(selected) { return selected }
+        let standard = VoiceSettings().speaker(for: language)
+        if available.contains(standard) { return standard }
+        return available.first { $0.language == language }
+    }
+
     mutating func select(_ speaker: SubtitleSpeaker) {
         if speaker.language == .russian {
             russianSpeaker = speaker
@@ -77,10 +100,15 @@ struct VoiceSettings: Equatable {
         Float(20 * log10(max(volume, 0.001)))
     }
 
-    static func load(from defaults: UserDefaults = .standard) -> VoiceSettings {
-        let legacy = defaults.string(forKey: legacySpeakerKey).flatMap(SubtitleSpeaker.init(rawValue:))
+    static func load(from defaults: UserDefaults = .standard, importedSpeakers: [SubtitleSpeaker] = []) -> VoiceSettings {
+        let voices = SubtitleSpeaker.allCases + importedSpeakers
+        func voice(forKey key: String) -> SubtitleSpeaker? {
+            guard let identifier = defaults.string(forKey: key) else { return nil }
+            return voices.first { $0.rawValue == identifier }
+        }
+        let legacy = voice(forKey: legacySpeakerKey)
         func storedSpeaker(_ key: String, language: AppLanguage, defaultSpeaker: SubtitleSpeaker) -> SubtitleSpeaker {
-            let selected = defaults.string(forKey: key).flatMap(SubtitleSpeaker.init(rawValue:))
+            let selected = voice(forKey: key)
             return [selected, legacy].compactMap { $0 }.first { $0.language == language } ?? defaultSpeaker
         }
         return VoiceSettings(speed: (defaults.object(forKey: speedKey) as? NSNumber)?.doubleValue ?? 1.12,

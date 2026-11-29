@@ -5,7 +5,15 @@ enum SubtitleTextSelector {
     struct Observation {
         let text: String
         let bounds: CGRect
-        let whiteFraction: Double?
+        let inkFraction: Double?
+        let confidence: Float
+
+        init(text: String, bounds: CGRect, inkFraction: Double?, confidence: Float = 1) {
+            self.text = text
+            self.bounds = bounds
+            self.inkFraction = inkFraction
+            self.confidence = confidence
+        }
     }
 
     private static let platePattern = try! NSRegularExpression(
@@ -13,14 +21,16 @@ enum SubtitleTextSelector {
         options: .caseInsensitive
     )
 
+    private static let inkCoverage = 0.055...0.72
+
     static func recognize(from observations: [Observation], frameSize: CGSize,
-                          rowSeparator: String = " ") -> SubtitleLine? {
+                          rowSeparator: String = " ") -> SubtitleRecognition? {
         let minHeight = max(8, min(12, frameSize.width * 0.006))
         let candidates = observations.filter { line in
             line.bounds.height * frameSize.height >= minHeight
                 && line.text.contains(where: \.isLetter)
                 && !isPlate(line.text)
-                && (line.whiteFraction.map { (0.055...0.72).contains($0) } ?? true)
+                && (line.inkFraction.map { inkCoverage.contains($0) } ?? true)
         }
         let anchors = candidates.filter { line in
             abs(line.bounds.midX - 0.5) <= 0.28
@@ -40,12 +50,45 @@ enum SubtitleTextSelector {
         })
 
         let rows = [primary, companion].compactMap { $0 }.sorted { $0.bounds.midY > $1.bounds.midY }
-        let text = rows.map { row in
-            fragments(of: row, in: candidates, frameSize: frameSize)
-                .map(\.text)
-                .joined(separator: " ")
-        }.joined(separator: rowSeparator)
-        return SubtitleLine(text: text)
+            .map { fragments(of: $0, in: candidates, frameSize: frameSize) }
+        let text = rows.map { $0.map(\.text).joined(separator: " ") }.joined(separator: rowSeparator)
+        guard let line = SubtitleLine(text: text) else { return nil }
+        let readings = rows.flatMap { $0 }
+        let confidence = readings.reduce(0.0 as Float) { $0 + $1.confidence } / Float(readings.count)
+        return SubtitleRecognition(line: line, confidence: confidence)
+    }
+
+    static func textInkFraction(in rect: CGRect, bytes: UnsafePointer<UInt8>, width: Int,
+                                height: Int, stride: Int) -> Double {
+        let x0 = max(0, Int((rect.minX * Double(width)).rounded(.down)))
+        let x1 = min(width, Int((rect.maxX * Double(width)).rounded(.up)))
+        let y0 = max(0, Int(((1 - rect.maxY) * Double(height)).rounded(.down)))
+        let y1 = min(height, Int(((1 - rect.minY) * Double(height)).rounded(.up)))
+        guard x1 > x0, y1 > y0 else { return 0 }
+        let step = (x1 - x0) * (y1 - y0) > 12_000 ? 2 : 1
+
+        var white = 0
+        var gray = 0
+        var dark = 0
+        var sampled = 0
+        for y in Swift.stride(from: y0, to: y1, by: step) {
+            for x in Swift.stride(from: x0, to: x1, by: step) {
+                let pixel = bytes.advanced(by: y * stride + x * 4)
+                let low = min(Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+                let high = max(Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+                let spread = high - low
+                if low >= 190, spread <= 42 { white += 1 }
+                if low >= 110, spread <= 28 { gray += 1 }
+                if high <= 80 { dark += 1 }
+                sampled += 1
+            }
+        }
+        let whiteFraction = Double(white) / Double(sampled)
+        // A compressed or translucent caption can have gray strokes in a mostly dark text box.
+        if whiteFraction < inkCoverage.lowerBound, abs(rect.midX - 0.5) <= 0.18, dark * 2 >= sampled {
+            return Double(gray) / Double(sampled)
+        }
+        return whiteFraction
     }
 
     private static func anchorScore(_ line: Observation) -> Double {

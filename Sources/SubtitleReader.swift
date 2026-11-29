@@ -1,19 +1,44 @@
 import AppKit
 import ScreenCaptureKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct SubtitleReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var reader = Reader()
+    @State private var hoveredVoicePack: VoiceBackend?
+    @FocusState private var focusedVoicePack: VoiceBackend?
 
     var body: some Scene {
         let language = reader.interfaceLanguage
+        let interfaceLanguageTitle = language.text("Interface language", "Язык интерфейса")
         WindowGroup("Subtitle Reader") {
             VStack(alignment: .leading, spacing: 16) {
-                Text(language.text("Subtitle Reader", "Озвучка субтитров")).font(.title2).fontWeight(.semibold)
-                Text(language.text("Open a game or PS Remote Play and turn on subtitles.", "Открой игру или PS Remote Play и включи субтитры."))
-                    .foregroundStyle(.secondary)
+                HStack {
+                    Text(language.text("Subtitle Reader", "Озвучка субтитров")).font(.title2).fontWeight(.semibold)
+                    Spacer()
+                    Picker(interfaceLanguageTitle,
+                           selection: Binding(get: { reader.interfaceLanguage }, set: reader.setInterfaceLanguage)) {
+                        ForEach(AppLanguage.allCases, id: \.self) { option in
+                            Text(option.rawValue.uppercased()).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help(interfaceLanguageTitle)
+                    .accessibilityLabel(interfaceLanguageTitle)
+                    .accessibilityValue(language.title)
+                    .disabled(reader.isBusy)
+                }
+                Text(language.text(
+                    "Turn on subtitles in a game, movie, or other video. Use PS Remote Play to stream PlayStation games to your Mac.",
+                    "Включи субтитры в игре, фильме или другом видео. Игры с PlayStation можно транслировать на Mac через PS Remote Play."
+                ))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
                 HStack {
                     Button(language.text("Start", "Старт")) { reader.startSavedRegion() }
@@ -37,13 +62,13 @@ struct SubtitleReaderApp: App {
                     let testTitle = voiceLanguage == .russian
                         ? language.text("Test Russian voice", "Проверить русский голос")
                         : language.text("Test English voice", "Проверить английский голос")
+                    let importTitle = voiceLanguage == .russian
+                        ? language.text("Import Russian voice", "Добавить русский голос")
+                        : language.text("Import English voice", "Добавить английский голос")
                     let speakers = reader.availableSpeakers(for: voiceLanguage)
                     HStack {
-                        if speakers.isEmpty {
-                            Text(title)
-                            Text(language.text("Unavailable", "Недоступен")).foregroundStyle(.secondary)
-                        } else {
-                            Picker(title, selection: Binding(get: { reader.voiceSettings.speaker(for: voiceLanguage) },
+                        if let selectedSpeaker = reader.selectedSpeaker(for: voiceLanguage) {
+                            Picker(title, selection: Binding(get: { reader.selectedSpeaker(for: voiceLanguage) ?? selectedSpeaker },
                                                             set: reader.setSpeaker)) {
                                 ForEach(speakers, id: \.self) { speaker in
                                     Text(speaker.title).tag(speaker)
@@ -56,48 +81,84 @@ struct SubtitleReaderApp: App {
                             }
                             .help(testTitle)
                             .disabled(reader.isBusy || reader.isRunning)
+                        } else {
+                            Text(title)
+                            Text(language.text("Unavailable", "Недоступен")).foregroundStyle(.secondary)
                         }
+                        Button { reader.importVoice(voiceLanguage) } label: {
+                            Label(importTitle, systemImage: "plus")
+                                .labelStyle(.iconOnly)
+                        }
+                        .help(importTitle + " · Piper .onnx + .onnx.json")
+                        .disabled(reader.isBusy || reader.isChangingVoicePacks)
                     }
                 }
 
-                Picker(language.text("Interface language", "Язык интерфейса"),
-                       selection: Binding(get: { reader.interfaceLanguage }, set: reader.setInterfaceLanguage)) {
-                    ForEach(AppLanguage.allCases, id: \.self) { language in
-                        Text(language.title).tag(language)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(language.text("Offline voice packs", "Пакеты голосов для офлайн-озвучки"))
+                        .font(.callout.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(VoiceBackend.downloadablePacks, id: \.self) { backend in
+                            VStack(alignment: .leading, spacing: 3) {
+                                voicePackControl(backend, language: language)
+                                    .frame(minHeight: 24, alignment: .leading)
+                                if let description = backend.downloadDescription {
+                                    Text(description.localized(in: language))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    if let message = reader.voicePackStatus {
+                        HStack(spacing: 8) {
+                            if reader.isChangingVoicePacks {
+                                ProgressView().controlSize(.small).accessibilityHidden(true)
+                            }
+                            Text(message.localized(in: language)).textSelection(.enabled)
+                        }
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                     }
                 }
-                .disabled(reader.isBusy)
 
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                     GridRow {
-                        Text(language.text("Speed", "Скорость"))
+                        Text(language.text("Speed", "Скорость")).accessibilityHidden(true)
                         Slider(value: Binding(get: { reader.voiceSettings.speed }, set: reader.setSpeed),
                                in: VoiceSettings.speedRange, step: 0.01) {
                             Text(language.text("Speed", "Скорость"))
                         }
+                        .labelsHidden()
                         Text(reader.voiceSettings.speed.formatted(.number.precision(.fractionLength(2)).locale(language.locale)) + "×")
                             .monospacedDigit()
                     }
                     GridRow {
-                        Text(language.text("Volume", "Громкость"))
+                        Text(language.text("Volume", "Громкость")).accessibilityHidden(true)
                         Slider(value: Binding(get: { reader.voiceSettings.volume }, set: reader.setVolume),
                                in: VoiceSettings.volumeRange, step: 0.01) {
                             Text(language.text("Volume", "Громкость"))
                         }
+                        .labelsHidden()
                         Text(reader.voiceSettings.volume.formatted(.percent.precision(.fractionLength(0)).locale(language.locale)))
                             .monospacedDigit()
                     }
                 }
 
-                HStack(alignment: .firstTextBaseline) {
-                    Text(reader.status.localized(in: language)).textSelection(.enabled)
-                    Spacer(minLength: 0)
-                    if reader.queue.count > 0 {
-                        Text(language.text("Queued: \(reader.queue.count)", "В очереди: \(reader.queue.count)")).monospacedDigit()
+                if reader.hasVoices || reader.isRunning || reader.isBusy {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(reader.status.localized(in: language)).textSelection(.enabled)
+                        Spacer(minLength: 0)
+                        if reader.queue.count > 0 {
+                            Text(language.text("Queued: \(reader.queue.count)", "В очереди: \(reader.queue.count)")).monospacedDigit()
+                        }
                     }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
                 Text(reader.subtitle.isEmpty ? language.text("The latest subtitle appears here", "Здесь появится последняя реплика") : reader.subtitle)
                     .font(.body)
                     .textSelection(.enabled)
@@ -110,6 +171,47 @@ struct SubtitleReaderApp: App {
         }
         .windowResizability(.contentSize)
         .defaultSize(width: 525, height: 405)
+    }
+
+    @ViewBuilder
+    private func voicePackControl(_ backend: VoiceBackend, language: AppLanguage) -> some View {
+        if reader.isVoicePackInstalled(backend) {
+            let installedTitle = language.text("\(backend.title) installed", "\(backend.title) установлен")
+            if reader.canRemoveVoicePack(backend) {
+                let removeTitle = language.text("Remove \(backend.title)", "Удалить \(backend.title)")
+                let showRemove = hoveredVoicePack == backend || focusedVoicePack == backend
+                HStack(spacing: 6) {
+                    Button { reader.removeVoicePack(backend) } label: {
+                        Image(systemName: showRemove ? "xmark.circle" : "checkmark.circle")
+                            .frame(width: 16, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(showRemove ? Color.primary : Color.secondary)
+                    .accessibilityLabel(removeTitle)
+                    .help(removeTitle)
+                    .focused($focusedVoicePack, equals: backend)
+                    .disabled(reader.isChangingVoicePacks)
+                    Text(installedTitle).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+                .onHover { hovering in
+                    if hovering {
+                        hoveredVoicePack = backend
+                    } else if hoveredVoicePack == backend {
+                        hoveredVoicePack = nil
+                    }
+                }
+            } else {
+                Label(installedTitle, systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Button(language.text("Download \(backend.title)", "Скачать \(backend.title)")) {
+                reader.installVoicePack(backend)
+            }
+            .disabled(reader.isChangingVoicePacks)
+        }
     }
 }
 
@@ -125,8 +227,11 @@ final class Reader: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var isRunning = false
     @Published private(set) var savedRegion = SavedRegion.load()
-    @Published private(set) var voiceSettings = VoiceSettings.load()
+    @Published private(set) var voiceSettings = VoiceSettings()
     @Published private(set) var queue = SubtitleQueue()
+    @Published private(set) var voicePackDownload: VoiceBackend?
+    @Published private(set) var voicePackRemoval: VoiceBackend?
+    @Published private(set) var voicePackStatus: BilingualText?
 
     private let selector = RegionSelector()
     private let voice = SubtitleVoice()
@@ -150,19 +255,161 @@ final class Reader: ObservableObject {
         return interfaceLanguage.text("Repeat the last completed subtitle.", "Повторить последнюю полностью озвученную реплику.")
     }
 
-    var hasVoices: Bool { !voice.availableSpeakers.isEmpty }
+    var hasVoices: Bool { voice.availableSpeakers.contains { $0.backend != voicePackRemoval } }
+
+    var isChangingVoicePacks: Bool { voicePackDownload != nil || voicePackRemoval != nil }
 
     func availableSpeakers(for language: AppLanguage) -> [SubtitleSpeaker] {
-        voice.availableSpeakers.filter { $0.language == language }
+        voice.availableSpeakers.filter { $0.language == language && $0.backend != voicePackRemoval }
+    }
+
+    func selectedSpeaker(for language: AppLanguage) -> SubtitleSpeaker? {
+        voiceSettings.speaker(for: language, available: availableSpeakers(for: language))
+    }
+
+    func isVoicePackInstalled(_ backend: VoiceBackend) -> Bool {
+        voice.availableSpeakers.contains { $0.backend == backend }
+    }
+
+    func installVoicePack(_ backend: VoiceBackend) {
+        guard VoiceBackend.downloadablePacks.contains(backend), !isChangingVoicePacks,
+              !isVoicePackInstalled(backend) else { return }
+        voicePackDownload = backend
+        let title = backend.title
+        voicePackStatus = VoicePackInstaller.Phase.preparing.message(for: title)
+        Task {
+            defer { voicePackDownload = nil }
+            do {
+                guard let root = VoiceProcess.installedModelsDirectory,
+                      let script = Bundle.main.url(forResource: "install_voice_pack", withExtension: "sh") else {
+                    throw VoicePackInstaller.Failure.installerMissing
+                }
+                try await VoicePackInstaller.install(backend, in: root, script: script) { phase in
+                    self.voicePackStatus = phase.message(for: title)
+                }
+                guard isVoicePackInstalled(backend) else { throw VoicePackInstaller.Failure.installationFailed }
+                prewarmVoices()
+                voicePackStatus = BilingualText("\(title) is ready. Select a voice above.",
+                                                "\(title) готов. Выбери голос в списке выше.")
+            } catch VoicePackInstaller.Failure.alreadyInstalling {
+                voicePackStatus = BilingualText("\(title) is already downloading. Try again when it finishes.",
+                                                "\(title) уже скачивается. Повтори после окончания загрузки.")
+            } catch {
+                voicePackStatus = BilingualText("Couldn't install \(title). Try downloading it again.",
+                                                "Не удалось установить \(title). Попробуй скачать его снова.")
+            }
+        }
+    }
+
+    func canRemoveVoicePack(_ backend: VoiceBackend) -> Bool {
+        VoiceBackend.downloadablePacks.contains(backend) && voice.usesInstalledPack(backend)
+    }
+
+    func removeVoicePack(_ backend: VoiceBackend) {
+        guard !isChangingVoicePacks, canRemoveVoicePack(backend) else { return }
+        voicePackRemoval = backend
+        prewarmVoices()
+        let title = backend.title
+        voicePackStatus = BilingualText("Removing \(title)…", "Удаляю \(title)…")
+        Task {
+            defer {
+                voicePackRemoval = nil
+                prewarmVoices()
+            }
+            do {
+                guard let root = VoiceProcess.installedModelsDirectory,
+                      let script = Bundle.main.url(forResource: "install_voice_pack", withExtension: "sh") else {
+                    throw VoicePackInstaller.Failure.installerMissing
+                }
+                while voice.isSpeaking(using: backend) {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try await VoicePackInstaller.remove(backend, in: root, script: script)
+                var updatedSettings = voiceSettings
+                for language in AppLanguage.allCases where voiceSettings.speaker(for: language).backend == backend {
+                    if let fallback = selectedSpeaker(for: language) {
+                        updatedSettings.select(fallback)
+                    }
+                }
+                if updatedSettings != voiceSettings {
+                    voiceSettings = updatedSettings
+                    voiceSettings.save()
+                }
+                voicePackStatus = BilingualText("\(title) removed.", "\(title) удалён.")
+            } catch VoicePackInstaller.Failure.alreadyInstalling {
+                voicePackStatus = BilingualText("\(title) is being updated. Try again when it finishes.",
+                                                "\(title) сейчас обновляется. Попробуй удалить его после завершения.")
+            } catch {
+                voicePackStatus = BilingualText("Couldn't remove \(title). Try again.",
+                                                "Не удалось удалить \(title). Попробуй ещё раз.")
+            }
+        }
+    }
+
+    func importVoice(_ language: AppLanguage) {
+        guard !isBusy, !isChangingVoicePacks else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "onnx") ?? .data]
+        panel.title = interfaceLanguage.text("Import a Piper voice (.onnx)", "Импорт голоса Piper (.onnx)")
+        panel.message = interfaceLanguage.text(
+            "Select the .onnx model file. For example, select voice.onnx and keep voice.onnx.json next to it.",
+            "Выбери файл модели .onnx. Например, выбери voice.onnx и оставь voice.onnx.json в той же папке."
+        )
+        panel.prompt = interfaceLanguage.text("Import", "Импортировать")
+        guard panel.runModal() == .OK, let model = panel.url else { return }
+
+        let source: PiperVoiceStore.Source
+        do {
+            source = try PiperVoiceStore.source(for: model, language: language)
+        } catch {
+            voicePackStatus = (error as? BilingualText) ?? Self.voiceImportFailed
+            return
+        }
+
+        voicePackDownload = .piper
+        voicePackStatus = VoicePackInstaller.Phase.preparing.message(for: VoiceBackend.piper.title)
+        Task {
+            defer { voicePackDownload = nil }
+            do {
+                guard let root = VoiceProcess.installedModelsDirectory,
+                      let worker = Bundle.main.url(forResource: "experimental_worker", withExtension: "py"),
+                      let script = Bundle.main.url(forResource: "install_voice_pack", withExtension: "sh") else {
+                    throw VoicePackInstaller.Failure.installerMissing
+                }
+                let store = PiperVoiceStore(runtime: root.appendingPathComponent("piper"))
+                if !store.isRuntimeInstalled {
+                    try await VoicePackInstaller.install(.piper, in: root, script: script) { phase in
+                        self.voicePackStatus = phase.message(for: VoiceBackend.piper.title)
+                    }
+                }
+                voicePackStatus = BilingualText("Checking \\(source.voice.name)…", "Проверяю \\(source.voice.name)…")
+                try await store.add(source, worker: worker)
+                voicePackStatus = BilingualText("\\(source.voice.name) was added. Select it above to hear a sample.",
+                                                "Голос \\(source.voice.name) добавлен. Выбери его в списке выше и нажми на динамик.")
+            } catch VoicePackInstaller.Failure.alreadyInstalling {
+                voicePackStatus = BilingualText("Piper is already downloading. Try again when it finishes.",
+                                                "Piper уже скачивается. Повтори после окончания загрузки.")
+            } catch VoicePackInstaller.Failure.installationFailed {
+                voicePackStatus = BilingualText("Couldn't set up Piper. Check your internet connection and try again.",
+                                                "Не удалось установить Piper. Проверь интернет и попробуй ещё раз.")
+            } catch {
+                voicePackStatus = (error as? BilingualText) ?? Self.voiceImportFailed
+            }
+        }
+    }
+
+    private static let voiceImportFailed = BilingualText("Couldn't import the voice. Check the files and try again.",
+                                                        "Не удалось импортировать голос. Проверь файлы и попробуй ещё раз.")
+
+    private func prewarmVoices() {
+        voice.prewarm(AppLanguage.allCases.compactMap { selectedSpeaker(for: $0) })
     }
 
     init() {
+        voiceSettings = VoiceSettings.load(importedSpeakers: voice.availableSpeakers.filter { $0.backend == .piper })
         replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() }
-        voice.prewarm()
-        if !hasVoices {
-            status = BilingualText("Silero voices are missing. Install Subtitle Reader from the full disk image.",
-                                   "Голоса Silero отсутствуют. Установи Subtitle Reader из полного образа.")
-        } else if savedRegion != nil {
+        prewarmVoices()
+        if savedRegion != nil {
             status = BilingualText("Region saved. Open the game in the same spot and press Start.", "Область сохранена. Открой игру на прежнем месте и нажми «Старт».")
         }
     }
@@ -237,6 +484,7 @@ final class Reader: ObservableObject {
         guard !isBusy, availableSpeakers(for: speaker.language).contains(speaker) else { return }
         voiceSettings.select(speaker)
         voiceSettings.save()
+        prewarmVoices()
     }
 
     func setSpeed(_ speed: Double) {
@@ -255,6 +503,7 @@ final class Reader: ObservableObject {
                        onDisplay matches: (SCDisplay) -> Bool) async {
         defer { isBusy = false }
         guard requestCaptureAccess() else { return }
+        prewarmVoices()
 
         let id = UUID()
         sessionID = id
@@ -399,7 +648,12 @@ final class Reader: ObservableObject {
     }
 
     private func playNext() {
-        guard !voice.isSpeaking, let item = queue.next() else { return }
+        guard !voice.isSpeaking else { return }
+        let languages = AppLanguage.allCases.filter { selectedSpeaker(for: $0) != nil }
+        guard let item = queue.next(where: { languages.contains($0.language) }) else {
+            resetPace()
+            return
+        }
         if queue.count > 0 { startPacing() }
         speak(item.subtitle.text, language: item.subtitle.language, item: item)
     }
@@ -434,8 +688,9 @@ final class Reader: ObservableObject {
     }
 
     private func speak(_ line: String, language: AppLanguage, item: SubtitleQueue.Item? = nil) {
+        guard let speaker = selectedSpeaker(for: language) else { return }
         currentSubtitle = item
-        voice.speak(line, speaker: voiceSettings.speaker(for: language), settings: voiceSettings,
+        voice.speak(line, speaker: speaker, settings: voiceSettings,
                     speed: playbackSpeed) { [weak self] error in
             guard let self else { return }
             self.currentSubtitle = nil

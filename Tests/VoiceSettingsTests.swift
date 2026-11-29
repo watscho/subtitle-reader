@@ -35,8 +35,21 @@ struct VoiceSettingsTests {
         precondition(VoiceSettings.load(from: defaults).speaker(for: .english) == .emma)
         AppLanguage.english.save(to: defaults)
         precondition(AppLanguage.load(from: defaults) == .english)
-        precondition(SubtitleSpeaker.allCases.filter { $0.language == .russian }.count == 4)
-        precondition(SubtitleSpeaker.allCases.filter { $0.language == .english }.count == 4)
+        precondition(SubtitleSpeaker.allCases.filter { $0.backend == .silero && $0.language == .russian }.count == 4)
+        precondition(SubtitleSpeaker.allCases.filter { $0.backend == .silero && $0.language == .english }.count == 4)
+        precondition(SubtitleSpeaker.allCases.filter { $0.backend == .kokoro } == [.heart, .bella])
+        precondition(SubtitleSpeaker.allCases.filter { $0.backend == .qwen && $0.language == .russian } == [.qwenRussian])
+        var experimental = original
+        experimental.select(.qwenRussian)
+        experimental.select(.heart)
+        experimental.save(to: defaults)
+        let restoredExperimental = VoiceSettings.load(from: defaults)
+        precondition(restoredExperimental == experimental)
+        precondition(restoredExperimental.speaker(for: .russian, available: [.qwenRussian, .kseniya]) == .qwenRussian)
+        precondition(restoredExperimental.speaker(for: .english, available: [.heart, .alex]) == .heart)
+        precondition(restoredExperimental.speaker(for: .russian, available: [.xenia, .kseniya]) == .kseniya)
+        precondition(restoredExperimental.speaker(for: .english, available: [.bella, .heart]) == .heart)
+        precondition(restoredExperimental.speaker(for: .english, available: [.qwenRussian]) == nil)
         print("Voice selection, legacy migration, interface language, and audio settings passed.")
     }
 }

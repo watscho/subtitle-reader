@@ -2,7 +2,7 @@
 
 ## Speech models
 
-The disk image includes the original, unmodified **Silero Team** speech models under [Creative Commons Attribution–NonCommercial–ShareAlike 4.0](Silero.txt).
+The Silero pack downloads the original, unmodified **Silero Team** speech models under [Creative Commons Attribution–NonCommercial–ShareAlike 4.0](Silero.txt).
 
 | Model | Voices available in the app | Original download |
 | --- | --- | --- |
@@ -13,12 +13,21 @@ The English names are labels used by Subtitle Reader for Silero's speaker IDs.
 
 [Upstream project and attribution](https://github.com/snakers4/silero-models) · [Upstream license](https://github.com/snakers4/silero-models/blob/master/LICENSE)
 
-## Bundled runtime
+## Optional voice packs
+
+- Kokoro uses [Hexgrad's Apache 2.0 weights](https://huggingface.co/hexgrad/Kokoro-82M) with the [MIT-licensed Kokoro ONNX runtime wrapper and model conversions](https://github.com/thewh1teagle/kokoro-onnx).
+- The Russian Qwen voice uses [Apache 2.0 Qwen3-TTS Base weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base), an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit), and [MLX Audio](https://github.com/Neywa-Labs/mlx-audio). The app includes a synthetic reference clip generated for Subtitle Reader with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign).
+- Importing a local voice downloads [Piper 1.4.2](https://pypi.org/project/piper-tts/1.4.2/) from PyPI separately. [Piper's source and GPL-3.0 license are available upstream](https://github.com/OHF-Voice/piper1-gpl). Imported voice models have their own licenses from their providers.
+- The optional installer downloads [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0) to set up an isolated [Python Build Standalone](https://github.com/astral-sh/python-build-standalone) interpreter for these packs.
+
+Python dependency notices are in the downloaded environments under `~/Library/Application Support/Subtitle Reader/Voice Models/`.
+
+## Downloaded Silero runtime
 
 | Component | Upstream source | Included notices |
 | --- | --- | --- |
-| CPython and native dependencies from Python Build Standalone | [CPython](https://github.com/python/cpython), [Astral's 20260929 distribution](https://github.com/astral-sh/python-build-standalone/releases/tag/20260929) | [Upstream CPython and dependency license texts](Python-Build-Standalone/) |
+| CPython and native dependencies from Python Build Standalone | [CPython](https://github.com/python/cpython), [Python Build Standalone](https://github.com/astral-sh/python-build-standalone) | [Upstream CPython and dependency license texts](Python-Build-Standalone/) and the managed Python distribution |
 | PyTorch and bundled native libraries | [PyTorch](https://github.com/pytorch/pytorch) | `torch-*.dist-info/licenses/`, including upstream third-party notices |
-| Python packages | [pip](https://pypi.org/project/pip/), [filelock](https://pypi.org/project/filelock/), [fsspec](https://pypi.org/project/fsspec/), [Jinja2](https://pypi.org/project/Jinja2/), [MarkupSafe](https://pypi.org/project/MarkupSafe/), [mpmath](https://pypi.org/project/mpmath/), [NetworkX](https://pypi.org/project/networkx/), [setuptools](https://pypi.org/project/setuptools/), [SymPy](https://pypi.org/project/sympy/), [typing-extensions](https://pypi.org/project/typing-extensions/) | Each bundled distribution's `.dist-info` and any vendored license directories |
+| PyTorch dependencies | [PyTorch on PyPI](https://pypi.org/project/torch/2.15.0/) | Each installed distribution's `.dist-info` and any vendored license directories |
 
-In the packaged app, this directory and the exact Python package inventory are under `Contents/Resources/Licenses/`. The original wheel and vendored notices remain under `Contents/Resources/Silero/venv/lib/python3.14/site-packages/`. The app calls Apple system frameworks including SwiftUI, AppKit, ScreenCaptureKit, Vision, AVFoundation, AudioToolbox, and Carbon supplied by macOS.
+The packaged app keeps these notices under `Contents/Resources/Licenses/`. Python wheel and vendored notices remain in the downloaded Silero environment's `site-packages` directory. The app calls Apple system frameworks including SwiftUI, AppKit, ScreenCaptureKit, Vision, AVFoundation, AudioToolbox, and Carbon supplied by macOS.
