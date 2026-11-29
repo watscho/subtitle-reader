@@ -36,6 +36,28 @@ struct SubtitleTextSelectorTests {
         let tightBottom = observation("Я за тобой.", x: 0.53, y: 0.43, height: 0.22, white: 0.2)
         precondition(SubtitleTextSelector.recognize(from: [tightBottom, tightTop], frameSize: tight)?.line.text
             == "Пошли. Я за тобой.")
+        let game = CGSize(width: 2480, height: 380)
+        let objective = observation("Доберитесь до квартиры.", x: 0.501, y: 0.158, height: 0.144, white: 0.2)
+        let dialogue = observation("Погнали отсюда", x: 0.498, y: 0.459, height: 0.124, white: 0.2)
+        let shirt = observation("OF HEARTS", x: 0.688, y: 0.554, height: 0.702, white: 0.2)
+        precondition(SubtitleTextSelector.recognize(from: [shirt], frameSize: game) == nil,
+                     "Large off-center lettering should not be treated as a subtitle")
+        precondition(SubtitleTextSelector.recognize(from: [objective, dialogue], frameSize: game,
+                                                 rowSeparator: "\n")?.line.text == "Погнали отсюда\nДоберитесь до квартиры.")
+        let remotePlay = CGSize(width: 1600, height: 384)
+        let faintDialogue = SubtitleTextSelector.Observation(text: "А, Ванессы. От Буби чаще сваливают без предупреждения",
+            bounds: CGRect(x: 0.018, y: 0.206, width: 0.829, height: 0.13), inkFraction: 0.037)
+        let verticalLogo = SubtitleTextSelector.Observation(text: "PAUSAND",
+            bounds: CGRect(x: 0.247, y: 0.545, width: 0.044, height: 0.465), inkFraction: 0.121, confidence: 0.3)
+        let weakGibberish = SubtitleTextSelector.Observation(text: "LEIRIT TAH",
+            bounds: CGRect(x: 0.384, y: 0.2, width: 0.191, height: 0.11), inkFraction: 0.012, confidence: 0.3)
+        precondition(SubtitleTextSelector.recognize(from: [verticalLogo, weakGibberish], frameSize: remotePlay) == nil)
+        precondition(SubtitleTextSelector.recognize(from: [faintDialogue, verticalLogo], frameSize: remotePlay)?.line.text
+            == faintDialogue.text)
+        let outline = SubtitleTextSelector.Observation(text: "Да побыстрее!",
+            bounds: CGRect(x: 0.332, y: 0.177, width: 0.205, height: 0.149), inkFraction: 0.006)
+        precondition(SubtitleTextSelector.recognize(from: [verticalLogo, outline], frameSize: remotePlay)?.line.text
+            == outline.text)
         let grayOnDark = inkFraction(strokes: [126, 128, 130, 255], background: [22, 20, 18, 255])
         let grayOnMidtone = inkFraction(strokes: [126, 128, 130, 255], background: [88, 84, 83, 255])
         let coloredOnDark = inkFraction(strokes: [76, 129, 180, 255], background: [22, 20, 18, 255])
@@ -52,7 +74,33 @@ struct SubtitleTextSelectorTests {
         precondition(SubtitleLine(text: "GPS не работает.")?.language == .russian)
         precondition(SubtitleLine(text: "Да. Take the next right.")?.language == .english)
         precondition(SubtitleLine(text: "4827!") == nil)
+        checkObjectiveHighlight()
         print("Centered two-line subtitles survive, while signs and license plates are ignored.")
+    }
+
+    private static func checkObjectiveHighlight() {
+        let width = 120
+        let height = 60
+        let bounds = CGRect(x: 0.1, y: 0.2, width: 0.8, height: 0.2)
+        for hasPinkBackground in [false, true] {
+            let pixels = (0..<(width * height)).flatMap { index -> [UInt8] in
+                let x = index % width
+                let y = index / width
+                if (50..<64).contains(x), hasPinkBackground || (38..<45).contains(y) {
+                    return [150, 70, 200, 255]
+                }
+                return x.isMultiple(of: 6) && (36..<48).contains(y) ? [220, 220, 220, 255] : [20, 20, 20, 255]
+            }
+            let appearance = pixels.withUnsafeBufferPointer {
+                SubtitleTextSelector.textAppearance(in: bounds, bytes: $0.baseAddress!, width: width,
+                                                     height: height, stride: width * 4)
+            }
+            let objective = SubtitleTextSelector.Observation(text: "Доберитесь до квартиры Чарльза.", bounds: bounds,
+                inkFraction: appearance.inkFraction, hasObjectiveHighlight: appearance.hasObjectiveHighlight)
+            let recognition = SubtitleTextSelector.recognize(from: [objective], frameSize: CGSize(width: width, height: height))
+            precondition(recognition?.line.text == objective.text)
+            precondition(recognition?.highlightedObjective == (hasPinkBackground ? nil : objective.text))
+        }
     }
 
     private static func inkFraction(strokes: [UInt8], background: [UInt8]) -> Double {
@@ -60,8 +108,9 @@ struct SubtitleTextSelectorTests {
         let height = 24
         let pixels = (0..<(width * height)).flatMap { $0.isMultiple(of: 8) ? strokes : background }
         return pixels.withUnsafeBufferPointer {
-            SubtitleTextSelector.textInkFraction(in: CGRect(x: 0, y: 0, width: 1, height: 1),
-                                                 bytes: $0.baseAddress!, width: width, height: height, stride: width * 4)
+            SubtitleTextSelector.textAppearance(in: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                                bytes: $0.baseAddress!, width: width, height: height,
+                                                stride: width * 4).inkFraction
         }
     }
 

@@ -10,7 +10,6 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var gate = SubtitleGate()
     private var consecutiveErrors = 0
     private var latestImage: CVPixelBuffer?
-    private var lastSubtitle: SubtitleLine?
     private var lastPreview: String?
     private var timer: DispatchSourceTimer?
     private let onSubtitle: @Sendable (SubtitleLine) -> Void
@@ -63,26 +62,21 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func sampleSubtitle() {
-        guard let pixels = latestImage else {
-            if onPreview == nil { acceptSubtitle(isFresh: false) }
-            return
-        }
+        guard let pixels = latestImage else { return }
         latestImage = nil
         do {
             let recognized = try recognize(in: pixels)
             consecutiveErrors = 0
-            lastSubtitle = recognized
             if let onPreview {
-                let text = lastSubtitle?.text ?? ""
+                let text = recognized?.line.text ?? ""
                 if lastPreview != text {
                     lastPreview = text
                     onPreview(text)
                 }
             } else {
-                acceptSubtitle(isFresh: true)
+                acceptSubtitle(recognized)
             }
         } catch {
-            lastSubtitle = nil
             consecutiveErrors += 1
             if consecutiveErrors == 3 {
                 onFailure(BilingualText("Text recognition stopped. \(error.localizedDescription)",
@@ -91,19 +85,20 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func acceptSubtitle(isFresh: Bool) {
-        guard let accepted = gate.accept(lastSubtitle?.text ?? "", isFresh: isFresh),
+    private func acceptSubtitle(_ recognized: SubtitleRecognition?) {
+        guard let accepted = gate.accept(recognized?.line.text ?? "", confidence: recognized?.confidence ?? 0,
+                                         highlightedObjective: recognized?.highlightedObjective),
               let subtitle = SubtitleLine(text: accepted.replacingOccurrences(of: "\n", with: " ")) else { return }
         onSubtitle(subtitle)
     }
 
-    private func recognize(in pixels: CVPixelBuffer) throws -> SubtitleLine? {
+    private func recognize(in pixels: CVPixelBuffer) throws -> SubtitleRecognition? {
         let mirrored = orientation.mirrored
         let primary = try recognition(in: pixels, mirrored: mirrored)
         let opposite = orientation.shouldCheckOpposite(primary: primary)
             ? try? recognition(in: pixels, mirrored: !mirrored)
             : nil
-        return orientation.select(primary: primary, opposite: opposite)?.line
+        return orientation.select(primary: primary, opposite: opposite)
     }
 
     private func recognition(in pixels: CVPixelBuffer, mirrored: Bool) throws -> SubtitleRecognition? {
@@ -149,16 +144,17 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let lines = results.compactMap { result -> SubtitleTextSelector.Observation? in
             guard let text = result.topCandidates(1).first?.string else { return nil }
             let rect = result.boundingBox
-            let fraction = base.map { bytes in
+            let appearance = base.map { bytes in
                 // Vision returns upright bounds, but the pixel buffer still contains the original frame.
                 let pixelRect = mirrored
                     ? CGRect(x: 1 - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
                     : rect
-                return SubtitleTextSelector.textInkFraction(in: pixelRect, bytes: bytes,
-                                                             width: width, height: height, stride: stride)
+                return SubtitleTextSelector.textAppearance(in: pixelRect, bytes: bytes,
+                                                           width: width, height: height, stride: stride)
             }
-            return SubtitleTextSelector.Observation(text: text, bounds: rect, inkFraction: fraction,
-                                                    confidence: result.confidence)
+            return SubtitleTextSelector.Observation(text: text, bounds: rect, inkFraction: appearance?.inkFraction,
+                                                    confidence: result.confidence,
+                                                    hasObjectiveHighlight: appearance?.hasObjectiveHighlight ?? false)
         }
         return SubtitleTextSelector.recognize(from: lines, frameSize: CGSize(width: width, height: height),
                                               rowSeparator: "\n")

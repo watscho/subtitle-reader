@@ -39,7 +39,8 @@ struct SubtitleGateTests {
 
         var stalled = SubtitleGate()
         precondition(stalled.accept("Подожди.") == nil)
-        precondition(stalled.accept("Подожди.", isFresh: false) == "Подожди.")
+        for _ in 0..<6 { precondition(stalled.accept("Подожди.", isFresh: false) == nil) }
+        precondition(stalled.accept("Подожди.") == "Подожди.")
         precondition(stalled.accept("") == nil)
         for _ in 0..<6 { precondition(stalled.accept("", isFresh: false) == nil) }
         precondition(stalled.accept("Подожди.") == nil)
@@ -47,6 +48,143 @@ struct SubtitleGateTests {
         for _ in 0..<5 { precondition(stalled.accept("") == nil) }
         precondition(stalled.accept("Подожди.") == nil)
         precondition(stalled.accept("Подожди.") == "Подожди.")
+
+        var gameplay = SubtitleGate()
+        let objective = "Найдите машину."
+        precondition(gameplay.accept(objective) == nil)
+        precondition(gameplay.accept(objective) == objective)
+
+        var map = SubtitleGate()
+        let charles = "Доберитось до квартиры Чарльза."
+        precondition(map.accept(charles, confidence: 0.5, highlightedObjective: charles) == nil)
+        precondition(map.accept(charles, confidence: 0.5, highlightedObjective: charles) == charles)
+        for _ in 0..<30 { precondition(map.accept("") == nil) }
+        let corrected = "Доберитесь до квартиры Чарльза."
+        let overMap = "Открою карту.\n\(corrected)"
+        precondition(map.accept(overMap) == nil)
+        precondition(map.accept(overMap) == "Открою карту.")
+        for _ in 0..<30 { precondition(map.accept("") == nil) }
+        precondition(map.accept(corrected) == nil)
+        precondition(map.accept(corrected) == nil)
+        let clipped = "Доберитесь до квартиры"
+        precondition(map.accept(clipped) == nil)
+        precondition(map.accept(clipped) == nil)
+        let nextObjective = "Доберитесь до квартиры Луисии."
+        precondition(map.accept(nextObjective, highlightedObjective: nextObjective) == nil)
+        precondition(map.accept(nextObjective, highlightedObjective: nextObjective) == nextObjective)
+        precondition(map.accept(charles, highlightedObjective: charles) == nil)
+        precondition(map.accept(charles, highlightedObjective: charles) == charles)
+
+        var addresses = SubtitleGate()
+        let firstAddress = "Доберитесь до квартиры 12."
+        let secondAddress = "Доберитесь до квартиры 13."
+        precondition(addresses.accept(firstAddress, highlightedObjective: firstAddress) == nil)
+        precondition(addresses.accept(firstAddress, highlightedObjective: firstAddress) == firstAddress)
+        precondition(addresses.accept(secondAddress, highlightedObjective: secondAddress) == nil)
+        precondition(addresses.accept(secondAddress, highlightedObjective: secondAddress) == secondAddress)
+        for dialogue in ["Налево!", "Тут дорога перекрыта.", "Я вижу другой выезд."] {
+            let screen = "\(dialogue)\n\(objective)"
+            precondition(gameplay.accept(screen) == nil)
+            precondition(gameplay.accept(screen) == dialogue, "The visible objective should only be read once")
+            precondition(gameplay.accept(dialogue) == nil)
+        }
+        for _ in 0..<5 { precondition(gameplay.accept("") == nil) }
+        precondition(gameplay.accept(objective) == nil)
+        precondition(gameplay.accept(objective) == objective)
+
+        var separateRows = SubtitleGate()
+        precondition(separateRows.accept("Садись.\nНайдите машину.") == nil)
+        precondition(separateRows.accept("Поехали.\nНайдите машину.") == objective,
+                     "A row can stabilize even when the other row changes")
+        precondition(separateRows.accept("Поехали.\nНайдите машину.") == "Поехали.")
+
+        var ocrJitter = SubtitleGate()
+        let full = "Йо, Джей, ты говорил, у вас реальные проблемы. Все окей?"
+        precondition(ocrJitter.accept(full) == nil)
+        precondition(ocrJitter.accept(full) == full)
+        for variant in ["Ио. Джей, ты говорил, у вас реальные проблемы. Все окей?",
+                        "Йо, Джей, ты говорил, у вас реальные проблемы. Все",
+                        full] {
+            precondition(ocrJitter.accept(variant) == nil)
+            precondition(ocrJitter.accept(variant) == nil, "An OCR variation should not replay a visible line")
+        }
+        for _ in 0..<5 { precondition(ocrJitter.accept("") == nil) }
+        precondition(ocrJitter.accept(full) == nil)
+        precondition(ocrJitter.accept(full) == full)
+
+        var compressed = SubtitleGate()
+        let firstRead = "А, Ванессы. От Буби чаще свагивают без предупреждения"
+        let clearerRead = "А, Ванессы. От Буби чаще сваливают без предупреждения"
+        precondition(compressed.accept(firstRead) == nil)
+        precondition(compressed.accept(clearerRead) == clearerRead,
+                     "Two consistent readings may differ on a compressed frame")
+        let upper = "В Кросстаун. Общественный центр"
+        let lower = "на Северо-Западной 4-й авекю."
+        let destination = "\(upper)\n\(lower)"
+        precondition(compressed.accept(destination) == nil)
+        precondition(compressed.accept(destination) == destination)
+        for screen in ["\(upper)\nна Северо западнои 4 и авеню:",
+                       "ạ\(upper)\nма Северо-Западной 4-й авеню",
+                       "\(upper)\nМа Северо-Западной 4-й авеню",
+                       destination] {
+            precondition(compressed.accept(screen) == nil, "The same destination must not be read again")
+        }
+
+        var drifting = SubtitleGate()
+        let changingReads = [
+            "А а. Ванес си Ст Буби чаще сваливают без предупреждения",
+            "Ванес с. Ст буби чаще свалива от без предупреждения",
+            "А а. Ванес си. Ст Вуби чаще сваливают без предупреждения",
+            "А а. Ванес с От Буби чаще свагива от без предупреждения",
+            "я а. Ванес ста Ст Буби чаще свалива от без предупреждения",
+            "А а. Ваней си Вт Буби наще сваливают без предупреждения",
+            "А а. Ванессы Ст Буби маще свагиез от без предупреждения",
+            "я а. Ванессы От Буби ваще сваливают без предупреждения",
+            "А а. Ванессы. От буби чаще свагивают без предупреждения",
+            "А а. Ванесс. От буби маще сваливают бе з предупреждения",
+            "06. Ванессы От буби фаще сваливают без предупреждения",
+            "В 1 Ванессы от Буби каще Свагиезют без предупреждения",
+            "Аа Ванес-ы Ст Буби наще сваливают без предупреждения",
+            "•Ванессы Ст Буби чаще свалива от без предупреждения"
+        ]
+        precondition(changingReads.compactMap { drifting.accept($0) }.count == 1,
+                     "Small OCR changes must not replay a line as they accumulate")
+
+        var fragments = SubtitleGate()
+        let shortReads = ["О-о-о а Есть что?", "О-о-о. Есть что?", "Есть что?", "О-о-о. Есть что?",
+                          "Есть что?", "Есть что?", "О-в-о. Есть что?", "О-в-о.. Есть что?"]
+        precondition(shortReads.compactMap { fragments.accept($0) }.count == 1)
+
+        var overlap = SubtitleGate()
+        let firstPair = "Эй Эйней эй. Какого хера?\nБро, уймись, ладно?"
+        precondition(overlap.accept(firstPair) == nil)
+        precondition(overlap.accept(firstPair) == firstPair)
+        let brokenPair = "Бро, уимись, паано?\nЭй! Эй, какого хера?!"
+        _ = overlap.accept(brokenPair)
+        _ = overlap.accept(brokenPair)
+        let recoveredPair = "Бро, уймись, ладно?\nЭй! Эй, какого хера?!"
+        precondition(overlap.accept(recoveredPair) == nil)
+        precondition(overlap.accept(recoveredPair) == nil)
+
+        var uncertain = SubtitleGate()
+        let uncertainReads = ["Че. ланке в рука не дать?", "Че. ланке в рухи не дать?",
+                              "Че, даже в руки не депль?", "Че, лаке в руки не даль?", "Че, лаже в руки не даль?"]
+        precondition(uncertainReads.compactMap { uncertain.accept($0, confidence: 0.5) }.count == 1)
+
+        var rankedReads = SubtitleGate()
+        precondition(rankedReads.accept(clearerRead, confidence: 1) == nil)
+        precondition(rankedReads.accept(firstRead, confidence: 0.5) == clearerRead)
+
+        var languages = SubtitleGate()
+        precondition(languages.accept("Побыстрее!") == nil)
+        precondition(languages.accept("Побыстрее!") == "Побыстрее!")
+        precondition(languages.accept("PAUSAND") == nil)
+        precondition(languages.accept("PAUSAND") == nil, "A language switch needs more evidence")
+        precondition(languages.accept("") == nil)
+        for _ in 0..<3 { precondition(languages.accept("Taaม", confidence: 0.3) == nil) }
+        precondition(languages.accept("") == nil)
+        for _ in 0..<2 { precondition(languages.accept("Where are you going?") == nil) }
+        precondition(languages.accept("Where are you going?") == "Where are you going?")
         print("Subtitle stability, OCR duplicates, true repeats, and replay passed.")
     }
 }

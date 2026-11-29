@@ -1,6 +1,13 @@
 struct SubtitleRecognition {
     let line: SubtitleLine
     let confidence: Float
+    let highlightedObjective: String?
+
+    init(line: SubtitleLine, confidence: Float, highlightedObjective: String? = nil) {
+        self.line = line
+        self.confidence = confidence
+        self.highlightedObjective = highlightedObjective
+    }
 
     private var letterCount: Int { line.text.filter(\.isLetter).count }
     var isReliable: Bool { confidence >= 0.8 && letterCount >= 4 }
@@ -11,24 +18,37 @@ struct SubtitleOrientation {
     private(set) var mirrored = false
     private var hasReliableDirection = false
     private var checkNextBlank = true
+    private var pendingOpposite: SubtitleLine?
 
     mutating func shouldCheckOpposite(primary: SubtitleRecognition?) -> Bool {
         if let primary {
             checkNextBlank = true
             return !hasReliableDirection || !primary.isReliable
         }
+        if pendingOpposite != nil { return true }
         defer { checkNextBlank.toggle() }
         return checkNextBlank
     }
 
     mutating func select(primary: SubtitleRecognition?, opposite: SubtitleRecognition?) -> SubtitleRecognition? {
-        let useOpposite = opposite.map { $0.score > (primary?.score ?? -.infinity) } ?? false
-        let selection = useOpposite ? opposite : primary
-        if let selection, selection.isReliable {
+        if let opposite, opposite.isReliable, opposite.score > (primary?.score ?? -.infinity) {
+            // Once the direction is known, a single poor frame can make the reverse text score higher.
+            if hasReliableDirection, pendingOpposite != opposite.line {
+                pendingOpposite = opposite.line
+                return primary
+            }
+            pendingOpposite = nil
             hasReliableDirection = true
-            if useOpposite { mirrored.toggle() }
+            mirrored.toggle()
+            checkNextBlank = true
+            return opposite
+        }
+
+        pendingOpposite = nil
+        if primary?.isReliable == true {
+            hasReliableDirection = true
             checkNextBlank = true
         }
-        return selection
+        return primary
     }
 }

@@ -7,6 +7,12 @@ Offline English and Russian subtitle reading for macOS.</p>
 
 <p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a></p>
 
+## What's new in 1.0.1
+
+- Highlighted game objectives are read once while active, even if they briefly disappear or dialogue changes above them.
+- Low-contrast subtitles are easier to pick up in compressed streams, and small recognition errors are less likely to repeat a line.
+- A switch between English and Russian requires additional matching frames, reducing false language switches.
+
 ## Inspired by the launch of GTA VI
 
 Subtitle Reader started when **Grand Theft Auto VI** came out. During a chase or a fast cutscene, reading subtitles means looking away from the action. Subtitle Reader reads the dialogue already on your screen so you can keep watching the game.
@@ -27,6 +33,8 @@ If a movie or series has Russian subtitles and plays with its original audio, tu
 4. Click **Select region**, draw a box around the subtitles, and check the preview. Press **Enter** or click **Start reading**.
 
 The preview and live reading automatically correct horizontally mirrored text in camera windows. The app remembers the region. Use **Start** next time or **Change region** if the subtitles move. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
+
+To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, settings, and installed voice packs carry over.
 
 ## Download voices
 

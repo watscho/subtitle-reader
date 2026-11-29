@@ -7,12 +7,15 @@ enum SubtitleTextSelector {
         let bounds: CGRect
         let inkFraction: Double?
         let confidence: Float
+        let hasObjectiveHighlight: Bool
 
-        init(text: String, bounds: CGRect, inkFraction: Double?, confidence: Float = 1) {
+        init(text: String, bounds: CGRect, inkFraction: Double?, confidence: Float = 1,
+             hasObjectiveHighlight: Bool = false) {
             self.text = text
             self.bounds = bounds
             self.inkFraction = inkFraction
             self.confidence = confidence
+            self.hasObjectiveHighlight = hasObjectiveHighlight
         }
     }
 
@@ -27,13 +30,17 @@ enum SubtitleTextSelector {
                           rowSeparator: String = " ") -> SubtitleRecognition? {
         let minHeight = max(8, min(12, frameSize.width * 0.006))
         let candidates = observations.filter { line in
-            line.bounds.height * frameSize.height >= minHeight
+            let width = line.bounds.width * frameSize.width
+            let height = line.bounds.height * frameSize.height
+            return height >= minHeight && (width >= height || line.text.filter(\.isLetter).count <= 2)
                 && line.text.contains(where: \.isLetter)
                 && !isPlate(line.text)
-                && (line.inkFraction.map { inkCoverage.contains($0) } ?? true)
+                && hasSubtitleInk(line, width: width, height: height)
         }
         let anchors = candidates.filter { line in
-            abs(line.bounds.midX - 0.5) <= 0.28
+            // A line filling most of the crop vertically should be near its center horizontally.
+            let centerTolerance = line.bounds.height > 0.5 ? 0.10 : 0.28
+            return abs(line.bounds.midX - 0.5) <= centerTolerance
                 && (line.bounds.midY <= 0.58 || line.bounds.height >= 0.17)
         }
         guard let primary = anchors.min(by: { anchorScore($0) < anchorScore($1) }) else { return nil }
@@ -42,7 +49,7 @@ enum SubtitleTextSelector {
             let height = max(line.bounds.height, primary.bounds.height)
             let distance = abs(line.bounds.midY - primary.bounds.midY)
             let alignment = max(0.055, height * frameSize.height * 1.5 / frameSize.width)
-            return distance >= height * 0.45 && distance <= height * 2.0
+            return distance >= height * 0.45 && distance <= height * 3
                 && abs(line.bounds.midX - primary.bounds.midX) <= alignment
                 && min(line.bounds.height, primary.bounds.height) >= height * 0.62
         }.min(by: {
@@ -51,25 +58,40 @@ enum SubtitleTextSelector {
 
         let rows = [primary, companion].compactMap { $0 }.sorted { $0.bounds.midY > $1.bounds.midY }
             .map { fragments(of: $0, in: candidates, frameSize: frameSize) }
-        let text = rows.map { $0.map(\.text).joined(separator: " ") }.joined(separator: rowSeparator)
+        let texts = rows.map { $0.map(\.text).joined(separator: " ") }
+        let text = texts.joined(separator: rowSeparator)
         guard let line = SubtitleLine(text: text) else { return nil }
         let readings = rows.flatMap { $0 }
         let confidence = readings.reduce(0.0 as Float) { $0 + $1.confidence } / Float(readings.count)
-        return SubtitleRecognition(line: line, confidence: confidence)
+        let objective = rows.lastIndex { $0.contains(where: \.hasObjectiveHighlight) }.map { texts[$0] }
+        return SubtitleRecognition(line: line, confidence: confidence, highlightedObjective: objective)
     }
 
-    static func textInkFraction(in rect: CGRect, bytes: UnsafePointer<UInt8>, width: Int,
-                                height: Int, stride: Int) -> Double {
+    private static func hasSubtitleInk(_ line: Observation, width: CGFloat, height: CGFloat) -> Bool {
+        guard let ink = line.inkFraction else { return true }
+        if inkCoverage.contains(ink) { return true }
+        // Bright or compressed backgrounds leave much less white ink in otherwise legible subtitles.
+        return ink >= 0.004 && ink < inkCoverage.lowerBound
+            && line.confidence >= 0.5 && width >= height * 3
+            && line.text.filter(\.isLetter).count >= 8
+            && abs(line.bounds.midX - 0.5) <= 0.15 && line.bounds.midY <= 0.58
+    }
+
+    static func textAppearance(in rect: CGRect, bytes: UnsafePointer<UInt8>, width: Int,
+                               height: Int, stride: Int) -> (inkFraction: Double, hasObjectiveHighlight: Bool) {
         let x0 = max(0, Int((rect.minX * Double(width)).rounded(.down)))
         let x1 = min(width, Int((rect.maxX * Double(width)).rounded(.up)))
         let y0 = max(0, Int(((1 - rect.maxY) * Double(height)).rounded(.down)))
         let y1 = min(height, Int(((1 - rect.minY) * Double(height)).rounded(.up)))
-        guard x1 > x0, y1 > y0 else { return 0 }
+        guard x1 > x0, y1 > y0 else { return (0, false) }
         let step = (x1 - x0) * (y1 - y0) > 12_000 ? 2 : 1
+        let centered = abs(rect.midX - 0.5) <= 0.18
+        let mayHaveHighlight = centered && x1 - x0 >= (y1 - y0) * 3
 
         var white = 0
         var gray = 0
         var dark = 0
+        var pink = 0
         var sampled = 0
         for y in Swift.stride(from: y0, to: y1, by: step) {
             for x in Swift.stride(from: x0, to: x1, by: step) {
@@ -80,15 +102,42 @@ enum SubtitleTextSelector {
                 if low >= 190, spread <= 42 { white += 1 }
                 if low >= 110, spread <= 28 { gray += 1 }
                 if high <= 80 { dark += 1 }
+                if mayHaveHighlight, isPink(pixel) { pink += 1 }
                 sampled += 1
             }
         }
         let whiteFraction = Double(white) / Double(sampled)
+        let grayFraction = Double(gray) / Double(sampled)
+        let pinkFraction = Double(pink) / Double(sampled)
+        let hasHighlight = (0.025...0.35).contains(pinkFraction) && grayFraction >= 0.04
+            && hasLessPinkOutsideRow()
         // A compressed or translucent caption can have gray strokes in a mostly dark text box.
-        if whiteFraction < inkCoverage.lowerBound, abs(rect.midX - 0.5) <= 0.18, dark * 2 >= sampled {
-            return Double(gray) / Double(sampled)
+        let ink = whiteFraction < inkCoverage.lowerBound && centered && dark * 2 >= sampled
+            ? grayFraction : whiteFraction
+        return (ink, hasHighlight)
+
+        func hasLessPinkOutsideRow() -> Bool {
+            // The highlighted word should be isolated in the text row, even over a colored background.
+            let margin = max(1, (y1 - y0) / 3)
+            var surroundingPink = 0
+            var surroundingSamples = 0
+            for band in [max(0, y0 - margin)..<y0, y1..<min(height, y1 + margin)] {
+                for y in Swift.stride(from: band.lowerBound, to: band.upperBound, by: step) {
+                    for x in Swift.stride(from: x0, to: x1, by: step) {
+                        if isPink(bytes.advanced(by: y * stride + x * 4)) { surroundingPink += 1 }
+                        surroundingSamples += 1
+                    }
+                }
+            }
+            return surroundingSamples > 0 && Double(surroundingPink) / Double(surroundingSamples) < pinkFraction * 0.55
         }
-        return whiteFraction
+    }
+
+    private static func isPink(_ pixel: UnsafePointer<UInt8>) -> Bool {
+        let blue = Int(pixel[0])
+        let green = Int(pixel[1])
+        let red = Int(pixel[2])
+        return red >= 120 && red - green >= 30 && blue - green >= 5 && (5...100).contains(red - blue)
     }
 
     private static func anchorScore(_ line: Observation) -> Double {
