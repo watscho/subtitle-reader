@@ -1,12 +1,18 @@
 import Foundation
 
+struct SubtitleFrame: Sendable {
+    // A missing observation (for example, a suspended capture) has unknown visibility.
+    let hasDialogue: Bool?
+    var subtitles: [SubtitleLine] = []
+}
+
 struct SubtitleGate {
     private struct Candidate {
         let key: String
         let line: SubtitleLine
         let confidence: Float
         let frames: Int
-        let isObjective: Bool
+        var isObjective: Bool { line.isObjective }
     }
 
     private struct SpokenRow {
@@ -27,9 +33,9 @@ struct SubtitleGate {
     private var lastObjective: String?
     private static let leadingInterjection = #"^([аеёиоуыэюяaeiou])(?:[-‑]\p{L}){1,3}[-‑]\1[.!?,…\s]+(?=\p{L})"#
 
-    mutating func accept(_ text: String, confidence: Float = 1, isFresh: Bool = true,
-                         highlightedObjective: String? = nil) -> String? {
-        guard isFresh else { return nil }
+    mutating func readFrame(_ text: String, confidence: Float = 1, isFresh: Bool = true,
+                            highlightedObjective: String? = nil) -> SubtitleFrame {
+        guard isFresh else { return SubtitleFrame(hasDialogue: nil) }
         let rows = text.split(whereSeparator: \.isNewline).compactMap { row -> Candidate? in
             guard let line = SubtitleLine(text: String(row)) else { return nil }
             let key = Self.normalized(row)
@@ -42,14 +48,15 @@ struct SubtitleGate {
                 return Self.similar(candidate.key, key)
             }.max { $0.frames < $1.frames }
             let frames = min(4, (earlier?.frames ?? 0) + 1)
-            let isObjective = highlighted || earlier?.isObjective == true
-            if let earlier, earlier.confidence > confidence {
-                return Candidate(key: key, line: earlier.line, confidence: earlier.confidence, frames: frames,
-                                 isObjective: isObjective)
-            }
-            return Candidate(key: key, line: line, confidence: confidence, frames: frames, isObjective: isObjective)
+            let better = earlier.flatMap { $0.confidence > confidence ? $0 : nil }
+            var reading = better?.line ?? line
+            reading.isObjective = highlighted || earlier?.isObjective == true
+            return Candidate(key: key, line: reading, confidence: better?.confidence ?? confidence, frames: frames)
         }
         previousRows = rows
+        let hasDialogue = rows.contains { row in
+            !row.isObjective && !(lastObjective.map { Self.matchesObjective(row, $0) } ?? false)
+        }
         let confirmed = rows.filter { row in
             let switchingLanguage = lastLanguage.map { $0 != row.line.language } ?? false
             let requiredFrames = switchingLanguage ? (row.confidence < 0.8 ? 4 : 3) : 2
@@ -84,9 +91,13 @@ struct SubtitleGate {
             spokenRows.append(SpokenRow(initial: Self.normalized(row.line.text[...]), latest: row.key))
             newRows.append(row.line)
         }
-        guard let first = newRows.first else { return nil }
-        lastLanguage = first.language
-        return newRows.map(\.text).joined(separator: "\n")
+        if let first = newRows.first { lastLanguage = first.language }
+        // Two dialogue rows can be one wrapped sentence. An objective is spoken separately.
+        if newRows.count > 1, !newRows.contains(where: \.isObjective),
+           let wrapped = SubtitleLine(text: newRows.map(\.text).joined(separator: "\n")) {
+            newRows = [wrapped]
+        }
+        return SubtitleFrame(hasDialogue: hasDialogue, subtitles: newRows)
     }
 
     private static func normalized(_ text: Substring) -> String {

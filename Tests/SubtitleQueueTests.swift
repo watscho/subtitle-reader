@@ -6,7 +6,7 @@ struct SubtitleQueueTests {
         for line in short { queue.append(SubtitleLine(text: line)!) }
         let shortSeconds = queue.pendingSeconds
         var pace = SubtitlePace()
-        pace.advance(normalSeconds: shortSeconds, base: 1, elapsed: 0.1)
+        pace.advance(remainingSeconds: 0, queue: queue, base: 1, elapsed: 0.1)
         expectNear(pace.speed(base: 1), 1)
         for line in short { precondition(queue.next()?.subtitle.text == line) }
         expectNear(queue.pendingSeconds, 0)
@@ -24,19 +24,19 @@ struct SubtitleQueueTests {
         queue.clearPending()
         precondition(!queue.hasPending && queue.pendingSeconds == 0)
 
-        for step in 1...25 {
-            pace.advance(normalSeconds: total, base: 1, elapsed: 0.1)
-            expectNear(pace.speed(base: 1), 1 + min(0.24, Double(step) * 0.012))
-        }
+        queue.append(SubtitleLine(text: "Да.")!)
+        // Ordinary overlap should be audibly faster within half a second.
+        for _ in 0..<5 { pace.advance(remainingSeconds: 3.5, queue: queue, base: 1, elapsed: 0.1) }
+        precondition((1.22...1.45).contains(pace.speed(base: 1)))
+        for _ in 0..<10 { pace.advance(remainingSeconds: 10, queue: queue, base: 1, elapsed: 0.1) }
+        precondition((1.45...1.55).contains(pace.speed(base: 1)))
         expectNear(pace.speed(base: 1.75), 2)
-        for _ in 0..<25 { pace.advance(normalSeconds: 6, base: 1, elapsed: 0.1) }
-        expectNear(pace.speed(base: 1), 1.12)
-        pace.advance(normalSeconds: 0, base: 1, elapsed: 0.1)
-        expectNear(pace.speed(base: 1), 1.108)
-        for _ in 0..<25 { pace.advance(normalSeconds: 0, base: 1, elapsed: 0.1) }
+        queue.clearPending()
+        let peak = pace.speed(base: 1)
+        pace.advance(remainingSeconds: 8, queue: queue, base: 1, elapsed: 0.1)
+        precondition(pace.speed(base: 1) < peak && pace.speed(base: 1) > 1.35)
+        for _ in 0..<30 { pace.advance(remainingSeconds: 8, queue: queue, base: 1, elapsed: 0.1) }
         expectNear(pace.speed(base: 1.12), 1.12)
-        for _ in 0..<25 { pace.advance(normalSeconds: 6, base: 1.5, elapsed: 0.1) }
-        expectNear(pace.speed(base: 1.5), 1.5 * 1.06)
         print("Duration estimates, FIFO, replay, stop, smooth ramp, speed cap and recovery passed.")
     }
 

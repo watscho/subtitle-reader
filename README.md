@@ -7,17 +7,21 @@ Offline English and Russian subtitle reading for macOS.</p>
 
 <p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a></p>
 
-## What's new in 1.0.1
+## What's new in 1.0.2
 
-- Highlighted game objectives are read once while active, even if they briefly disappear or dialogue changes above them.
-- Low-contrast subtitles are easier to pick up in compressed streams, and small recognition errors are less likely to repeat a line.
-- A switch between English and Russian requires additional matching frames, reducing false language switches.
+- **Game** mode keeps recent dialogue when speech falls behind. It drops more of the oldest unread lines from larger backlogs and keeps the last waiting line after a pause.
+- **Movie** mode reads all recognized dialogue in order, even after the subtitles disappear.
+- Both modes speed up more quickly when dialogue piles up. The main window shows the current reading rate during the boost.
 
 ## Inspired by the launch of GTA VI
 
 Subtitle Reader started when **Grand Theft Auto VI** came out. During a chase or a fast cutscene, reading subtitles means looking away from the action. Subtitle Reader reads the dialogue already on your screen so you can keep watching the game.
 
 Use it with **GTA VI through PS Remote Play** or another game visible on your Mac. Subtitle Reader detects whether each line is in English or Russian and uses the voice you chose for that language. Recognition and speech synthesis run locally.
+
+### Subtitles in PS Remote Play
+
+PS Remote Play video can look blurry or heavily compressed, especially when the connection is unstable. Small letters may be misread or missed entirely. **If the game has a subtitle size setting, choose a larger size.** Then check the preview in Subtitle Reader and redraw the capture region if the larger text extends outside it.
 
 ## Watch movies without a Russian dub
 
@@ -55,8 +59,12 @@ To free up space, hover over an installed pack and click **×**. To import your 
 | **Eight offline Silero voices** | Russian Kseniya, Xenia, Aidar, and Eugene, plus English Alex, Jamie, Emma, and Ryan. |
 | **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
 | **Two-line preview** | Shows both rows before reading. The OCR filter helps ignore signs and license plates. |
-| **Adaptive playback** | Keeps dialogue in order, gradually speeds up when speech accumulates, and returns to your selected rate. |
+| **Game mode** | If dialogue falls three seconds behind, the reader finishes the current line and keeps a recent stretch of dialogue. It drops more older lines from longer queues. After two seconds without visible dialogue, it keeps the last waiting line. Highlighted objectives and manual repeats stay in the queue. |
+| **Movie mode** | Reads all recognized lines in order, including after a scene ends. |
+| **Automatic speed** | Both modes speed up when lines overlap, by up to 50% above your selected speed, with a limit of 2×. The window shows the faster rate while it is in use. Playback eases back to your selected speed as the queue clears. |
 | **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |
+
+Choose **Game** or **Movie** in the main window, even while reading. The app starts in **Movie** mode and remembers your choice.
 
 ## Build from source
 

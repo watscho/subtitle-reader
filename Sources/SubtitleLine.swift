@@ -1,8 +1,9 @@
 struct SubtitleLine: Equatable, Sendable {
     let text: String
     let language: AppLanguage
+    var isObjective: Bool
 
-    init?(text: String) {
+    init?(text: String, isObjective: Bool = false) {
         var english = 0
         var russian = 0
         var first: AppLanguage?
@@ -20,6 +21,7 @@ struct SubtitleLine: Equatable, Sendable {
         }
         guard let first else { return nil }
         self.text = text
+        self.isObjective = isObjective
         language = english == russian ? first : (english > russian ? .english : .russian)
     }
 }

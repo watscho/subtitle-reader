@@ -40,6 +40,14 @@ struct SubtitleReaderApp: App {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+                Picker(language.text("Reading mode", "Режим чтения"),
+                       selection: Binding(get: { reader.queue.mode }, set: reader.setReadingMode)) {
+                    Text(language.text("Game", "Игра")).tag(ReadingMode.game)
+                    Text(language.text("Movie", "Кино")).tag(ReadingMode.movie)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+
                 HStack {
                     Button(language.text("Start", "Старт")) { reader.startSavedRegion() }
                         .buttonStyle(.borderedProminent)
@@ -152,6 +160,10 @@ struct SubtitleReaderApp: App {
                     HStack(alignment: .firstTextBaseline) {
                         Text(reader.status.localized(in: language)).textSelection(.enabled)
                         Spacer(minLength: 0)
+                        if let rate = reader.acceleratedRate {
+                            Text(language.text("Auto", "Авто") + " " + rate.formatted(.number.precision(.fractionLength(2)).locale(language.locale)) + "×")
+                                .monospacedDigit()
+                        }
                         if reader.queue.count > 0 {
                             Text(language.text("Queued: \(reader.queue.count)", "В очереди: \(reader.queue.count)")).monospacedDigit()
                         }
@@ -228,7 +240,8 @@ final class Reader: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var savedRegion = SavedRegion.load()
     @Published private(set) var voiceSettings = VoiceSettings()
-    @Published private(set) var queue = SubtitleQueue()
+    @Published private(set) var acceleratedRate: Double?
+    @Published private(set) var queue = SubtitleQueue(mode: ReadingMode.load())
     @Published private(set) var voicePackDownload: VoiceBackend?
     @Published private(set) var voicePackRemoval: VoiceBackend?
     @Published private(set) var voicePackStatus: BilingualText?
@@ -243,7 +256,7 @@ final class Reader: ObservableObject {
     private var replayHotKey: ReplayHotKey?
     private var currentSubtitle: SubtitleQueue.Item?
     private var pace = SubtitlePace()
-    private var paceTask: Task<Void, Never>?
+    private var queueMonitor: Task<Void, Never>?
 
     var replayButtonTitle: String {
         let title = interfaceLanguage.text("Repeat", "Повторить")
@@ -480,6 +493,16 @@ final class Reader: ObservableObject {
         language.save()
     }
 
+    func setReadingMode(_ mode: ReadingMode) {
+        guard queue.mode != mode else { return }
+        queue.mode = mode
+        mode.save()
+        resetPace()
+        queue.expireSilentDialogue(at: ProcessInfo.processInfo.systemUptime)
+        voice.updatePlaybackSpeed(currentPlaybackSpeed())
+        if voice.isSpeaking && queue.count > 0 { startQueueMonitor() }
+    }
+
     func setSpeaker(_ speaker: SubtitleSpeaker) {
         guard !isBusy, availableSpeakers(for: speaker.language).contains(speaker) else { return }
         voiceSettings.select(speaker)
@@ -490,7 +513,7 @@ final class Reader: ObservableObject {
     func setSpeed(_ speed: Double) {
         voiceSettings.setSpeed(speed)
         voiceSettings.save()
-        voice.updatePlaybackSpeed(playbackSpeed)
+        voice.updatePlaybackSpeed(currentPlaybackSpeed())
     }
 
     func setVolume(_ volume: Double) {
@@ -511,10 +534,10 @@ final class Reader: ObservableObject {
             let (selection, filter, configuration) = try await Self.captureSource(
                 region: region, expectedSize: expectedSize, onDisplay: matches)
             guard sessionID == id else { return }
-            let capture = try SubtitleCapture { [weak self] line in
-                Task { @MainActor in
+            let capture = try SubtitleCapture { [weak self] frame, time in
+                DispatchQueue.main.async {
                     guard let self, self.sessionID == id else { return }
-                    self.receive(line)
+                    self.receive(frame, at: time)
                 }
             } onFailure: { [weak self] message in
                 Task { @MainActor in
@@ -553,7 +576,7 @@ final class Reader: ObservableObject {
                 $0.displayID == displayID
             }
             guard previewID == id else { return }
-            let capture = try SubtitleCapture(onSubtitle: { _ in }, onFailure: { [weak self] message in
+            let capture = try SubtitleCapture(onFrame: { _, _ in }, onFailure: { [weak self] message in
                 Task { @MainActor in
                     guard let self, self.previewID == id else { return }
                     self.stopRegionPreview()
@@ -626,17 +649,22 @@ final class Reader: ObservableObject {
         return CFUUIDCreateString(nil, uuid) as String
     }
 
-    private func receive(_ line: SubtitleLine) {
-        subtitle = line.text
-        guard !availableSpeakers(for: line.language).isEmpty else {
-            status = line.language == .russian
-                ? BilingualText("Russian voices are missing.", "Русские голоса отсутствуют.")
-                : BilingualText("English voices are missing.", "Английские голоса отсутствуют.")
-            return
+    private func receive(_ frame: SubtitleFrame, at time: TimeInterval) {
+        queue.observeDialogue(frame.hasDialogue, at: time)
+        guard !frame.subtitles.isEmpty else { return }
+        subtitle = frame.subtitles.map(\.text).joined(separator: "\n")
+        for line in frame.subtitles {
+            guard !availableSpeakers(for: line.language).isEmpty else {
+                status = line.language == .russian
+                    ? BilingualText("Russian voices are missing.", "Русские голоса отсутствуют.")
+                    : BilingualText("English voices are missing.", "Английские голоса отсутствуют.")
+                continue
+            }
+            queue.append(line, at: time)
         }
-        queue.append(line)
+        guard queue.hasPending else { return }
         if voice.isSpeaking {
-            startPacing()
+            startQueueMonitor()
         } else {
             playNext()
         }
@@ -650,31 +678,38 @@ final class Reader: ObservableObject {
     private func playNext() {
         guard !voice.isSpeaking else { return }
         let languages = AppLanguage.allCases.filter { selectedSpeaker(for: $0) != nil }
-        guard let item = queue.next(where: { languages.contains($0.language) }) else {
+        guard let item = queue.next(baseSpeed: voiceSettings.speed, where: { languages.contains($0.language) }) else {
             resetPace()
             return
         }
-        if queue.count > 0 { startPacing() }
-        speak(item.subtitle.text, language: item.subtitle.language, item: item)
+        if queue.count > 0 { startQueueMonitor() }
+        speak(item.subtitle.text.replacingOccurrences(of: "\n", with: " "), language: item.subtitle.language, item: item)
     }
 
-    private var playbackSpeed: Double {
-        currentSubtitle?.isReplay == false ? pace.speed(base: voiceSettings.speed) : voiceSettings.speed
+    private func currentPlaybackSpeed() -> Double {
+        let base = voiceSettings.speed
+        let rate = currentSubtitle?.isReplay == false ? pace.speed(base: base) : base
+        let displayed = rate >= base + 0.01 ? (rate * 100).rounded() / 100 : nil
+        if displayed != acceleratedRate { acceleratedRate = displayed }
+        return rate
     }
 
-    private func startPacing() {
-        guard paceTask == nil else { return }
-        paceTask = Task { @MainActor [weak self] in
+    private func startQueueMonitor() {
+        guard queueMonitor == nil else { return }
+        queueMonitor = Task { @MainActor [weak self] in
             var lastTick = ProcessInfo.processInfo.systemUptime
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
                 guard let self, !Task.isCancelled else { return }
                 let now = ProcessInfo.processInfo.systemUptime
+                if let deadline = self.queue.silenceDeadline, now >= deadline {
+                    self.queue.expireSilentDialogue(at: now)
+                }
                 if let item = self.currentSubtitle, !item.isReplay {
                     let remaining = self.voice.remainingNormalSeconds(estimate: item.estimatedSeconds)
-                    self.pace.advance(normalSeconds: remaining + self.queue.pendingSeconds,
+                    self.pace.advance(remainingSeconds: remaining, queue: self.queue,
                                       base: self.voiceSettings.speed, elapsed: now - lastTick)
-                    self.voice.updatePlaybackSpeed(self.playbackSpeed)
+                    self.voice.updatePlaybackSpeed(self.currentPlaybackSpeed())
                 }
                 lastTick = now
             }
@@ -682,16 +717,17 @@ final class Reader: ObservableObject {
     }
 
     private func resetPace() {
-        paceTask?.cancel()
-        paceTask = nil
+        queueMonitor?.cancel()
+        queueMonitor = nil
         pace = SubtitlePace()
+        if acceleratedRate != nil { acceleratedRate = nil }
     }
 
     private func speak(_ line: String, language: AppLanguage, item: SubtitleQueue.Item? = nil) {
         guard let speaker = selectedSpeaker(for: language) else { return }
         currentSubtitle = item
         voice.speak(line, speaker: speaker, settings: voiceSettings,
-                    speed: playbackSpeed) { [weak self] error in
+                    speed: currentPlaybackSpeed()) { [weak self] error in
             guard let self else { return }
             self.currentSubtitle = nil
             if let error {

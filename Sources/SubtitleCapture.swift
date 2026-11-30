@@ -12,14 +12,15 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var latestImage: CVPixelBuffer?
     private var lastPreview: String?
     private var timer: DispatchSourceTimer?
-    private let onSubtitle: @Sendable (SubtitleLine) -> Void
+    private var lastDialogueVisibility: Bool?
+    private let onFrame: @Sendable (SubtitleFrame, TimeInterval) -> Void
     private let onFailure: @Sendable (BilingualText) -> Void
     private let onPreview: (@Sendable (String) -> Void)?
 
-    init(onSubtitle: @escaping @Sendable (SubtitleLine) -> Void,
+    init(onFrame: @escaping @Sendable (SubtitleFrame, TimeInterval) -> Void,
          onFailure: @escaping @Sendable (BilingualText) -> Void,
          onPreview: (@Sendable (String) -> Void)? = nil) throws {
-        self.onSubtitle = onSubtitle
+        self.onFrame = onFrame
         self.onFailure = onFailure
         self.onPreview = onPreview
         super.init()
@@ -51,19 +52,26 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
-        guard type == .screen, let pixels = sampleBuffer.imageBuffer,
-              let attachments = CMSampleBufferGetSampleAttachmentsArray(
+        guard type == .screen, let attachments = CMSampleBufferGetSampleAttachmentsArray(
                 sampleBuffer, createIfNecessary: false
               ) as? [[SCStreamFrameInfo: Any]],
               let rawStatus = attachments.first?[.status] as? Int,
-              let status = SCFrameStatus(rawValue: rawStatus),
-              status == .complete else { return }
-        latestImage = pixels
+              let status = SCFrameStatus(rawValue: rawStatus) else { return }
+        switch status {
+        case .complete:
+            latestImage = sampleBuffer.imageBuffer
+        case .idle:
+            break // The previously observed screen is still visible.
+        default:
+            latestImage = nil
+            publish(SubtitleFrame(hasDialogue: nil), at: ProcessInfo.processInfo.systemUptime)
+        }
     }
 
     private func sampleSubtitle() {
         guard let pixels = latestImage else { return }
         latestImage = nil
+        let observedAt = ProcessInfo.processInfo.systemUptime
         do {
             let recognized = try recognize(in: pixels)
             consecutiveErrors = 0
@@ -74,9 +82,12 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                     onPreview(text)
                 }
             } else {
-                acceptSubtitle(recognized)
+                let frame = gate.readFrame(recognized?.line.text ?? "", confidence: recognized?.confidence ?? 0,
+                                           highlightedObjective: recognized?.highlightedObjective)
+                publish(frame, at: observedAt)
             }
         } catch {
+            publish(SubtitleFrame(hasDialogue: nil), at: observedAt)
             consecutiveErrors += 1
             if consecutiveErrors == 3 {
                 onFailure(BilingualText("Text recognition stopped. \(error.localizedDescription)",
@@ -85,11 +96,10 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func acceptSubtitle(_ recognized: SubtitleRecognition?) {
-        guard let accepted = gate.accept(recognized?.line.text ?? "", confidence: recognized?.confidence ?? 0,
-                                         highlightedObjective: recognized?.highlightedObjective),
-              let subtitle = SubtitleLine(text: accepted.replacingOccurrences(of: "\n", with: " ")) else { return }
-        onSubtitle(subtitle)
+    private func publish(_ frame: SubtitleFrame, at time: TimeInterval) {
+        guard onPreview == nil, lastDialogueVisibility != frame.hasDialogue || !frame.subtitles.isEmpty else { return }
+        lastDialogueVisibility = frame.hasDialogue
+        onFrame(frame, time)
     }
 
     private func recognize(in pixels: CVPixelBuffer) throws -> SubtitleRecognition? {

@@ -1,5 +1,14 @@
 import Foundation
 
+private extension SubtitleGate {
+    mutating func accept(_ text: String, confidence: Float = 1, isFresh: Bool = true,
+                         highlightedObjective: String? = nil) -> String? {
+        let rows = readFrame(text, confidence: confidence, isFresh: isFresh,
+                             highlightedObjective: highlightedObjective).subtitles
+        return rows.isEmpty ? nil : rows.map(\.text).joined(separator: "\n")
+    }
+}
+
 @main
 struct SubtitleGateTests {
     static func main() {
