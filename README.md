@@ -5,13 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a></p>
-
-## What's new in 1.0.2
-
-- **Game** mode keeps recent dialogue when speech falls behind. It drops more of the oldest unread lines from larger backlogs and keeps the last waiting line after a pause.
-- **Movie** mode reads all recognized dialogue in order, even after the subtitles disappear.
-- Both modes speed up more quickly when dialogue piles up. The main window shows the current reading rate during the boost.
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Inspired by the launch of GTA VI
 
