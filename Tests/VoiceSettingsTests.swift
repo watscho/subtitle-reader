@@ -50,6 +50,14 @@ struct VoiceSettingsTests {
         precondition(restoredExperimental.speaker(for: .russian, available: [.xenia, .kseniya]) == .kseniya)
         precondition(restoredExperimental.speaker(for: .english, available: [.bella, .heart]) == .heart)
         precondition(restoredExperimental.speaker(for: .english, available: [.qwenRussian]) == nil)
+
+        experimental.select(.qwenDesignRussian)
+        experimental.save(to: defaults)
+        let restoredDesign = VoiceSettings.load(from: defaults)
+        precondition(VoiceBackend.downloadablePacks.contains(.qwenDesign))
+        precondition(restoredDesign.speaker(for: .russian, available: [.qwenRussian, .qwenDesignRussian]) == .qwenDesignRussian)
+        precondition(restoredDesign.speaker(for: .russian, available: [.qwenRussian]) == .qwenRussian)
+        precondition(restoredDesign.speaker(for: .english) == .heart)
         print("Voice selection, legacy migration, interface language, and audio settings passed.")
     }
 }

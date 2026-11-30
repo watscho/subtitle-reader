@@ -114,7 +114,7 @@ final class SubtitleVoice {
     }
 
     private static func synthesisError(_ backend: VoiceBackend) -> BilingualText {
-        let name = backend.rawValue.capitalized
+        let name = backend.title
         return BilingualText("\(name) could not read the subtitle. Try again.",
                              "\(name) не смог озвучить субтитры. Попробуй ещё раз.")
     }

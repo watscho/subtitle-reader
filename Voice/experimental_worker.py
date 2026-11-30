@@ -3,11 +3,9 @@ from contextlib import redirect_stdout
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from uuid import UUID
-
-import numpy as np
-
 
 SAMPLE_RATE = 24000
 REFERENCE_TEXT = "Если дорога свободна, поверни за угол и подожди меня у входа. Я скоро подойду."
@@ -15,6 +13,36 @@ VOICE_DIRECTION = (
     "Спокойный, тёплый женский голос. Носительница русского языка без акцента. "
     "Разговорная интонация, чёткая дикция и уверенный средний темп."
 )
+CLAUSE_START = r'(?:^|[.!?…])\s*[«“"—–-]?\s*'
+QWEN_SHARP = re.compile(
+    CLAUSE_START
+    + r'(?:(?:беги(?:те)?|пригнись|ложись|укройся|спасайся|берегись|в укрытие)(?=\s*(?:[.!?…»”"]|$))'
+    + r'|(?:беги(?:те)?|стой(?:те)?|назад|в укрытие|на пол|быстро назад)\b[^.!?…]*!)',
+    re.IGNORECASE,
+)
+QWEN_TENSE = re.compile(
+    CLAUSE_START + r'(?:тише|осторожно|не шуми(?:те)?)\b'
+    + r'|\b(?:нас заметили|они (?:уже здесь|рядом|близко)|за нами (?:идут|следят)'
+    + r'|(?:там|за дверью) кто[-‑–]то есть)\b',
+    re.IGNORECASE,
+)
+QWEN_DESIGN_VOICE = (
+    "A native Russian woman in her early thirties with a natural mid-low voice, clear everyday "
+    "Russian pronunciation and a dry, close microphone. Grounded dialogue from an original suspense scene. "
+)
+QWEN_DESIGN_DIRECTIONS = {
+    "calm": "Say it matter-of-factly to a friend at a conversational volume. Relaxed and understated.",
+    "tense": "Say it quietly so someone nearby won't hear. Let restrained fear come through in a tight, breathy voice.",
+    "sharp": "An immediate warning to a friend in danger. Hit the first word hard, then speak the rest with clipped urgency.",
+}
+
+
+def qwen_delivery(text):
+    if QWEN_SHARP.search(text):
+        return "sharp"
+    if QWEN_TENSE.search(text):
+        return "tense"
+    return "calm"
 
 
 def setup_kokoro(runtime):
@@ -41,12 +69,41 @@ def setup_qwen(runtime):
     from mlx_audio.utils import load_audio
 
     model = load_model(str(runtime / "model"))
-    reference = load_audio(str(runtime / "reference.wav"), sample_rate=model.sample_rate)
-    transcript = (runtime / "reference.txt").read_text(encoding="utf-8").strip()
+    def load_reference(base):
+        audio = load_audio(str(base.with_suffix(".wav")), sample_rate=model.sample_rate)
+        transcript = base.with_suffix(".txt").read_text(encoding="utf-8").strip()
+        return audio, transcript
+
+    # Keep added references with the worker so existing model packs can use them.
+    resources = Path(__file__).resolve().parent
+    references = {"calm": load_reference(runtime / "reference")}
+    for delivery in ("tense", "sharp"):
+        base = resources / f"qwen-reference-{delivery}"
+        if base.with_suffix(".wav").is_file() and base.with_suffix(".txt").is_file():
+            references[delivery] = load_reference(base)
 
     def synthesize(text, speaker):
+        reference, transcript = references.get(qwen_delivery(text), references["calm"])
         for result in model.generate(
             text=text, lang_code="russian", ref_audio=reference, ref_text=transcript,
+            stream=True, streaming_interval=0.32, temperature=0.65, verbose=False,
+        ):
+            yield result.audio, result.sample_rate
+
+    return synthesize
+
+
+def setup_qwen_design(runtime):
+    import mlx.core as mx
+    from mlx_audio.tts.utils import load_model
+
+    model = load_model(str(runtime / "model"))
+
+    def synthesize(text, speaker):
+        instruction = QWEN_DESIGN_VOICE + QWEN_DESIGN_DIRECTIONS[qwen_delivery(text)]
+        mx.random.seed(42)
+        for result in model.generate(
+            text=text, lang_code="russian", instruct=instruction,
             stream=True, streaming_interval=0.32, temperature=0.65, verbose=False,
         ):
             yield result.audio, result.sample_rate
@@ -87,6 +144,7 @@ def design_reference(runtime):
     from mlx_audio.tts.utils import load_model
     import mlx.core as mx
     from mlx_audio.audio_io import write
+    import numpy as np
 
     mx.random.seed(42)
     model = load_model(str(runtime / "voice-design"))
@@ -101,6 +159,8 @@ def design_reference(runtime):
 
 
 def serve(runtime, backend):
+    import numpy as np
+
     # Libraries may log to stdout. Keep the subprocess protocol separate.
     protocol = sys.stdout
 
@@ -114,6 +174,9 @@ def serve(runtime, backend):
         elif backend == "qwen":
             synthesize = setup_qwen(runtime)
             warmup = ("Всё готово.", "qwen_ru")
+        elif backend == "qwen-design":
+            synthesize = setup_qwen_design(runtime)
+            warmup = ("Всё готово.", "qwen_design_ru")
         elif backend == "piper":
             synthesize = setup_piper(runtime)
             warmup = None

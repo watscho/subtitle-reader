@@ -2,6 +2,40 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
+## [1.1.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.1.0) · 2026-12-01
+
+- Added capture for individual app windows. Select the subtitle area on a live preview. Reading can continue while another window covers the source.
+- Fixed the conversion from window coordinates to capture pixels on Retina displays.
+- Added calm, tense, and sharp delivery to the Russian Qwen voice. Subtitle Reader selects the delivery from cues in the subtitle text.
+- Added **VoiceDesign 1.7B (RU)** as an optional offline voice that follows a delivery instruction for each subtitle.
+
+### Voice latency
+
+Warm synthesis on an Apple M5 Pro with 48 GB of memory and macOS 27.2.1. Each voice ran the same three phrases for its language ten times each. The numbers measure time from sending text to the voice worker until receiving its first PCM audio. Screen capture, OCR, queue wait, and audio playback are outside this measurement.
+
+| Language | Voice | Pack | Median (ms) | P90 (ms) |
+| --- | --- | --- | ---: | ---: |
+| Russian | Kseniya | Silero | 21 | 22 |
+| Russian | Xenia | Silero | 21 | 22 |
+| Russian | Aidar | Silero | 20 | 22 |
+| Russian | Eugene | Silero | 19 | 20 |
+| Russian | Qwen (RU) | Qwen | 145 | 153 |
+| Russian | VoiceDesign 1.7B (RU) | VoiceDesign | 89 | 98 |
+| English | Alex | Silero | 26 | 45 |
+| English | Jamie | Silero | 28 | 57 |
+| English | Emma | Silero | 25 | 37 |
+| English | Ryan | Silero | 28 | 51 |
+| English | Heart | Kokoro | 223 | 233 |
+| English | Bella | Kokoro | 242 | 267 |
+
+| Phrase | Russian | English |
+| --- | --- | --- |
+| 1 | Я подожду тебя у машины. | I'll wait for you by the car. |
+| 2 | Тише… Нас заметили. | Quiet… They've spotted us. |
+| 3 | Беги! Они уже близко. | Run! They're already close. |
+
+The results cover the voices available in Subtitle Reader's downloadable packs. Imported Piper voices depend on the model you select. [Download the raw measurements](https://github.com/watscho/subtitle-reader/releases/download/v1.1.0/voice-latency.csv).
+
 ## [1.0.2](https://github.com/watscho/subtitle-reader/releases/tag/v1.0.2) · 2026-11-30
 
 - Added **Game** and **Movie** modes. You can switch while reading, and the app remembers your choice.

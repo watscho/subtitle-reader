@@ -8,6 +8,7 @@ struct SubtitleReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var reader = Reader()
     @State private var hoveredVoicePack: VoiceBackend?
+    @State private var showsWindowPicker = false
     @FocusState private var focusedVoicePack: VoiceBackend?
 
     var body: some Scene {
@@ -49,12 +50,17 @@ struct SubtitleReaderApp: App {
                 .fixedSize()
 
                 HStack {
-                    Button(language.text("Start", "Старт")) { reader.startSavedRegion() }
+                    Button(language.text("Start", "Старт")) { reader.startSelectedCapture() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!reader.hasVoices || reader.savedRegion == nil || reader.isBusy || reader.isRunning)
-                    Button(reader.savedRegion == nil ? language.text("Select region", "Выбрать область") : language.text("Change region", "Сменить область")) {
+                        .disabled(!reader.hasVoices || !reader.hasCaptureSelection || reader.isBusy || reader.isRunning)
+                    Button(language.text("Screen region", "Область экрана")) {
                         reader.selectRegion()
                     }
+                    .disabled(!reader.hasVoices || reader.isBusy)
+                    Button(language.text("Window…", "Окно…")) {
+                        showsWindowPicker = reader.requestCaptureAccess()
+                    }
+                    .help(language.text("Choose an application window", "Выбрать окно приложения"))
                     .disabled(!reader.hasVoices || reader.isBusy)
                     Button(language.text("Stop", "Стоп")) { reader.stop() }
                         .disabled(!reader.isRunning)
@@ -106,7 +112,7 @@ struct SubtitleReaderApp: App {
                     Text(language.text("Offline voice packs", "Пакеты голосов для офлайн-озвучки"))
                         .font(.callout.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    HStack(alignment: .top, spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                         ForEach(VoiceBackend.downloadablePacks, id: \.self) { backend in
                             VStack(alignment: .leading, spacing: 3) {
                                 voicePackControl(backend, language: language)
@@ -180,6 +186,9 @@ struct SubtitleReaderApp: App {
             }
             .padding(24)
             .frame(minWidth: 505)
+            .sheet(isPresented: $showsWindowPicker) {
+                WindowPicker(language: language, onSelect: reader.selectWindow)
+            }
         }
         .windowResizability(.contentSize)
         .defaultSize(width: 525, height: 405)
@@ -233,12 +242,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 final class Reader: ObservableObject {
+    private enum Selection {
+        case display(SavedRegion)
+        case window(SCWindow, WindowRegion)
+    }
+
     @Published private(set) var status = BilingualText("Draw a box around the subtitles.", "Выдели на экране только полосу субтитров.")
     @Published private(set) var interfaceLanguage = AppLanguage.load()
     @Published private(set) var subtitle = ""
     @Published private(set) var isBusy = false
     @Published private(set) var isRunning = false
-    @Published private(set) var savedRegion = SavedRegion.load()
+    @Published private var selection = SavedRegion.load().map(Selection.display)
     @Published private(set) var voiceSettings = VoiceSettings()
     @Published private(set) var acceleratedRate: Double?
     @Published private(set) var queue = SubtitleQueue(mode: ReadingMode.load())
@@ -269,6 +283,8 @@ final class Reader: ObservableObject {
     }
 
     var hasVoices: Bool { voice.availableSpeakers.contains { $0.backend != voicePackRemoval } }
+
+    var hasCaptureSelection: Bool { selection != nil }
 
     var isChangingVoicePacks: Bool { voicePackDownload != nil || voicePackRemoval != nil }
 
@@ -422,47 +438,106 @@ final class Reader: ObservableObject {
         voiceSettings = VoiceSettings.load(importedSpeakers: voice.availableSpeakers.filter { $0.backend == .piper })
         replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() }
         prewarmVoices()
-        if savedRegion != nil {
+        if selection != nil {
             status = BilingualText("Region saved. Open the game in the same spot and press Start.", "Область сохранена. Открой игру на прежнем месте и нажми «Старт».")
         }
     }
 
-    func startSavedRegion() {
-        guard hasVoices, let savedRegion, !isBusy, !isRunning else { return }
+    func startSelectedCapture() {
+        guard hasVoices, let selection, !isBusy, !isRunning else { return }
         isBusy = true
         subtitle = ""
         status = BilingualText("Starting screen capture…", "Запускаю захват…")
         Task {
-            await start(region: savedRegion.frame, expectedSize: savedRegion.displaySize) {
-                Self.persistentID(for: $0.displayID) == savedRegion.displayID
+            await start {
+                switch selection {
+                case .display(let saved):
+                    let (region, source) = try await CaptureSource.display(region: saved.frame, expectedSize: saved.displaySize) {
+                        CaptureSource.displayID($0.displayID) == saved.displayID
+                    }
+                    return (.display(region), source)
+                case .window(let window, let region):
+                    let current = try await CaptureSource.currentWindow(matching: window)
+                    return (.window(current, region), CaptureSource.window(current, region: region))
+                }
             }
         }
     }
 
     func selectRegion() {
         guard hasVoices, !isBusy, requestCaptureAccess() else { return }
-        isBusy = true
-        if isRunning || voice.isSpeaking { stop() }
-        subtitle = ""
-        status = BilingualText("Draw a box around the subtitles.", "Выдели полосу субтитров на экране.")
+        beginSelection(BilingualText("Draw a box around the subtitles.", "Выдели полосу субтитров на экране."))
         selector.show(language: interfaceLanguage, onRedraw: { [weak self] in
             self?.stopRegionPreview()
         }, preview: { [weak self] displayID, region in
             guard let self else { return }
             let id = self.previewID
             Task { @MainActor [weak self] in
-                await self?.previewRegion(region, displayID: displayID, id: id)
+                await self?.previewRegion(id: id) {
+                    try await CaptureSource.display(region: region) { $0.displayID == displayID }.1
+                }
             }
         }, completion: { [weak self] displayID, region in
             self?.stopRegionPreview()
             Task { @MainActor in
-                await self?.start(region: region) { $0.displayID == displayID }
+                await self?.start {
+                    let (saved, source) = try await CaptureSource.display(region: region) { $0.displayID == displayID }
+                    return (.display(saved), source)
+                }
             }
         }, cancel: { [weak self] in
-            self?.stopRegionPreview()
-            self?.isBusy = false
-            self?.status = BilingualText("Selection canceled.", "Выбор отменён.")
+            self?.cancelSelection()
         })
+    }
+
+    func selectWindow(_ window: SCWindow) {
+        guard hasVoices, !isBusy else { return }
+        beginSelection(BilingualText("Opening the window preview…", "Открываю предпросмотр окна…"))
+        Task { [self] in
+            do {
+                let window = try await CaptureSource.currentWindow(matching: window)
+                status = BilingualText("Draw a box around the subtitles in the window preview.",
+                                       "Обведи полосу субтитров на изображении окна.")
+                selector.showWindow(window, language: interfaceLanguage, onRedraw: { [weak self] in
+                    self?.stopRegionPreview()
+                }, preview: { [weak self] region in
+                    guard let self else { return }
+                    let id = self.previewID
+                    Task { @MainActor [weak self] in
+                        await self?.previewRegion(id: id) { CaptureSource.window(window, region: region) }
+                    }
+                }, completion: { [weak self] region in
+                    self?.stopRegionPreview()
+                    Task { @MainActor in
+                        await self?.start {
+                            (.window(window, region), CaptureSource.window(window, region: region))
+                        }
+                    }
+                }, cancel: { [weak self] in
+                    self?.cancelSelection()
+                }, failure: { [weak self] message in
+                    self?.cancelSelection()
+                    self?.status = message
+                })
+            } catch {
+                isBusy = false
+                status = BilingualText("Couldn't preview this window. Open it and try again. \(error.localizedDescription)",
+                                       "Не удалось показать окно. Открой его и попробуй ещё раз. \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func beginSelection(_ message: BilingualText) {
+        isBusy = true
+        if isRunning || voice.isSpeaking { stop() }
+        subtitle = ""
+        status = message
+    }
+
+    private func cancelSelection() {
+        stopRegionPreview()
+        isBusy = false
+        status = BilingualText("Selection canceled.", "Выбор отменён.")
     }
 
     func stop() {
@@ -522,8 +597,7 @@ final class Reader: ObservableObject {
         voice.setVolume(voiceSettings)
     }
 
-    private func start(region: CGRect, expectedSize: CGSize? = nil,
-                       onDisplay matches: (SCDisplay) -> Bool) async {
+    private func start(source prepare: () async throws -> (Selection, CaptureSource)) async {
         defer { isBusy = false }
         guard requestCaptureAccess() else { return }
         prewarmVoices()
@@ -531,10 +605,9 @@ final class Reader: ObservableObject {
         let id = UUID()
         sessionID = id
         do {
-            let (selection, filter, configuration) = try await Self.captureSource(
-                region: region, expectedSize: expectedSize, onDisplay: matches)
+            let (selection, source) = try await prepare()
             guard sessionID == id else { return }
-            let capture = try SubtitleCapture { [weak self] frame, time in
+            let capture = try SubtitleCapture(windowRegion: source.windowRegion) { [weak self] frame, time in
                 DispatchQueue.main.async {
                     guard let self, self.sessionID == id else { return }
                     self.receive(frame, at: time)
@@ -546,16 +619,27 @@ final class Reader: ObservableObject {
                     self.status = message
                 }
             }
-            let stream = SCStream(filter: filter, configuration: configuration, delegate: capture)
+            let stream = SCStream(filter: source.filter, configuration: source.configuration, delegate: capture)
             try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: capture.queue)
             self.capture = capture
             self.stream = stream
             try await stream.startCapture()
-            guard sessionID == id else { return }
-            selection.save()
-            savedRegion = selection
+            guard sessionID == id else {
+                try? await stream.stopCapture()
+                return
+            }
+            self.selection = selection
             isRunning = true
-            status = BilingualText("Reading subtitles. Keep the game visible in the selected region.", "Слушаю субтитры. Оставь игру видимой в выбранной области.")
+            switch selection {
+            case .display(let saved):
+                saved.save()
+                status = BilingualText("Reading subtitles. Keep them visible in the selected screen region.",
+                                       "Озвучиваю субтитры. Оставь их видимыми в выбранной области экрана.")
+            case .window(let window, _):
+                let name = window.owningApplication?.applicationName ?? ""
+                status = BilingualText("Reading subtitles from \(name).",
+                                       "Озвучиваю субтитры из окна \(name).")
+            }
         } catch {
             guard sessionID == id else { return }
             stop()
@@ -563,20 +647,19 @@ final class Reader: ObservableObject {
         }
     }
 
-    private func requestCaptureAccess() -> Bool {
+    func requestCaptureAccess() -> Bool {
         if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() { return true }
         status = BilingualText("Allow screen recording in macOS Settings and relaunch the app.", "Разреши запись экрана в настройках macOS и перезапусти приложение.")
         return false
     }
 
-    private func previewRegion(_ region: CGRect, displayID: CGDirectDisplayID, id: UUID) async {
+    private func previewRegion(id: UUID, source prepare: () async throws -> CaptureSource) async {
         guard previewID == id else { return }
         do {
-            let (_, filter, configuration) = try await Self.captureSource(region: region) {
-                $0.displayID == displayID
-            }
+            let source = try await prepare()
             guard previewID == id else { return }
-            let capture = try SubtitleCapture(onFrame: { _, _ in }, onFailure: { [weak self] message in
+            let capture = try SubtitleCapture(windowRegion: source.windowRegion,
+                                              onFrame: { _, _ in }, onFailure: { [weak self] message in
                 Task { @MainActor in
                     guard let self, self.previewID == id else { return }
                     self.stopRegionPreview()
@@ -590,7 +673,7 @@ final class Reader: ObservableObject {
                     self.selector.showPreview(text.isEmpty ? empty : text)
                 }
             })
-            let stream = SCStream(filter: filter, configuration: configuration, delegate: capture)
+            let stream = SCStream(filter: source.filter, configuration: source.configuration, delegate: capture)
             try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: capture.queue)
             try await stream.startCapture()
             guard previewID == id else {
@@ -610,43 +693,6 @@ final class Reader: ObservableObject {
         let preview = activePreview
         activePreview = nil
         if let preview { Task { try? await preview.stream.stopCapture() } }
-    }
-
-    private static func captureSource(region: CGRect, expectedSize: CGSize? = nil,
-                                      onDisplay matches: (SCDisplay) -> Bool) async throws
-        -> (SavedRegion, SCContentFilter, SCStreamConfiguration) {
-        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: matches) else {
-            throw BilingualText("The display is unavailable. Choose the region again.",
-                                "Экран недоступен. Выбери область заново.")
-        }
-        let excluded = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
-        let displaySize = filter.contentRect.size
-        let selection = SavedRegion(displayID: persistentID(for: display.displayID),
-                                    displaySize: expectedSize ?? displaySize, frame: region)
-        guard selection.fits(displaySize: displaySize) else {
-            throw BilingualText("The display size changed. Choose the region again.",
-                                "Размер экрана изменился. Выбери область заново.")
-        }
-        let configuration = SCStreamConfiguration()
-        configuration.sourceRect = region
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        let scale = min(max(CGFloat(filter.pointPixelScale), 1), 2)
-        configuration.width = max(2, Int(region.width * scale) / 2 * 2)
-        configuration.height = max(2, Int(region.height * scale) / 2 * 2)
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 5)
-        configuration.queueDepth = 3
-        configuration.showsCursor = false
-        configuration.capturesAudio = false
-        return (selection, filter, configuration)
-    }
-
-    private static func persistentID(for displayID: CGDirectDisplayID) -> String {
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
-            return String(displayID)
-        }
-        return CFUUIDCreateString(nil, uuid) as String
     }
 
     private func receive(_ frame: SubtitleFrame, at time: TimeInterval) {

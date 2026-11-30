@@ -107,6 +107,8 @@ final class VoiceProcess {
             ["kokoro-v1.0.int8.onnx", "voices-v1.0.bin"]
         case .qwen:
             ["model/config.json", "model/model.safetensors", "model/speech_tokenizer/model.safetensors", "reference.wav", "reference.txt"]
+        case .qwenDesign:
+            ["model/config.json", "model/model.safetensors", "model/speech_tokenizer/model.safetensors"]
         case .piper:
             ["runtime-ready"]
         }
