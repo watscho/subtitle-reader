@@ -2,14 +2,16 @@ import Foundation
 
 enum VoiceBackend: String, CaseIterable {
     case silero, kokoro, qwen, piper
+    case qwenDesign = "qwen-design"
 
-    static let downloadablePacks: [Self] = [.silero, .kokoro, .qwen]
+    static let downloadablePacks: [Self] = [.silero, .kokoro, .qwen, .qwenDesign]
 
     var title: String {
         switch self {
         case .silero: "Silero"
         case .kokoro: "Kokoro"
         case .qwen: "Qwen"
+        case .qwenDesign: "VoiceDesign 1.7B"
         case .piper: "Piper"
         }
     }
@@ -19,6 +21,7 @@ enum VoiceBackend: String, CaseIterable {
         case .silero: BilingualText("4 Russian · 4 English", "4 русских · 4 английских")
         case .kokoro: BilingualText("2 English voices", "2 английских голоса")
         case .qwen: BilingualText("1 Russian voice", "1 русский голос")
+        case .qwenDesign: BilingualText("1 Russian voice · 2.3 GB model", "1 русский голос · модель 2,3 ГБ")
         case .piper: nil
         }
     }
@@ -41,9 +44,11 @@ struct SubtitleSpeaker: Hashable {
     static let heart = Self(rawValue: "af_heart", title: "Heart (Kokoro)", language: .english, backend: .kokoro)
     static let bella = Self(rawValue: "af_bella", title: "Bella (Kokoro)", language: .english, backend: .kokoro)
     static let qwenRussian = Self(rawValue: "qwen_ru", title: "Qwen (RU)", language: .russian, backend: .qwen)
+    static let qwenDesignRussian = Self(rawValue: "qwen_design_ru", title: "VoiceDesign 1.7B (RU)",
+                                        language: .russian, backend: .qwenDesign)
 
     static let allCases: [Self] = [.kseniya, .xenia, .aidar, .eugene, .alex, .jamie, .emma, .ryan,
-                                   .heart, .bella, .qwenRussian]
+                                   .heart, .bella, .qwenRussian, .qwenDesignRussian]
 }
 
 struct VoiceSettings: Equatable {

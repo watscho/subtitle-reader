@@ -16,7 +16,8 @@ The English names are labels used by Subtitle Reader for Silero's speaker IDs.
 ## Optional voice packs
 
 - Kokoro uses [Hexgrad's Apache 2.0 weights](https://huggingface.co/hexgrad/Kokoro-82M) with the [MIT-licensed Kokoro ONNX runtime wrapper and model conversions](https://github.com/thewh1teagle/kokoro-onnx).
-- The Russian Qwen voice uses [Apache 2.0 Qwen3-TTS Base weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base), an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit), and [MLX Audio](https://github.com/Neywa-Labs/mlx-audio). The app includes a synthetic reference clip generated for Subtitle Reader with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign).
+- The Russian Qwen voice uses [Apache 2.0 Qwen3-TTS Base weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base), an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit), and [MLX Audio](https://github.com/Neywa-Labs/mlx-audio). The app includes synthetic reference clips generated for Subtitle Reader with Qwen3-TTS.
+- The VoiceDesign pack uses [Apache 2.0 Qwen3-TTS VoiceDesign weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) via an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit) and MLX Audio.
 - Importing a local voice downloads [Piper 1.4.2](https://pypi.org/project/piper-tts/1.4.2/) from PyPI separately. [Piper's source and GPL-3.0 license are available upstream](https://github.com/OHF-Voice/piper1-gpl). Imported voice models have their own licenses from their providers.
 - The optional installer downloads [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0) to set up an isolated [Python Build Standalone](https://github.com/astral-sh/python-build-standalone) interpreter for these packs.
 

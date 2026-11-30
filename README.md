@@ -28,21 +28,26 @@ If a movie or series has Russian subtitles and plays with its original audio, tu
 1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
 2. Enable subtitles in your game or video player and keep them visible on your Mac.
 3. Install a pack under **Offline voice packs**. **Download Silero** gives you voices for both languages. Choose a voice for each language and click a speaker button to hear a sample. Click **EN** or **RU** in the upper-right corner to change the interface language.
-4. Click **Select region**, draw a box around the subtitles, and check the preview. Press **Enter** or click **Start reading**.
+4. Click **Window…** and choose the game, player, or browser window. When a subtitle appears in the live window preview, draw a box around it. Check the recognized text, then press **Enter** or click **Start reading**. Use **Screen region** to draw directly on a display.
 
-The preview and live reading automatically correct horizontally mirrored text in camera windows. The app remembers the region. Use **Start** next time or **Change region** if the subtitles move. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
+Window capture continues when another window covers the selected one. Keep the video playing and the source window unminimized. To use other browser tabs while watching, keep the video in a separate browser window. Switching tabs in the captured window changes its contents.
+
+The preview and live reading automatically correct horizontally mirrored text in camera windows. **Start** reuses the selected window while Subtitle Reader is open. Screen regions are saved across relaunches. Draw a new region if the video layout changes. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
 
 To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, settings, and installed voice packs carry over.
 
 ## Download voices
 
-The lightweight DMG is about **2.4 MB**. Download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed.
+Download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed.
 
 | In-app download | Voices |
 | --- | --- |
 | **Silero** | 4 Russian and 4 English voices. Setup also installs PyTorch. |
 | **Kokoro** | 2 English voices. |
-| **Qwen** | 1 Russian voice. The download is about 2 GB. |
+| **Qwen** | 1 Russian voice with calm dialogue, tense warnings, and sharp urgent commands. The download is about 2 GB. |
+| **VoiceDesign 1.7B** | 1 Russian voice that follows a delivery instruction for each subtitle. The model download is about 2.3 GB. |
+
+See [voice latency measurements](CHANGELOG.md#voice-latency) for all 12 voices.
 
 To free up space, hover over an installed pack and click **×**. To import your own **Piper** voice, click **+** next to the matching Russian or English speaker button and select the `.onnx` file. Keep its matching `.onnx.json` file in the same folder. The first import downloads the Piper runtime.
 
@@ -70,7 +75,7 @@ Install the Xcode Command Line Tools and build the app:
 
 The development app is built at `build/Subtitle Reader.app`. Run `./package.sh` to make the disk image.
 
-Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, `./setup-voices.sh silero`, `./setup-voices.sh kokoro`, and `./setup-voices.sh qwen` use the same installer as the app.
+Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `silero`, `kokoro`, `qwen`, or `qwen-design` to use the same installer as the app.
 
 ## License
 

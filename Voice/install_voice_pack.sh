@@ -6,10 +6,11 @@ umask 077
 backend="${1:-}"
 root="${2:-}"
 operation="${3:-install}"
-if [[ -z "$root" || ( "$backend" != silero && "$backend" != kokoro && "$backend" != qwen && "$backend" != piper ) \
+if [[ -z "$root" || ( "$backend" != silero && "$backend" != kokoro && "$backend" != qwen \
+      && "$backend" != qwen-design && "$backend" != piper ) \
       || ( "$operation" != install && "$operation" != --remove ) \
       || ( "$operation" == --remove && "$backend" == piper ) ]]; then
-    echo "Usage: $0 silero|kokoro|qwen|piper /path/to/voice-models [--remove (Silero, Kokoro, or Qwen)]" >&2
+    echo "Usage: $0 silero|kokoro|qwen|qwen-design|piper /path/to/voice-models [--remove (except Piper)]" >&2
     exit 64
 fi
 resources="$(cd "$(dirname "$0")" && pwd -P)"
@@ -36,7 +37,8 @@ elif [[ "$backend" == kokoro ]]; then
 elif [[ "$backend" == piper ]]; then
     required=(runtime-ready)
 else
-    required=(model/config.json model/model.safetensors model/speech_tokenizer/model.safetensors reference.wav reference.txt)
+    required=(model/config.json model/model.safetensors model/speech_tokenizer/model.safetensors)
+    if [[ "$backend" == qwen ]]; then required+=(reference.wav reference.txt); fi
 fi
 complete() {
     local folder="$1" file
@@ -96,23 +98,30 @@ elif [[ "$backend" == kokoro ]]; then
         6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb
     download_verified "$upstream/voices-v1.0.bin" "$staging/voices-v1.0.bin" \
         bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d
-elif [[ "$backend" == qwen ]]; then
+elif [[ "$backend" == qwen || "$backend" == qwen-design ]]; then
+    if [[ "$backend" == qwen-design ]]; then
+        repository="mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit"
+        revision="5c390979e4b93af5f2932f90742ca99c7dd04687"
+    else
+        repository="mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
+        revision="50f45ef0047cde7e84c2ef04326acb8ada2436a7"
+    fi
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'mlx-audio==0.6.8' 'mlx==0.32.4'
     phase weights
     HF_HOME="$bootstrap/huggingface" HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
         HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=45 \
-        "$python" -I -B - "$staging" <<'PY'
+        "$python" -I -B - "$staging" "$repository" "$revision" <<'PY'
 from pathlib import Path
 import sys
 from huggingface_hub import snapshot_download
 
-snapshot_download("mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
-                  revision="50f45ef0047cde7e84c2ef04326acb8ada2436a7",
-                  local_dir=Path(sys.argv[1]) / "model",
+snapshot_download(sys.argv[2], revision=sys.argv[3], local_dir=Path(sys.argv[1]) / "model",
                   allow_patterns=["*.json", "*.txt", "*.safetensors"], max_workers=4)
 PY
-    cp "$resources/qwen-reference.wav" "$staging/reference.wav"
-    cp "$resources/qwen-reference.txt" "$staging/reference.txt"
+    if [[ "$backend" == qwen ]]; then
+        cp "$resources/qwen-reference.wav" "$staging/reference.wav"
+        cp "$resources/qwen-reference.txt" "$staging/reference.txt"
+    fi
 else
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'piper-tts==1.4.2'
     "$python" -I -B -c 'from piper import PiperVoice'

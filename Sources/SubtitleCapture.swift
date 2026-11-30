@@ -9,20 +9,23 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var orientation = SubtitleOrientation()
     private var gate = SubtitleGate()
     private var consecutiveErrors = 0
-    private var latestImage: CVPixelBuffer?
+    private var latestImage: (pixels: CVPixelBuffer, content: CGRect?)?
     private var lastPreview: String?
     private var timer: DispatchSourceTimer?
     private var lastDialogueVisibility: Bool?
     private let onFrame: @Sendable (SubtitleFrame, TimeInterval) -> Void
     private let onFailure: @Sendable (BilingualText) -> Void
     private let onPreview: (@Sendable (String) -> Void)?
+    private let windowRegion: WindowRegion?
 
-    init(onFrame: @escaping @Sendable (SubtitleFrame, TimeInterval) -> Void,
+    init(windowRegion: WindowRegion? = nil,
+         onFrame: @escaping @Sendable (SubtitleFrame, TimeInterval) -> Void,
          onFailure: @escaping @Sendable (BilingualText) -> Void,
          onPreview: (@Sendable (String) -> Void)? = nil) throws {
         self.onFrame = onFrame
         self.onFailure = onFailure
         self.onPreview = onPreview
+        self.windowRegion = windowRegion
         super.init()
         request.recognitionLevel = .accurate
         let languages = try request.supportedRecognitionLanguages()
@@ -55,11 +58,14 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard type == .screen, let attachments = CMSampleBufferGetSampleAttachmentsArray(
                 sampleBuffer, createIfNecessary: false
               ) as? [[SCStreamFrameInfo: Any]],
-              let rawStatus = attachments.first?[.status] as? Int,
+              let frame = attachments.first,
+              let rawStatus = frame[.status] as? Int,
               let status = SCFrameStatus(rawValue: rawStatus) else { return }
         switch status {
         case .complete:
-            latestImage = sampleBuffer.imageBuffer
+            guard let pixels = sampleBuffer.imageBuffer else { return }
+            let content = windowRegion == nil ? nil : WindowRegion.contentPixels(in: pixels, metadata: frame)
+            latestImage = (pixels, content)
         case .idle:
             break // The previously observed screen is still visible.
         default:
@@ -69,9 +75,21 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func sampleSubtitle() {
-        guard let pixels = latestImage else { return }
+        guard let image = latestImage else { return }
         latestImage = nil
         let observedAt = ProcessInfo.processInfo.systemUptime
+        let pixels: CVPixelBuffer
+        if let windowRegion {
+            // The stream keeps a fixed output size even when the window is resized.
+            guard let content = image.content, !content.isEmpty,
+                  let cropped = windowRegion.crop(image.pixels, content: content) else {
+                publish(SubtitleFrame(hasDialogue: nil), at: observedAt)
+                return
+            }
+            pixels = cropped
+        } else {
+            pixels = image.pixels
+        }
         do {
             let recognized = try recognize(in: pixels)
             consecutiveErrors = 0
