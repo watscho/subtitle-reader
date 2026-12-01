@@ -38,16 +38,18 @@ To update, quit Subtitle Reader and replace it in **Applications** using the new
 
 ## Download voices
 
-Download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed.
+Download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed. The app shows download progress by bytes, followed by a voice check. If you quit and reopen the app during setup, it reconnects to the active installation.
 
 | In-app download | Voices |
 | --- | --- |
-| **Silero** | 4 Russian and 4 English voices. Setup also installs PyTorch. |
-| **Kokoro** | 2 English voices. |
-| **Qwen** | 1 Russian voice with calm dialogue, tense warnings, and sharp urgent commands. The download is about 2 GB. |
-| **VoiceDesign 1.7B** | 1 Russian voice that follows a delivery instruction for each subtitle. The model download is about 2.3 GB. |
+| **VoiceDesign 1.7B** | Female and male voices in Russian and American English follow delivery instructions for each subtitle. All four share one model download of about 2.3 GB. |
+| **VoxCPM2** | Two offline Russian voices and two offline English voices, with a female and male voice in each language. They share one model download of about 2.3 GB and a speed setting that starts at 1.15×. |
+| **Fish Audio S2 Pro** | Female and male voices in Russian and English use an expressive, streaming 6.7 GB model. The speed slider starts at 1.00×. The weights are distributed under the [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro). |
+| **Silero** | Two female and two male voices per language. Setup also installs PyTorch. |
+| **Kokoro** | Two English female voices. |
+| **Qwen** | One Russian female voice with calm dialogue, tense warnings, and sharp urgent commands. The download is about 2 GB. |
 
-See [voice latency measurements](CHANGELOG.md#voice-latency) for all 12 voices.
+The voice menus use the model name, voice type, and language, with a number when a pack has multiple voices of the same type. See the [latency comparison for all 23 built-in voices](CHANGELOG.md#voice-latency).
 
 To free up space, hover over an installed pack and click **×**. To import your own **Piper** voice, click **+** next to the matching Russian or English speaker button and select the `.onnx` file. Keep its matching `.onnx.json` file in the same folder. The first import downloads the Piper runtime.
 
@@ -55,12 +57,12 @@ To free up space, hover over an installed pack and click **×**. To import your 
 
 | Feature | What it does |
 | --- | --- |
-| **Eight offline Silero voices** | Russian Kseniya, Xenia, Aidar, and Eugene, plus English Alex, Jamie, Emma, and Ryan. |
 | **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
 | **Two-line preview** | Shows both rows before reading. The OCR filter helps ignore signs and license plates. |
 | **Game mode** | If dialogue falls three seconds behind, the reader finishes the current line and keeps a recent stretch of dialogue. It drops more older lines from longer queues. After two seconds without visible dialogue, it keeps the last waiting line. Highlighted objectives and manual repeats stay in the queue. |
 | **Movie mode** | Reads all recognized lines in order, including after a scene ends. |
-| **Automatic speed** | Both modes speed up when lines overlap, by up to 50% above your selected speed, with a limit of 2×. The window shows the faster rate while it is in use. Playback eases back to your selected speed as the queue clears. |
+| **Playback speed** | Qwen and VoiceDesign share a Game-mode setting starting at 1.25×. VoxCPM2 starts at 1.15× relative to its tuned voice tempo, and Fish S2 Pro starts at 1.00×. The app saves these settings separately. Voices using the standard setting can speed up by up to 50% during overlaps, capped at 2×. |
+| **Dialogue delivery** | Game mode shortens silence in Qwen and VoiceDesign audio. Russian VoiceDesign uses recent subtitle context to choose the delivery and includes pronunciation fixes for common words. |
 | **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |
 
 Choose **Game** or **Movie** in the main window, even while reading. The app starts in **Movie** mode and remembers your choice.
@@ -75,7 +77,7 @@ Install the Xcode Command Line Tools and build the app:
 
 The development app is built at `build/Subtitle Reader.app`. Run `./package.sh` to make the disk image.
 
-Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `silero`, `kokoro`, `qwen`, or `qwen-design` to use the same installer as the app.
+Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `silero`, `kokoro`, `qwen`, `qwen-design`, `voxcpm2`, or `fish-s2-pro` to use the same installer as the app.
 
 ## License
 

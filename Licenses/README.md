@@ -4,12 +4,10 @@
 
 The Silero pack downloads the original, unmodified **Silero Team** speech models under [Creative Commons Attribution–NonCommercial–ShareAlike 4.0](Silero.txt).
 
-| Model | Voices available in the app | Original download |
+| Model | Upstream speakers used by the app | Original download |
 | --- | --- | --- |
-| `v5_6_ru` | Kseniya, Xenia, Aidar, Eugene | [Russian model](https://models.silero.ai/models/tts/ru/v5_6_ru.pt) |
-| `v3_en` | Alex (`en_0`), Jamie (`en_1`), Emma (`en_18`), Ryan (`en_2`) | [English model](https://models.silero.ai/models/tts/en/v3_en.pt) |
-
-The English names are labels used by Subtitle Reader for Silero's speaker IDs.
+| `v5_6_ru` | `kseniya`, `xenia`, `aidar`, `eugene` | [Russian model](https://models.silero.ai/models/tts/ru/v5_6_ru.pt) |
+| `v3_en` | `en_0`, `en_1`, `en_18`, `en_2` | [English model](https://models.silero.ai/models/tts/en/v3_en.pt) |
 
 [Upstream project and attribution](https://github.com/snakers4/silero-models) · [Upstream license](https://github.com/snakers4/silero-models/blob/master/LICENSE)
 
@@ -18,6 +16,8 @@ The English names are labels used by Subtitle Reader for Silero's speaker IDs.
 - Kokoro uses [Hexgrad's Apache 2.0 weights](https://huggingface.co/hexgrad/Kokoro-82M) with the [MIT-licensed Kokoro ONNX runtime wrapper and model conversions](https://github.com/thewh1teagle/kokoro-onnx).
 - The Russian Qwen voice uses [Apache 2.0 Qwen3-TTS Base weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base), an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit), and [MLX Audio](https://github.com/Neywa-Labs/mlx-audio). The app includes synthetic reference clips generated for Subtitle Reader with Qwen3-TTS.
 - The VoiceDesign pack uses [Apache 2.0 Qwen3-TTS VoiceDesign weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) via an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit) and MLX Audio.
+- VoxCPM2 uses [OpenBMB's Apache 2.0 VoxCPM2 weights](https://huggingface.co/openbmb/VoxCPM2) via the [4-bit MLX conversion](https://huggingface.co/mlx-community/VoxCPM2-4bit). Subtitle Reader's bundled English reference clips were synthesized with Kokoro.
+- Fish Audio S2 Pro uses [Fish Audio's S2 Pro weights](https://huggingface.co/fishaudio/s2-pro) via the [8-bit MLX conversion](https://huggingface.co/mlx-community/fish-audio-s2-pro-8bit). The Fish Audio Research License permits noncommercial use and requires a separate license for commercial use. Subtitle Reader's bundled Russian reference clips were synthesized with Silero.
 - Importing a local voice downloads [Piper 1.4.2](https://pypi.org/project/piper-tts/1.4.2/) from PyPI separately. [Piper's source and GPL-3.0 license are available upstream](https://github.com/OHF-Voice/piper1-gpl). Imported voice models have their own licenses from their providers.
 - The optional installer downloads [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0) to set up an isolated [Python Build Standalone](https://github.com/astral-sh/python-build-standalone) interpreter for these packs.
 

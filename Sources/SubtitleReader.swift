@@ -128,11 +128,22 @@ struct SubtitleReaderApp: App {
                         }
                     }
                     if let message = reader.voicePackStatus {
-                        HStack(spacing: 8) {
-                            if reader.isChangingVoicePacks {
-                                ProgressView().controlSize(.small).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                if reader.isChangingVoicePacks && reader.voicePackDownloadPercent == nil {
+                                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                                }
+                                Text(message.localized(in: language)).textSelection(.enabled)
+                                if let percent = reader.voicePackDownloadPercent {
+                                    Text((Double(percent) / 100).formatted(.percent.locale(language.locale)))
+                                        .monospacedDigit()
+                                }
                             }
-                            Text(message.localized(in: language)).textSelection(.enabled)
+                            if let percent = reader.voicePackDownloadPercent {
+                                ProgressView(value: Double(percent), total: 100)
+                                    .controlSize(.small)
+                                    .accessibilityLabel(message.localized(in: language))
+                            }
                         }
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -142,12 +153,12 @@ struct SubtitleReaderApp: App {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                     GridRow {
                         Text(language.text("Speed", "Скорость")).accessibilityHidden(true)
-                        Slider(value: Binding(get: { reader.voiceSettings.speed }, set: reader.setSpeed),
+                        Slider(value: Binding(get: { reader.sliderSpeed }, set: reader.setSpeed),
                                in: VoiceSettings.speedRange, step: 0.01) {
                             Text(language.text("Speed", "Скорость"))
                         }
                         .labelsHidden()
-                        Text(reader.voiceSettings.speed.formatted(.number.precision(.fractionLength(2)).locale(language.locale)) + "×")
+                        Text(reader.sliderSpeed.formatted(.number.precision(.fractionLength(2)).locale(language.locale)) + "×")
                             .monospacedDigit()
                     }
                     GridRow {
@@ -257,6 +268,7 @@ final class Reader: ObservableObject {
     @Published private(set) var acceleratedRate: Double?
     @Published private(set) var queue = SubtitleQueue(mode: ReadingMode.load())
     @Published private(set) var voicePackDownload: VoiceBackend?
+    @Published private(set) var voicePackDownloadPercent: Int?
     @Published private(set) var voicePackRemoval: VoiceBackend?
     @Published private(set) var voicePackStatus: BilingualText?
 
@@ -265,10 +277,11 @@ final class Reader: ObservableObject {
     private var stream: SCStream?
     private var capture: SubtitleCapture?
     private var sessionID = UUID()
+    private var scene = SubtitleScene()
     private var previewID = UUID()
     private var activePreview: (stream: SCStream, capture: SubtitleCapture)?
     private var replayHotKey: ReplayHotKey?
-    private var currentSubtitle: SubtitleQueue.Item?
+    @Published private var currentSubtitle: SubtitleQueue.Item?
     private var pace = SubtitlePace()
     private var queueMonitor: Task<Void, Never>?
 
@@ -303,26 +316,50 @@ final class Reader: ObservableObject {
     func installVoicePack(_ backend: VoiceBackend) {
         guard VoiceBackend.downloadablePacks.contains(backend), !isChangingVoicePacks,
               !isVoicePackInstalled(backend) else { return }
+        beginVoicePackInstall(backend)
+    }
+
+    private func beginVoicePackInstall(_ backend: VoiceBackend, observeExisting: Bool = false) {
         voicePackDownload = backend
         let title = backend.title
-        voicePackStatus = VoicePackInstaller.Phase.preparing.message(for: title)
+        let installing = BilingualText("Installing \(title)…", "Устанавливаю \(title)…")
+        voicePackStatus = observeExisting ? installing : VoicePackInstaller.Phase.preparing.message(for: title)
         Task {
-            defer { voicePackDownload = nil }
+            defer {
+                voicePackDownload = nil
+                voicePackDownloadPercent = nil
+            }
             do {
-                guard let root = VoiceProcess.installedModelsDirectory,
-                      let script = Bundle.main.url(forResource: "install_voice_pack", withExtension: "sh") else {
+                guard let root = VoiceProcess.installedModelsDirectory else {
                     throw VoicePackInstaller.Failure.installerMissing
                 }
-                try await VoicePackInstaller.install(backend, in: root, script: script) { phase in
-                    self.voicePackStatus = phase.message(for: title)
+                let updateProgress: (VoicePackInstaller.Progress) -> Void = { update in
+                    switch update {
+                    case .phase(let phase):
+                        self.voicePackDownloadPercent = nil
+                        self.voicePackStatus = phase.message(for: title)
+                    case .downloadPercent(let percent):
+                        self.voicePackStatus = VoicePackInstaller.Phase.weights.message(for: title)
+                        self.voicePackDownloadPercent = percent
+                    }
+                }
+                if observeExisting {
+                    try await VoicePackInstaller.observeInstall(backend, in: root, progress: updateProgress)
+                } else {
+                    guard let script = Bundle.main.url(forResource: "install_voice_pack", withExtension: "sh") else {
+                        throw VoicePackInstaller.Failure.installerMissing
+                    }
+                    do {
+                        try await VoicePackInstaller.install(backend, in: root, script: script, progress: updateProgress)
+                    } catch VoicePackInstaller.Failure.alreadyInstalling {
+                        voicePackStatus = installing
+                        try await VoicePackInstaller.observeInstall(backend, in: root, progress: updateProgress)
+                    }
                 }
                 guard isVoicePackInstalled(backend) else { throw VoicePackInstaller.Failure.installationFailed }
                 prewarmVoices()
                 voicePackStatus = BilingualText("\(title) is ready. Select a voice above.",
                                                 "\(title) готов. Выбери голос в списке выше.")
-            } catch VoicePackInstaller.Failure.alreadyInstalling {
-                voicePackStatus = BilingualText("\(title) is already downloading. Try again when it finishes.",
-                                                "\(title) уже скачивается. Повтори после окончания загрузки.")
             } catch {
                 voicePackStatus = BilingualText("Couldn't install \(title). Try downloading it again.",
                                                 "Не удалось установить \(title). Попробуй скачать его снова.")
@@ -407,8 +444,10 @@ final class Reader: ObservableObject {
                 }
                 let store = PiperVoiceStore(runtime: root.appendingPathComponent("piper"))
                 if !store.isRuntimeInstalled {
-                    try await VoicePackInstaller.install(.piper, in: root, script: script) { phase in
-                        self.voicePackStatus = phase.message(for: VoiceBackend.piper.title)
+                    try await VoicePackInstaller.install(.piper, in: root, script: script) { update in
+                        if case let .phase(phase) = update {
+                            self.voicePackStatus = phase.message(for: VoiceBackend.piper.title)
+                        }
                     }
                 }
                 voicePackStatus = BilingualText("Checking \\(source.voice.name)…", "Проверяю \\(source.voice.name)…")
@@ -438,6 +477,12 @@ final class Reader: ObservableObject {
         voiceSettings = VoiceSettings.load(importedSpeakers: voice.availableSpeakers.filter { $0.backend == .piper })
         replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() }
         prewarmVoices()
+        if let root = VoiceProcess.installedModelsDirectory,
+           let active = VoiceBackend.downloadablePacks.first(where: {
+               !isVoicePackInstalled($0) && VoicePackInstaller.packIsLocked($0, in: root)
+           }) {
+            beginVoicePackInstall(active, observeExisting: true)
+        }
         if selection != nil {
             status = BilingualText("Region saved. Open the game in the same spot and press Start.", "Область сохранена. Открой игру на прежнем месте и нажми «Старт».")
         }
@@ -585,8 +630,22 @@ final class Reader: ObservableObject {
         prewarmVoices()
     }
 
+    private var sliderProfile: VoiceSpeedProfile {
+        let inGame = queue.mode == .game
+        if let backend = voice.activeBackend { return VoiceSpeedProfile(backend: backend, inGame: inGame) }
+        if AppLanguage.allCases.contains(where: { selectedSpeaker(for: $0)?.backend == .fish }) { return .fish }
+        if AppLanguage.allCases.contains(where: { selectedSpeaker(for: $0)?.backend == .voxcpm2 }) { return .voxcpm2 }
+        guard inGame else { return .standard }
+        return AppLanguage.allCases.contains {
+            VoiceSpeedProfile(backend: selectedSpeaker(for: $0)?.backend, inGame: true) == .gameQwen
+        } ? .gameQwen : .standard
+    }
+
+    var sliderSpeed: Double { voiceSettings.speed(for: sliderProfile) }
+
     func setSpeed(_ speed: Double) {
-        voiceSettings.setSpeed(speed)
+        let profile = sliderProfile
+        voiceSettings.setSpeed(speed, for: profile)
         voiceSettings.save()
         voice.updatePlaybackSpeed(currentPlaybackSpeed())
     }
@@ -604,6 +663,7 @@ final class Reader: ObservableObject {
 
         let id = UUID()
         sessionID = id
+        scene = SubtitleScene()
         do {
             let (selection, source) = try await prepare()
             guard sessionID == id else { return }
@@ -699,7 +759,8 @@ final class Reader: ObservableObject {
         queue.observeDialogue(frame.hasDialogue, at: time)
         guard !frame.subtitles.isEmpty else { return }
         subtitle = frame.subtitles.map(\.text).joined(separator: "\n")
-        for line in frame.subtitles {
+        for captured in frame.subtitles {
+            let line = scene.observe(captured, at: time)
             guard !availableSpeakers(for: line.language).isEmpty else {
                 status = line.language == .russian
                     ? BilingualText("Russian voices are missing.", "Русские голоса отсутствуют.")
@@ -724,7 +785,8 @@ final class Reader: ObservableObject {
     private func playNext() {
         guard !voice.isSpeaking else { return }
         let languages = AppLanguage.allCases.filter { selectedSpeaker(for: $0) != nil }
-        guard let item = queue.next(baseSpeed: voiceSettings.speed, where: { languages.contains($0.language) }) else {
+        let base = sliderSpeed
+        guard let item = queue.next(baseSpeed: base, where: { languages.contains($0.language) }) else {
             resetPace()
             return
         }
@@ -732,9 +794,10 @@ final class Reader: ObservableObject {
         speak(item.subtitle.text.replacingOccurrences(of: "\n", with: " "), language: item.subtitle.language, item: item)
     }
 
-    private func currentPlaybackSpeed() -> Double {
-        let base = voiceSettings.speed
-        let rate = currentSubtitle?.isReplay == false ? pace.speed(base: base) : base
+    private func currentPlaybackSpeed(for backend: VoiceBackend? = nil) -> Double {
+        let profile = VoiceSpeedProfile(backend: backend ?? voice.activeBackend, inGame: queue.mode == .game)
+        let base = voiceSettings.speed(for: profile)
+        let rate = currentSubtitle?.isReplay == false && profile == .standard ? pace.speed(base: base) : base
         let displayed = rate >= base + 0.01 ? (rate * 100).rounded() / 100 : nil
         if displayed != acceleratedRate { acceleratedRate = displayed }
         return rate
@@ -751,10 +814,11 @@ final class Reader: ObservableObject {
                 if let deadline = self.queue.silenceDeadline, now >= deadline {
                     self.queue.expireSilentDialogue(at: now)
                 }
-                if let item = self.currentSubtitle, !item.isReplay {
+                let profile = VoiceSpeedProfile(backend: self.voice.activeBackend, inGame: self.queue.mode == .game)
+                if let item = self.currentSubtitle, !item.isReplay, profile == .standard {
                     let remaining = self.voice.remainingNormalSeconds(estimate: item.estimatedSeconds)
                     self.pace.advance(remainingSeconds: remaining, queue: self.queue,
-                                      base: self.voiceSettings.speed, elapsed: now - lastTick)
+                                      base: self.voiceSettings.speed(for: profile), elapsed: now - lastTick)
                     self.voice.updatePlaybackSpeed(self.currentPlaybackSpeed())
                 }
                 lastTick = now
@@ -772,8 +836,12 @@ final class Reader: ObservableObject {
     private func speak(_ line: String, language: AppLanguage, item: SubtitleQueue.Item? = nil) {
         guard let speaker = selectedSpeaker(for: language) else { return }
         currentSubtitle = item
+        if VoiceSpeedProfile(backend: speaker.backend, inGame: queue.mode == .game) != .standard {
+            pace = SubtitlePace()
+        }
         voice.speak(line, speaker: speaker, settings: voiceSettings,
-                    speed: currentPlaybackSpeed()) { [weak self] error in
+                    speed: currentPlaybackSpeed(for: speaker.backend), previousDialogue: item?.subtitle.previousDialogue,
+                    compactPauses: queue.mode == .game) { [weak self] error in
             guard let self else { return }
             self.currentSubtitle = nil
             if let error {

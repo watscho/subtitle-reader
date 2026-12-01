@@ -13,6 +13,8 @@ final class VoiceProcess {
         let id: UUID
         let text: String
         let speaker: String
+        let previousDialogue: String?
+        let compactPauses: Bool
     }
 
     private struct Response: Decodable {
@@ -109,6 +111,10 @@ final class VoiceProcess {
             ["model/config.json", "model/model.safetensors", "model/speech_tokenizer/model.safetensors", "reference.wav", "reference.txt"]
         case .qwenDesign:
             ["model/config.json", "model/model.safetensors", "model/speech_tokenizer/model.safetensors"]
+        case .voxcpm2:
+            ["model/config.json", "model/model.safetensors", "model/tokenizer.json"]
+        case .fish:
+            ["model/config.json", "model/model.safetensors", "model/codec.safetensors", "model/tokenizer.json", "model/tokenizer_config.json"]
         case .piper:
             ["runtime-ready"]
         }
@@ -158,10 +164,15 @@ final class VoiceProcess {
         }
     }
 
-    func request(id: UUID, text: String, speaker: SubtitleSpeaker, receive: @escaping (Event) -> Void) {
+    func request(id: UUID, text: String, speaker: SubtitleSpeaker, previousDialogue: String? = nil,
+                 compactPauses: Bool = false,
+                 receive: @escaping (Event) -> Void) {
         prewarm()
+        let request = Request(id: id, text: text, speaker: speaker.rawValue,
+                              previousDialogue: backend == .qwenDesign ? previousDialogue : nil,
+                              compactPauses: compactPauses)
         guard availableSpeakers.contains(speaker), let input, process?.isRunning == true,
-              var message = try? JSONEncoder().encode(Request(id: id, text: text, speaker: speaker.rawValue)) else {
+              var message = try? JSONEncoder().encode(request) else {
             receive(.failed)
             return
         }
