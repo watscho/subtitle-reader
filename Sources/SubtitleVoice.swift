@@ -7,7 +7,7 @@ final class SubtitleVoice {
     private let player = AVAudioPlayerNode()
     private let pitch = AVAudioUnitTimePitch()
     private let processes = Dictionary(uniqueKeysWithValues: VoiceBackend.allCases.map { ($0, VoiceProcess($0)) })
-    private let gain = AVAudioUnitEQ(numberOfBands: 0)
+    private let gain = AVAudioUnitEQ(numberOfBands: 2)
     private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
         componentType: kAudioUnitType_Effect,
         componentSubType: kAudioUnitSubType_PeakLimiter,
@@ -19,7 +19,8 @@ final class SubtitleVoice {
     private var audioFormat: AVAudioFormat?
     private var converter: AVAudioConverter?
     private var phraseID: UUID?
-    private var activeBackend: VoiceBackend?
+    private(set) var activeBackend: VoiceBackend?
+    private var naturalPlaybackRate = 1.0
     private var selectedBackends: Set<VoiceBackend> = []
     private var scheduledSeconds = 0.0
     private var buffersInFlight = 0
@@ -60,6 +61,16 @@ final class SubtitleVoice {
     }
 
     init() {
+        // Gentle presence EQ used in the approved low male Fish samples.
+        for (band, frequency, bandwidth, level) in [(0, Float(310), Float(1.53), Float(-0.9)),
+                                                     (1, Float(2300), Float(1.61), Float(1.35))] {
+            let filter = gain.bands[band]
+            filter.filterType = .parametric
+            filter.frequency = frequency
+            filter.bandwidth = bandwidth
+            filter.gain = level
+            filter.bypass = true
+        }
         engine.attach(player)
         engine.attach(pitch)
         engine.attach(gain)
@@ -73,10 +84,11 @@ final class SubtitleVoice {
 
     func updatePlaybackSpeed(_ speed: Double) {
         guard isSpeaking else { return }
-        pitch.rate = Float(speed)
+        pitch.rate = Float(speed * naturalPlaybackRate)
     }
 
     func speak(_ text: String, speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double,
+               previousDialogue: String? = nil, compactPauses: Bool = false,
                completion: @escaping (BilingualText?) -> Void) {
         setVolume(settings)
         scheduledSeconds = 0
@@ -85,13 +97,18 @@ final class SubtitleVoice {
         let id = UUID()
         phraseID = id
         activeBackend = speaker.backend
+        for band in gain.bands {
+            band.bypass = speaker != .fishMaleRU && speaker != .fishMaleEN
+        }
+        naturalPlaybackRate = speaker.naturalPlaybackRate
         self.completion = completion
         updatePlaybackSpeed(speed)
         guard let process = processes[speaker.backend] else {
             fail(Self.synthesisError(speaker.backend))
             return
         }
-        process.request(id: id, text: text, speaker: speaker) { [weak self] event in
+        process.request(id: id, text: text, speaker: speaker, previousDialogue: previousDialogue,
+                        compactPauses: compactPauses) { [weak self] event in
             guard let self, self.phraseID == id else { return }
             switch event {
             case .audio(let data, let sampleRate):

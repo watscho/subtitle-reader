@@ -19,15 +19,54 @@ enum VoicePackInstaller {
         case installerMissing, alreadyInstalling, installationFailed, removalFailed
     }
 
+    enum Progress: Equatable {
+        case phase(Phase)
+        case downloadPercent(Int)
+
+        init?(line: String) {
+            if let phase = Phase(rawValue: line) {
+                self = .phase(phase)
+            } else if line.hasPrefix("download "), let percent = Int(line.dropFirst("download ".count)),
+                      (0...100).contains(percent) {
+                self = .downloadPercent(percent)
+            } else {
+                return nil
+            }
+        }
+    }
+
     static func install(_ backend: VoiceBackend, in root: URL, script: URL,
-                        progress: (Phase) -> Void) async throws {
+                        progress: (Progress) -> Void) async throws {
         let status = try await run(URL(fileURLWithPath: "/bin/bash"),
                                    arguments: [script.path, backend.rawValue, root.path]) { line in
-            if let phase = Phase(rawValue: line) { progress(phase) }
+            if let update = Progress(line: line) { progress(update) }
         }
         guard status == 0 else {
             if status == 75 { throw Failure.alreadyInstalling }
             throw Failure.installationFailed
+        }
+    }
+
+    static func packIsLocked(_ backend: VoiceBackend, in root: URL) -> Bool {
+        let lock = root.appendingPathComponent(".\(backend.rawValue).lock")
+        let fd = open(lock.path, O_RDONLY | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        // The installer holds a BSD flock via lockf, even after the app closes.
+        return flock(fd, LOCK_SH | LOCK_NB) == -1 && errno == EWOULDBLOCK
+    }
+
+    static func observeInstall(_ backend: VoiceBackend, in root: URL,
+                               progress: (Progress) -> Void) async throws {
+        let state = root.appendingPathComponent(".\(backend.rawValue).progress")
+        var previous: Progress?
+        while packIsLocked(backend, in: root) {
+            if let line = try? String(contentsOf: state, encoding: .ascii),
+               let update = Progress(line: line.trimmingCharacters(in: .newlines)), update != previous {
+                previous = update
+                progress(update)
+            }
+            try await Task.sleep(for: .milliseconds(500))
         }
     }
 

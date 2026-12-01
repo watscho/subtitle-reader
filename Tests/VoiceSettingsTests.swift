@@ -9,6 +9,31 @@ struct VoiceSettingsTests {
 
         let original = VoiceSettings.load(from: defaults)
         precondition(original == VoiceSettings())
+        for backend in VoiceBackend.allCases {
+            let game = VoiceSpeedProfile(backend: backend, inGame: true)
+            let qwen = backend == .qwen || backend == .qwenDesign
+            let normal: VoiceSpeedProfile
+            switch backend {
+            case .voxcpm2: normal = .voxcpm2
+            case .fish: normal = .fish
+            default: normal = .standard
+            }
+            let expected: VoiceSpeedProfile = qwen ? .gameQwen : normal
+            precondition(game == expected)
+            precondition(original.speed(for: game) == expected.defaultSpeed)
+            precondition(VoiceSpeedProfile(backend: backend, inGame: false) == normal)
+        }
+        defaults.set(1.38, forKey: "subtitleVoiceSpeed")
+        var migrated = VoiceSettings.load(from: defaults)
+        precondition(migrated.speed == 1.38 && migrated.speed(for: .gameQwen) == 1.25)
+        migrated.setSpeed(1.47, for: .gameQwen)
+        migrated.save(to: defaults)
+        for speaker in [SubtitleSpeaker.qwenRussian, .qwenDesignRussian, .qwenDesignMaleRussian] {
+            let profile = VoiceSpeedProfile(backend: speaker.backend, inGame: true)
+            let restored = VoiceSettings.load(from: defaults)
+            precondition(restored.speed(for: profile) == 1.47 && restored.speed == 1.38)
+        }
+        defaults.removePersistentDomain(forName: suite)
         precondition(original.speaker(for: .russian) == .kseniya && original.speaker(for: .english) == .alex)
         defaults.set("milena", forKey: "subtitleVoiceSpeaker")
         precondition(VoiceSettings.load(from: defaults) == original)
@@ -54,10 +79,43 @@ struct VoiceSettingsTests {
         experimental.select(.qwenDesignRussian)
         experimental.save(to: defaults)
         let restoredDesign = VoiceSettings.load(from: defaults)
-        precondition(VoiceBackend.downloadablePacks.contains(.qwenDesign))
+        precondition(VoiceBackend.downloadablePacks == [.qwenDesign, .voxcpm2, .fish, .silero, .kokoro, .qwen])
+        precondition(VoiceBackend.allCases.first == .qwenDesign)
+        precondition(SubtitleSpeaker.allCases.filter { $0.language == .english }.prefix(2) == [.qwenDesignEnglish, .qwenDesignMaleEnglish])
+        precondition(SubtitleSpeaker.allCases.filter { $0.language == .russian }.prefix(2) == [.qwenDesignRussian, .qwenDesignMaleRussian])
         precondition(restoredDesign.speaker(for: .russian, available: [.qwenRussian, .qwenDesignRussian]) == .qwenDesignRussian)
         precondition(restoredDesign.speaker(for: .russian, available: [.qwenRussian]) == .qwenRussian)
         precondition(restoredDesign.speaker(for: .english) == .heart)
+        let designed = SubtitleSpeaker.allCases.filter { $0.backend == .qwenDesign }
+        precondition(designed == [.qwenDesignRussian, .qwenDesignMaleRussian, .qwenDesignEnglish, .qwenDesignMaleEnglish])
+        for speaker in [SubtitleSpeaker.qwenDesignEnglish, .qwenDesignMaleEnglish] {
+            experimental.select(speaker)
+            experimental.save(to: defaults)
+            let restored = VoiceSettings.load(from: defaults)
+            precondition(restored.speaker(for: .english, available: designed) == speaker)
+            precondition(restored.russianSpeaker == .qwenDesignRussian)
+            precondition(VoiceSpeedProfile(backend: speaker.backend, inGame: true) == .gameQwen)
+        }
+        experimental.select(.qwenDesignMaleRussian)
+        experimental.save(to: defaults)
+        precondition(VoiceSettings.load(from: defaults).speaker(for: .russian, available: designed) == .qwenDesignMaleRussian)
+        precondition(original.speed(for: .voxcpm2) == 1.15)
+        let vox = SubtitleSpeaker.allCases.filter { $0.backend == .voxcpm2 }
+        precondition(vox.filter { $0.language == .russian } == [.voxFemaleRU, .voxMaleRU])
+        precondition(vox.filter { $0.language == .english } == [.voxFemale, .voxMale])
+        experimental.select(.voxFemaleRU)
+        experimental.select(.voxMale)
+        experimental.setSpeed(1.09, for: .voxcpm2)
+        experimental.save(to: defaults)
+        let restoredVox = VoiceSettings.load(from: defaults)
+        precondition(restoredVox.speaker(for: .russian, available: vox) == .voxFemaleRU)
+        precondition(restoredVox.englishSpeaker == .voxMale && restoredVox.speed(for: .voxcpm2) == 1.09)
+        experimental.select(.fishMaleRU)
+        experimental.select(.fishFemaleEN)
+        experimental.save(to: defaults)
+        let fish = VoiceSettings.load(from: defaults)
+        precondition(fish.russianSpeaker == .fishMaleRU && fish.englishSpeaker == .fishFemaleEN)
+        precondition(fish.speed(for: .fish) == 1)
         print("Voice selection, legacy migration, interface language, and audio settings passed.")
     }
 }

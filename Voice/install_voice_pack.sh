@@ -7,10 +7,10 @@ backend="${1:-}"
 root="${2:-}"
 operation="${3:-install}"
 if [[ -z "$root" || ( "$backend" != silero && "$backend" != kokoro && "$backend" != qwen \
-      && "$backend" != qwen-design && "$backend" != piper ) \
+      && "$backend" != qwen-design && "$backend" != voxcpm2 && "$backend" != fish-s2-pro && "$backend" != piper ) \
       || ( "$operation" != install && "$operation" != --remove ) \
       || ( "$operation" == --remove && "$backend" == piper ) ]]; then
-    echo "Usage: $0 silero|kokoro|qwen|qwen-design|piper /path/to/voice-models [--remove (except Piper)]" >&2
+    echo "Usage: $0 silero|kokoro|qwen|qwen-design|voxcpm2|fish-s2-pro|piper /path/to/voice-models [--remove (except Piper)]" >&2
     exit 64
 fi
 resources="$(cd "$(dirname "$0")" && pwd -P)"
@@ -20,6 +20,8 @@ if [[ "${4:-}" != --locked ]]; then
 fi
 
 destination="$root/$backend"
+progress_file="$root/.$backend.progress"
+rm -f -- "$progress_file" "$progress_file.tmp"
 if [[ "$operation" == --remove ]]; then
     rm -rf -- "$destination"
     exit 0
@@ -28,7 +30,13 @@ fi
 exec 3>&1
 exec > "$root/.$backend.install.log" 2>&1
 trap '' PIPE
-phase() { printf '%s\n' "$1" >&3 || true; }
+phase() {
+    if printf '%s\n' "$1" > "$progress_file.tmp"; then
+        mv -f "$progress_file.tmp" "$progress_file" || true
+    fi
+    printf '%s\n' "$1" >&3 || true
+}
+download_percent() { phase "download $1"; }
 
 if [[ "$backend" == silero ]]; then
     required=(v5_6_ru.pt v3_en.pt)
@@ -36,6 +44,10 @@ elif [[ "$backend" == kokoro ]]; then
     required=(kokoro-v1.0.int8.onnx voices-v1.0.bin)
 elif [[ "$backend" == piper ]]; then
     required=(runtime-ready)
+elif [[ "$backend" == voxcpm2 ]]; then
+    required=(model/config.json model/model.safetensors model/tokenizer.json)
+elif [[ "$backend" == fish-s2-pro ]]; then
+    required=(model/config.json model/model.safetensors model/codec.safetensors model/tokenizer.json model/tokenizer_config.json)
 else
     required=(model/config.json model/model.safetensors model/speech_tokenizer/model.safetensors)
     if [[ "$backend" == qwen ]]; then required+=(reference.wav reference.txt); fi
@@ -52,16 +64,37 @@ if complete "$destination"; then exit 0; fi
 staging="$root/.$backend.download"
 mkdir -p "$staging"
 bootstrap="$(mktemp -d "$root/.$backend.setup.XXXXXX")"
-trap 'rm -rf "$bootstrap"' EXIT
+trap 'rm -rf "$bootstrap"; rm -f -- "$progress_file" "$progress_file.tmp"' EXIT
 
 download_verified() {
-    local url="$1" path="$2" expected="$3"
+    local url="$1" path="$2" expected="$3" size="${4:-0}" completed="${5:-0}" total="${6:-0}"
+    local part="$path.part" pid bytes percent last=-1
+    local curl_args=(-q --fail --location --silent --show-error --retry 2 --connect-timeout 20
+        --speed-limit 1024 --speed-time 45 --max-time 900 --output "$part" "$url")
     if [[ -f "$path" ]] && checksum_matches "$path" "$expected"; then return; fi
-    /usr/bin/curl -q --fail --location --silent --show-error --retry 2 --connect-timeout 20 \
-        --speed-limit 1024 --speed-time 45 --max-time 900 \
-        --output "$path.part" "$url"
-    checksum_matches "$path.part" "$expected" || { echo "Checksum mismatch for $url"; return 1; }
-    mv -f "$path.part" "$path"
+    if (( total > 0 )); then
+        # A previous attempt's partial file is replaced by curl, so exclude it from the count.
+        : > "$part"
+        /usr/bin/curl "${curl_args[@]}" &
+        pid=$!
+        while kill -0 "$pid" 2>/dev/null; do
+            bytes=$(/usr/bin/stat -f %z "$part" 2>/dev/null || true)
+            bytes=${bytes:-0}
+            (( bytes <= size )) || bytes=$size
+            percent=$((100 * (completed + bytes) / total))
+            (( percent < 100 )) || percent=99
+            if (( percent != last )); then
+                download_percent "$percent"
+                last=$percent
+            fi
+            sleep 0.25
+        done
+        wait "$pid" || return "$?"
+    else
+        /usr/bin/curl "${curl_args[@]}"
+    fi
+    checksum_matches "$part" "$expected" || { echo "Checksum mismatch for $url"; return 1; }
+    mv -f "$part" "$path"
 }
 
 checksum_matches() {
@@ -86,20 +119,34 @@ if [[ "$backend" == silero ]]; then
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'torch==2.15.0'
     phase weights
     upstream='https://models.silero.ai/models/tts'
+    russian_size=147664410
+    english_size=57194546
+    total=$((russian_size + english_size))
     download_verified "$upstream/ru/v5_6_ru.pt" "$staging/v5_6_ru.pt" \
-        04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e
+        04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e "$russian_size" 0 "$total"
     download_verified "$upstream/en/v3_en.pt" "$staging/v3_en.pt" \
-        02b71034d9f13bc4001195017bac9db1c6bb6115e03fea52983e8abcff13b665
+        02b71034d9f13bc4001195017bac9db1c6bb6115e03fea52983e8abcff13b665 "$english_size" "$russian_size" "$total"
+    download_percent 100
 elif [[ "$backend" == kokoro ]]; then
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'kokoro-onnx==0.6.1'
     phase weights
     upstream='https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0'
+    model_size=92361271
+    voices_size=28214398
+    total=$((model_size + voices_size))
     download_verified "$upstream/kokoro-v1.0.int8.onnx" "$staging/kokoro-v1.0.int8.onnx" \
-        6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb
+        6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb "$model_size" 0 "$total"
     download_verified "$upstream/voices-v1.0.bin" "$staging/voices-v1.0.bin" \
-        bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d
-elif [[ "$backend" == qwen || "$backend" == qwen-design ]]; then
-    if [[ "$backend" == qwen-design ]]; then
+        bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d "$voices_size" "$model_size" "$total"
+    download_percent 100
+elif [[ "$backend" != piper ]]; then
+    if [[ "$backend" == fish-s2-pro ]]; then
+        repository="mlx-community/fish-audio-s2-pro-8bit"
+        revision="c8d4481b3f7cbfe64d855c8b7cda7739502fc3ff"
+    elif [[ "$backend" == voxcpm2 ]]; then
+        repository="mlx-community/VoxCPM2-4bit"
+        revision="dc9e5c187858da5f4a13dc4c247e297339216381"
+    elif [[ "$backend" == qwen-design ]]; then
         repository="mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit"
         revision="5c390979e4b93af5f2932f90742ca99c7dd04687"
     else
@@ -110,13 +157,55 @@ elif [[ "$backend" == qwen || "$backend" == qwen-design ]]; then
     phase weights
     HF_HOME="$bootstrap/huggingface" HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
         HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=45 \
-        "$python" -I -B - "$staging" "$repository" "$revision" <<'PY'
+        "$python" -I -B - "$staging" "$repository" "$revision" "$progress_file" <<'PY'
 from pathlib import Path
+import os
 import sys
 from huggingface_hub import snapshot_download
+from huggingface_hub.utils import tqdm
 
-snapshot_download(sys.argv[2], revision=sys.argv[3], local_dir=Path(sys.argv[1]) / "model",
-                  allow_patterns=["*.json", "*.txt", "*.safetensors"], max_workers=4)
+progress_file = Path(sys.argv[4])
+progress_tmp = progress_file.with_suffix(".progress.tmp")
+
+def report(percent):
+    line = f"download {percent}\n"
+    try:
+        progress_tmp.write_text(line, encoding="ascii")
+        progress_tmp.replace(progress_file)
+    except OSError as error:
+        print(f"Could not save model download progress: {error}", file=sys.stderr)
+    try:
+        os.write(3, line.encode("ascii"))
+    except BrokenPipeError:
+        pass
+
+options = dict(repo_id=sys.argv[2], revision=sys.argv[3], local_dir=Path(sys.argv[1]) / "model",
+               allow_patterns=["*.json", "*.txt", "*.safetensors"], max_workers=4)
+try:
+    files = snapshot_download(**options, dry_run=True)
+    total = sum(file.file_size for file in files if file.will_download)
+except Exception as error:
+    # Progress metadata is optional. Still let the downloader handle retries and cached files.
+    print(f"Could not determine model download size: {error}", file=sys.stderr)
+    total = 0
+
+class DownloadProgress(tqdm):
+    def __init__(self, *args, name=None, **kwargs):
+        # This snapshot counter includes resumed HTTP bytes and excludes files already cached.
+        self.tracks_bytes = name == "huggingface_hub.snapshot_download" and kwargs.get("unit") == "B"
+        self.last_percent = None
+        kwargs["disable"] = False
+        super().__init__(*args, name=name, **kwargs)
+
+    def display(self, *args, **kwargs):
+        if self.tracks_bytes and total:
+            percent = max(0, min(99, int(self.n) * 100 // total))
+            if percent != self.last_percent:
+                report(percent)
+                self.last_percent = percent
+
+snapshot_download(**options, tqdm_class=DownloadProgress)
+report(100)
 PY
     if [[ "$backend" == qwen ]]; then
         cp "$resources/qwen-reference.wav" "$staging/reference.wav"
