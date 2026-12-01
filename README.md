@@ -11,7 +11,7 @@ Offline English and Russian subtitle reading for macOS.</p>
 
 Subtitle Reader started when **Grand Theft Auto VI** came out. During a chase or a fast cutscene, reading subtitles means looking away from the action. Subtitle Reader reads the dialogue already on your screen so you can keep watching the game.
 
-Use it with **GTA VI through PS Remote Play** or another game visible on your Mac. Subtitle Reader detects whether each line is in English or Russian and uses the voice you chose for that language. Recognition and speech synthesis run locally.
+Use it with **GTA VI through PS Remote Play** or another game visible on your Mac. Subtitle Reader detects whether each line is in English or Russian. In Game mode it can recognize named speakers and use different voices for main characters and background dialogue. Recognition and speech synthesis run locally. [Configure character voices and background audio](docs/game-mode.md)
 
 ### Subtitles in PS Remote Play
 
@@ -34,20 +34,20 @@ Window capture continues when another window covers the selected one. Keep the v
 
 The preview and live reading automatically correct horizontally mirrored text in camera windows. **Start** reuses the selected window while Subtitle Reader is open. Screen regions are saved across relaunches. Draw a new region if the video layout changes. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
 
-To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, settings, and installed voice packs carry over.
+To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, character profiles, settings, and installed voice packs carry over.
 
 ## Download voices
 
 Download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed. The app shows download progress by bytes, followed by a voice check. If you quit and reopen the app during setup, it reconnects to the active installation.
 
-| In-app download | Voices |
-| --- | --- |
-| **VoiceDesign 1.7B** | Female and male voices in Russian and American English follow delivery instructions for each subtitle. All four share one model download of about 2.3 GB. |
-| **VoxCPM2** | Two offline Russian voices and two offline English voices, with a female and male voice in each language. They share one model download of about 2.3 GB and a speed setting that starts at 1.15×. |
-| **Fish Audio S2 Pro** | Female and male voices in Russian and English use an expressive, streaming 6.7 GB model. The speed slider starts at 1.00×. The weights are distributed under the [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro). |
-| **Silero** | Two female and two male voices per language. Setup also installs PyTorch. |
-| **Kokoro** | Two English female voices. |
-| **Qwen** | One Russian female voice with calm dialogue, tense warnings, and sharp urgent commands. The download is about 2 GB. |
+| In-app download | Russian voices | English voices | Model and delivery |
+| --- | ---: | ---: | --- |
+| **VoiceDesign 1.7B** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with per-line delivery cues and a 1.25× default in Game mode. |
+| **VoxCPM2** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with a 1.15× default relative to the tuned tempo. |
+| **Fish Audio S2 Pro** | 2 | 2 | One female and one male voice per language. A 6.7 GB streaming model with a 1.00× default. [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro) |
+| **Silero** | 4 | 4 | Two female and two male voices per language. Setup also installs PyTorch. |
+| **Kokoro** | — | 2 | Two female English voices. |
+| **Qwen** | 1 | — | One Russian female voice with calm, tense, and sharp delivery. About 2 GB and a 1.25× default in Game mode. |
 
 The voice menus use the model name, voice type, and language, with a number when a pack has multiple voices of the same type. See the [latency comparison for all 23 built-in voices](CHANGELOG.md#voice-latency).
 
@@ -58,7 +58,11 @@ To free up space, hover over an installed pack and click **×**. To import your 
 | Feature | What it does |
 | --- | --- |
 | **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
-| **Two-line preview** | Shows both rows before reading. The OCR filter helps ignore signs and license plates. |
+| **Subtitle region** | In Game mode, include the full height of overlapping subtitles. The reader groups wrapped lines by speaker and tracks a highlighted mission objective separately as it fades. |
+| **Character voices** | In Game mode, open **Characters…** to set a male and female default per subtitle language. Enable speaker names in the game and include the labels in the capture region. Names are collected locally in the selected game profile. Approve an entry, give it an installed voice, or block an incorrect label. An unrecognized or ambiguous name uses the regular reader voice until assigned. |
+| **Character playback** | In **Characters…**, each speaker can use automatic, foreground, background, or muted playback. Background voices use softened treble and a separate volume slider from 0% to 100% of the main voice level. The default is 25%. At 0%, background lines are left out of the speech queue. Automatic mode treats unassigned, unapproved GTA VI crowd roles as background. |
+| **Merge duplicate names** | In **Characters…**, open **Merge with…** on the duplicate and select the name to keep. The selected character keeps their settings and recognizes the duplicate spelling on future subtitles. |
+| **Prioritize character dialogue** | Enabled by default for GTA VI. When the queue falls behind, waiting foreground dialogue takes priority over background lines. You can turn this off in **Characters…**. |
 | **Game mode** | If dialogue falls three seconds behind, the reader finishes the current line and keeps a recent stretch of dialogue. It drops more older lines from longer queues. After two seconds without visible dialogue, it keeps the last waiting line. Highlighted objectives and manual repeats stay in the queue. |
 | **Movie mode** | Reads all recognized lines in order, including after a scene ends. |
 | **Playback speed** | Qwen and VoiceDesign share a Game-mode setting starting at 1.25×. VoxCPM2 starts at 1.15× relative to its tuned voice tempo, and Fish S2 Pro starts at 1.00×. The app saves these settings separately. Voices using the standard setting can speed up by up to 50% during overlaps, capped at 2×. |
@@ -66,6 +70,12 @@ To free up space, hover over an installed pack and click **×**. To import your 
 | **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |
 
 Choose **Game** or **Movie** in the main window, even while reading. The app starts in **Movie** mode and remembers your choice.
+
+To diagnose a delayed line on your Mac, run the following command while reading. Each entry gives milliseconds from sampling the confirmed frame to enqueue, time waiting for the voice, time from the synthesis request to the first PCM buffer, and time to schedule that buffer for playback. The log contains the voice ID and timings.
+
+```sh
+log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND category == "SpeechTiming"'
+```
 
 ## Build from source
 

@@ -44,6 +44,14 @@ struct SubtitleTextSelectorTests {
                      "Large off-center lettering should not be treated as a subtitle")
         precondition(SubtitleTextSelector.recognize(from: [objective, dialogue], frameSize: game,
                                                  rowSeparator: "\n")?.line.text == "Погнали отсюда\nДоберитесь до квартиры.")
+        // Remote Play frame: the upper named row has only 4.2% white ink.
+        let jason = SubtitleTextSelector.Observation(text: "Джейсон: Испугался.",
+            bounds: CGRect(x: 0.272, y: 0.504, width: 0.460, height: 0.281), inkFraction: 0.042, confidence: 0.5)
+        let locals = SubtitleTextSelector.Observation(text: "Местные жители: Привет. Чего надо?",
+            bounds: CGRect(x: 0.100, y: 0.097, width: 0.812, height: 0.272), inkFraction: 0.089)
+        let pair = SubtitleTextSelector.recognize(from: [jason, locals], frameSize: CGSize(width: 1020, height: 205),
+                                                  rowSeparator: "\n", detectSpeakers: true)
+        precondition(pair?.line.text == jason.text + "\n" + locals.text)
         let remotePlay = CGSize(width: 1600, height: 384)
         let faintDialogue = SubtitleTextSelector.Observation(text: "А, Ванессы. От Буби чаще сваливают без предупреждения",
             bounds: CGRect(x: 0.018, y: 0.206, width: 0.829, height: 0.13), inkFraction: 0.037)

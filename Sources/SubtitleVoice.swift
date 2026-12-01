@@ -7,7 +7,7 @@ final class SubtitleVoice {
     private let player = AVAudioPlayerNode()
     private let pitch = AVAudioUnitTimePitch()
     private let processes = Dictionary(uniqueKeysWithValues: VoiceBackend.allCases.map { ($0, VoiceProcess($0)) })
-    private let gain = AVAudioUnitEQ(numberOfBands: 2)
+    private let gain = AVAudioUnitEQ(numberOfBands: 3)
     private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
         componentType: kAudioUnitType_Effect,
         componentSubType: kAudioUnitSubType_PeakLimiter,
@@ -21,6 +21,8 @@ final class SubtitleVoice {
     private var phraseID: UUID?
     private(set) var activeBackend: VoiceBackend?
     private var naturalPlaybackRate = 1.0
+    private var background = false
+    private var recentCharacterBackend: VoiceBackend?
     private var selectedBackends: Set<VoiceBackend> = []
     private var scheduledSeconds = 0.0
     private var buffersInFlight = 0
@@ -28,6 +30,7 @@ final class SubtitleVoice {
     private var completion: ((BilingualText?) -> Void)?
 
     var isSpeaking: Bool { phraseID != nil }
+    var isSpeakingInBackground: Bool { isSpeaking && background }
 
     func isSpeaking(using backend: VoiceBackend) -> Bool { activeBackend == backend }
 
@@ -49,13 +52,14 @@ final class SubtitleVoice {
     }
 
     func prewarm(_ speakers: [SubtitleSpeaker]) {
+        recentCharacterBackend = nil
         selectedBackends = Set(speakers.map(\.backend))
         unloadUnusedProcesses()
         for backend in selectedBackends { processes[backend]?.prewarm() }
     }
 
     private func unloadUnusedProcesses() {
-        for (backend, process) in processes where backend != activeBackend && !selectedBackends.contains(backend) {
+        for (backend, process) in processes where backend != activeBackend && backend != recentCharacterBackend && !selectedBackends.contains(backend) {
             process.unload()
         }
     }
@@ -71,6 +75,10 @@ final class SubtitleVoice {
             filter.gain = level
             filter.bypass = true
         }
+        let distance = gain.bands[2]
+        distance.filterType = .lowPass
+        distance.frequency = 3_200
+        distance.bypass = true
         engine.attach(player)
         engine.attach(pitch)
         engine.attach(gain)
@@ -78,8 +86,14 @@ final class SubtitleVoice {
     }
 
     func setVolume(_ settings: VoiceSettings) {
-        player.volume = settings.volume == 0 ? 0 : 1
-        gain.globalGain = settings.gainDecibels
+        player.volume = settings.playbackVolume(background: background) == 0 ? 0 : 1
+        gain.globalGain = settings.gainDecibels(background: background)
+    }
+
+    func setBackground(_ enabled: Bool, settings: VoiceSettings) {
+        background = enabled
+        gain.bands[2].bypass = !enabled
+        setVolume(settings)
     }
 
     func updatePlaybackSpeed(_ speed: Double) {
@@ -88,16 +102,22 @@ final class SubtitleVoice {
     }
 
     func speak(_ text: String, speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double,
-               previousDialogue: String? = nil, compactPauses: Bool = false,
+               previousDialogue: String? = nil, compactPauses: Bool = false, background: Bool = false,
+               onFirstBuffer: ((_ receivedAt: TimeInterval, _ scheduledAt: TimeInterval) -> Void)? = nil,
                completion: @escaping (BilingualText?) -> Void) {
-        setVolume(settings)
+        setBackground(background, settings: settings)
         scheduledSeconds = 0
         buffersInFlight = 0
         synthesisFinished = false
         let id = UUID()
         phraseID = id
         activeBackend = speaker.backend
-        for band in gain.bands {
+        // Keep one on-demand model warm across turns of dialogue.
+        if !selectedBackends.contains(speaker.backend), recentCharacterBackend != speaker.backend {
+            recentCharacterBackend = speaker.backend
+            unloadUnusedProcesses()
+        }
+        for band in gain.bands.prefix(2) {
             band.bypass = speaker != .fishMaleRU && speaker != .fishMaleEN
         }
         naturalPlaybackRate = speaker.naturalPlaybackRate
@@ -112,11 +132,15 @@ final class SubtitleVoice {
             guard let self, self.phraseID == id else { return }
             switch event {
             case .audio(let data, let sampleRate):
+                let firstPCM = self.scheduledSeconds == 0 ? ProcessInfo.processInfo.systemUptime : nil
                 guard let buffer = Self.decodePCM(data, sampleRate: sampleRate) else {
                     self.fail(Self.synthesisError(speaker.backend))
                     return
                 }
                 self.play(buffer, id: id)
+                if let firstPCM, self.phraseID == id {
+                    onFirstBuffer?(firstPCM, ProcessInfo.processInfo.systemUptime)
+                }
             case .finished:
                 guard self.scheduledSeconds > 0 else {
                     self.fail(Self.synthesisError(speaker.backend))
@@ -154,6 +178,7 @@ final class SubtitleVoice {
     func stop() {
         phraseID = nil
         completion = nil
+        recentCharacterBackend = nil
         if let activeBackend { processes[activeBackend]?.cancel() }
         activeBackend = nil
         player.stop()

@@ -1,8 +1,25 @@
+import Foundation
+
 struct SubtitleLine: Equatable, Sendable {
     let text: String
     let language: AppLanguage
     var isObjective: Bool
     var previousDialogue: String?
+    var speakerLabel: String?
+    var originalCaption: String?
+    var characterProfile: String?
+    var caption: String { originalCaption ?? text }
+
+    // Vision can read the last э of a drawn-out hesitation as 9 on Remote Play frames.
+    private static let misreadHesitation = try! NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{N}_‐‑-])([Ээ][‐‑-]([Ээ])[‐‑-])9(?=\.{3}|…)"#
+    )
+
+    static func correctingOCR(_ text: String) -> String {
+        guard text.contains("9") else { return text }
+        return misreadHesitation.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                                          withTemplate: "$1$2")
+    }
 
     init?(text: String, isObjective: Bool = false) {
         var english = 0
@@ -21,7 +38,7 @@ struct SubtitleLine: Equatable, Sendable {
             }
         }
         guard let first else { return nil }
-        self.text = text
+        self.text = Self.correctingOCR(text)
         self.isObjective = isObjective
         language = english == russian ? first : (english > russian ? .english : .russian)
     }
@@ -29,7 +46,7 @@ struct SubtitleLine: Equatable, Sendable {
 
 // Associate each subtitle with its on-screen predecessor before playback can fall behind.
 struct SubtitleScene {
-    private var previous: (text: String, time: Double)?
+    private var previous: (text: String, time: Double, speaker: String?)?
 
     mutating func observe(_ line: SubtitleLine, at time: Double) -> SubtitleLine {
         guard !line.isObjective, line.language == .russian else {
@@ -37,10 +54,11 @@ struct SubtitleScene {
             return line
         }
         var current = line
-        if let previous, (0...4).contains(time - previous.time) {
+        let speaker = line.speakerLabel?.lowercased()
+        if let previous, previous.speaker == speaker, (0...4).contains(time - previous.time) {
             current.previousDialogue = previous.text
         }
-        previous = (line.text, time)
+        previous = (line.text, time, speaker)
         return current
     }
 }

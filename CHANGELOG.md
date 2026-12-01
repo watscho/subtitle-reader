@@ -2,6 +2,57 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
+## [1.3.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.3.0) · 2026-12-01
+
+### Characters and dialogue
+
+- Added character profiles in Game mode. The reader discovers speaker names locally and lets you approve a name, block an incorrect label, or pick a voice for an individual character. Set separate male and female defaults for Russian and English. Ambiguous names use the regular voice until assigned.
+- Added **Merge with…** for duplicate OCR names. The selected character keeps their name and settings. The reader recognizes the saved spellings as one speaker, even if OCR switches between them mid-subtitle.
+- Added automatic, foreground, background, and muted playback per character. Known GTA VI crowd roles start in the background. The background mix softens treble and defaults to 25% of the main voice level.
+- The background slider updates during playback. At **0%**, new background lines are left out of the speech queue, waiting background lines are cleared, and any background line already playing stops.
+- **Prioritize character dialogue** is on by default for GTA VI. When the queue falls behind, waiting foreground dialogue takes precedence over crowd lines. Manual settings are remembered.
+
+### Recognition and playback
+
+- Recover more lines when game dialogue wraps or overlaps. The reader keeps the speaker for wrapped text, reads newly exposed continuations, and tracks highlighted objectives separately as the highlight fades.
+- Suppress repeats caused by a clipped line, a briefly missing label, or known spelling variations. Preserve actual replies with identical words and repeats after the original subtitle has cleared.
+- Skip subtitle language cues such as bracketed “In Spanish” during synthesis, including common OCR variations. Correct misread digits in the Russian “Э-э-э…” hesitation.
+- Keep a recently used character voice model warm between turns. Added local timings for capture, queue wait, first PCM, and playback scheduling. [Game mode guide](docs/game-mode.md)
+
+### Voice latency
+
+Warm synthesis on an Apple M5 Pro with 48 GB of memory and macOS 27.2.1. Each of the 23 built-in voices ran the same three phrases for its language ten times, for 690 timed requests. Workers and each voice were warmed up first. Times run from sending text to receiving the first PCM buffer. Capture, OCR, queue wait, and playback are outside this measurement.
+
+P90 is the 27th fastest of 30 measurements. Both releases use the same test phrases and default worker settings. Timings vary with the text and system load. Imported Piper voices depend on the selected model.
+
+| Language | Voice | 1.3.0 median (ms) | 1.3.0 P90 (ms) | 1.2.0 median (ms) | 1.2.0 P90 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Russian | VoiceDesign 1.7B · Женский | 108 | 170 | 87 | 151 |
+| Russian | VoiceDesign 1.7B · Мужской | 103 | 203 | 85 | 152 |
+| Russian | VoxCPM2 · Женский | 992 | 1403 | 644 | 1205 |
+| Russian | VoxCPM2 · Мужской | 592 | 931 | 525 | 1122 |
+| Russian | Fish S2 Pro · Женский | 765 | 1292 | 682 | 784 |
+| Russian | Fish S2 Pro · Мужской | 725 | 1126 | 692 | 764 |
+| Russian | Silero · Женский 1 | 22 | 24 | 20 | 22 |
+| Russian | Silero · Женский 2 | 21 | 22 | 20 | 21 |
+| Russian | Silero · Мужской 1 | 21 | 23 | 19 | 21 |
+| Russian | Silero · Мужской 2 | 19 | 21 | 19 | 19 |
+| Russian | Qwen · Женский | 162 | 181 | 147 | 163 |
+| English | VoiceDesign 1.7B · Female | 90 | 128 | 83 | 86 |
+| English | VoiceDesign 1.7B · Male | 93 | 119 | 84 | 85 |
+| English | VoxCPM2 · Female | 989 | 1285 | 829 | 1830 |
+| English | VoxCPM2 · Male | 1392 | 1879 | 1087 | 1938 |
+| English | Fish S2 Pro · Female | 756 | 1490 | 681 | 820 |
+| English | Fish S2 Pro · Male | 696 | 1632 | 693 | 770 |
+| English | Silero · Female 1 | 30 | 51 | 25 | 43 |
+| English | Silero · Male 1 | 34 | 66 | 27 | 54 |
+| English | Silero · Female 2 | 30 | 39 | 25 | 36 |
+| English | Silero · Male 2 | 31 | 50 | 27 | 49 |
+| English | Kokoro · Female 1 | 224 | 242 | 227 | 240 |
+| English | Kokoro · Female 2 | 251 | 275 | 255 | 270 |
+
+The CSV includes every attempt and time to the last worker response. [Test phrases](#voice-latency-2) · [Download the raw measurements](https://github.com/watscho/subtitle-reader/releases/download/v1.3.0/voice-latency.csv).
+
 ## [1.2.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.2.0) · 2026-12-01
 
 - Expanded **VoiceDesign 1.7B** to four voices. Choose a female or male voice in either Russian or English.
@@ -43,7 +94,7 @@ P90 is the 27th fastest of 30 measurements. The last column shows published 1.1.
 | English | Kokoro · Female 1 | 227 | 240 | 223 |
 | English | Kokoro · Female 2 | 255 | 270 | 242 |
 
-The benchmark uses the [same phrases as 1.1.0](#voice-latency-1). The CSV records each attempt and includes time to the last worker response. Imported Piper voices depend on the model you select. [Download the raw measurements](https://github.com/watscho/subtitle-reader/releases/download/v1.2.0/voice-latency.csv).
+The benchmark uses the [same phrases as 1.1.0](#voice-latency-2). The CSV records each attempt and includes time to the last worker response. Imported Piper voices depend on the model you select. [Download the raw measurements](https://github.com/watscho/subtitle-reader/releases/download/v1.2.0/voice-latency.csv).
 
 ## [1.1.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.1.0) · 2026-12-01
 

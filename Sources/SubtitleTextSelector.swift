@@ -27,7 +27,7 @@ enum SubtitleTextSelector {
     private static let inkCoverage = 0.055...0.72
 
     static func recognize(from observations: [Observation], frameSize: CGSize,
-                          rowSeparator: String = " ") -> SubtitleRecognition? {
+                          rowSeparator: String = " ", detectSpeakers: Bool = false) -> SubtitleRecognition? {
         let minHeight = max(8, min(12, frameSize.width * 0.006))
         let candidates = observations.filter { line in
             let width = line.bounds.width * frameSize.width
@@ -35,29 +35,64 @@ enum SubtitleTextSelector {
             return height >= minHeight && (width >= height || line.text.filter(\.isLetter).count <= 2)
                 && line.text.contains(where: \.isLetter)
                 && !isPlate(line.text)
-                && hasSubtitleInk(line, width: width, height: height)
+                && hasSubtitleInk(line, width: width, height: height, detectSpeakers: detectSpeakers)
         }
         let anchors = candidates.filter { line in
             // A line filling most of the crop vertically should be near its center horizontally.
             let centerTolerance = line.bounds.height > 0.5 ? 0.10 : 0.28
             return abs(line.bounds.midX - 0.5) <= centerTolerance
-                && (line.bounds.midY <= 0.58 || line.bounds.height >= 0.17)
+                && (line.bounds.midY <= 0.58 || line.bounds.height >= 0.17
+                    || (detectSpeakers && CharacterDialogue.parse(line.text) != nil))
         }
         guard let primary = anchors.min(by: { anchorScore($0) < anchorScore($1) }) else { return nil }
 
-        let companion = candidates.filter { line in
-            let height = max(line.bounds.height, primary.bounds.height)
-            let distance = abs(line.bounds.midY - primary.bounds.midY)
+        func adjacent(_ line: Observation, to row: Observation) -> Bool {
+            let height = max(line.bounds.height, row.bounds.height)
+            let distance = abs(line.bounds.midY - row.bounds.midY)
             let alignment = max(0.055, height * frameSize.height * 1.5 / frameSize.width)
             return distance >= height * 0.45 && distance <= height * 3
-                && abs(line.bounds.midX - primary.bounds.midX) <= alignment
-                && min(line.bounds.height, primary.bounds.height) >= height * 0.62
-        }.min(by: {
-            abs($0.bounds.midY - primary.bounds.midY) < abs($1.bounds.midY - primary.bounds.midY)
-        })
+                && abs(line.bounds.midX - row.bounds.midX) <= alignment
+                && min(line.bounds.height, row.bounds.height) >= height * 0.62
+        }
 
-        let rows = [primary, companion].compactMap { $0 }.sorted { $0.bounds.midY > $1.bounds.midY }
+        let neighbors = candidates.filter { adjacent($0, to: primary) }
+        let companion = neighbors.min {
+            abs($0.bounds.midY - primary.bounds.midY) < abs($1.bounds.midY - primary.bounds.midY)
+        }
+        var selected = [primary, companion].compactMap { $0 }
+        var hasNamedColumn = false
+        if detectSpeakers, candidates.contains(where: { CharacterDialogue.parse($0.text) != nil }) {
+            // Follow the subtitle column in both directions. A speaker and their wrapped text
+            // can move several rows upward as another speaker or an objective appears.
+            var column = [primary]
+            for upward in [true, false] {
+                var current = primary
+                while let next = candidates.filter({
+                    (upward ? $0.bounds.midY > current.bounds.midY : $0.bounds.midY < current.bounds.midY)
+                        && adjacent($0, to: current)
+                }).min(by: { abs($0.bounds.midY - current.bounds.midY) < abs($1.bounds.midY - current.bounds.midY) }) {
+                    column.append(next)
+                    current = next
+                }
+            }
+            hasNamedColumn = column.contains(where: { CharacterDialogue.parse($0.text) != nil })
+            if hasNamedColumn { selected = column }
+        }
+        var rows = selected.sorted { $0.bounds.midY > $1.bounds.midY }
             .map { fragments(of: $0, in: candidates, frameSize: frameSize) }
+        // A short final word often has too little ink to anchor a subtitle on its own.
+        if hasNamedColumn, let bottom = selected.min(by: { $0.bounds.midY < $1.bounds.midY }),
+           !bottom.hasObjectiveHighlight {
+            let tail = observations.filter { line in
+                guard let ink = line.inkFraction, (0.004..<inkCoverage.lowerBound).contains(ink),
+                      line.confidence >= 0.5, (3...7).contains(line.text.filter(\.isLetter).count),
+                      line.text.last?.isPunctuation == true, !isPlate(line.text) else { return false }
+                let distance = bottom.bounds.midY - line.bounds.midY
+                return distance > 0 && distance <= bottom.bounds.height * 1.8
+                    && abs(bottom.bounds.midX - line.bounds.midX) < 0.035 && adjacent(line, to: bottom)
+            }.max { $0.bounds.midY < $1.bounds.midY }
+            if let tail { rows.append([tail]) }
+        }
         let texts = rows.map { $0.map(\.text).joined(separator: " ") }
         let text = texts.joined(separator: rowSeparator)
         guard let line = SubtitleLine(text: text) else { return nil }
@@ -67,14 +102,15 @@ enum SubtitleTextSelector {
         return SubtitleRecognition(line: line, confidence: confidence, highlightedObjective: objective)
     }
 
-    private static func hasSubtitleInk(_ line: Observation, width: CGFloat, height: CGFloat) -> Bool {
+    private static func hasSubtitleInk(_ line: Observation, width: CGFloat, height: CGFloat, detectSpeakers: Bool) -> Bool {
         guard let ink = line.inkFraction else { return true }
         if inkCoverage.contains(ink) { return true }
         // Bright or compressed backgrounds leave much less white ink in otherwise legible subtitles.
         return ink >= 0.004 && ink < inkCoverage.lowerBound
             && line.confidence >= 0.5 && width >= height * 3
             && line.text.filter(\.isLetter).count >= 8
-            && abs(line.bounds.midX - 0.5) <= 0.15 && line.bounds.midY <= 0.58
+            && abs(line.bounds.midX - 0.5) <= 0.15
+            && (line.bounds.midY <= 0.58 || (detectSpeakers && CharacterDialogue.parse(line.text) != nil))
     }
 
     static func textAppearance(in rect: CGRect, bytes: UnsafePointer<UInt8>, width: Int,

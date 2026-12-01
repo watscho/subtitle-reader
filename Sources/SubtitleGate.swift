@@ -9,22 +9,87 @@ struct SubtitleFrame: Sendable {
 struct SubtitleGate {
     private struct Candidate {
         let key: String
-        let line: SubtitleLine
+        var line: SubtitleLine
         let confidence: Float
         let frames: Int
+        var speakerKey: String?
         var isObjective: Bool { line.isObjective }
     }
 
     private struct SpokenRow {
+        var speakerKey: String?
+        let language: AppLanguage
         let initial: String
+        let visibleParts: [String]
         var latest: String
         var missedFrames = 0
 
+        init(_ row: Candidate) {
+            speakerKey = row.speakerKey
+            language = row.line.language
+            initial = SubtitleGate.normalized(row.line.text[...])
+            latest = row.key
+            visibleParts = speakerKey == nil ? [] : row.line.text.split(whereSeparator: \.isNewline).map(SubtitleGate.normalized)
+        }
+
+        // A lower row may become legible after the signed first row has already played.
+        func continuation(in candidate: Candidate) -> Substring? {
+            guard speakerKey != nil, speakerKey == candidate.speakerKey else { return nil }
+            let text = candidate.line.text
+            for index in text.indices where text[index].isNewline {
+                if SubtitleGate.normalized(text[..<index]) == initial {
+                    return text[text.index(after: index)...]
+                }
+            }
+            return nil
+        }
+
+        func isVisiblePart(_ candidate: Candidate) -> Bool {
+            guard speakerKey != nil, !candidate.isObjective else { return false }
+            if candidate.speakerKey == nil { return visibleParts.contains(candidate.key) }
+            // A signed row keeps its own first row. A new signed reply may quote the tail.
+            return speakerKey == candidate.speakerKey && visibleParts.count > 1 && visibleParts.first == candidate.key
+        }
+
         func matches(_ candidate: Candidate) -> Bool {
+            if isVisiblePart(candidate) { return true }
+            guard speakerKey == candidate.speakerKey else { return false }
             let allowExtraEdit = candidate.confidence < 0.8
             return SubtitleGate.matchesSpoken(candidate.key, latest, allowExtraEdit: allowExtraEdit)
                 || SubtitleGate.matchesSpoken(candidate.key, initial, allowExtraEdit: allowExtraEdit)
         }
+    }
+
+    private let characterProfile: String
+    private(set) var characterAliases: CharacterAliases
+    private var knownAliasLabels: [String]
+
+    init(characterProfile: String = "GTA VI", characterAliases: CharacterAliases = [:]) {
+        self.characterProfile = characterProfile
+        self.characterAliases = characterAliases
+        self.knownAliasLabels = characterAliases.values.flatMap { $0.keys.map(\.capitalized) }
+    }
+
+    mutating func updateCharacterAliases(_ aliases: CharacterAliases) {
+        characterAliases = aliases
+        knownAliasLabels = aliases.values.flatMap { $0.keys.map(\.capitalized) }
+        for index in previousRows.indices {
+            guard let label = previousRows[index].line.speakerLabel else { continue }
+            let resolved = speakerLabel(label, language: previousRows[index].line.language)
+            previousRows[index].line.speakerLabel = resolved
+            previousRows[index].speakerKey = CharacterDialogue.key(resolved)
+        }
+        for index in spokenRows.indices {
+            let row = spokenRows[index]
+            if let key = row.speakerKey, let label = aliases[row.language]?[key] {
+                spokenRows[index].speakerKey = CharacterDialogue.key(label)
+            }
+        }
+    }
+
+    private func speakerLabel(_ label: String, language: AppLanguage) -> String {
+        let canonical = CharacterNames.canonicalLabel(label, profile: characterProfile)
+        return characterAliases[language]?[CharacterDialogue.key(canonical)] ?? canonical
     }
 
     private var previousRows: [Candidate] = []
@@ -34,14 +99,31 @@ struct SubtitleGate {
     private static let leadingInterjection = #"^([аеёиоуыэюяaeiou])(?:[-‑]\p{L}){1,3}[-‑]\1[.!?,…\s]+(?=\p{L})"#
 
     mutating func readFrame(_ text: String, confidence: Float = 1, isFresh: Bool = true,
-                            highlightedObjective: String? = nil) -> SubtitleFrame {
+                            highlightedObjective: String? = nil, detectSpeakers: Bool = false) -> SubtitleFrame {
         guard isFresh else { return SubtitleFrame(hasDialogue: nil) }
-        let rows = text.split(whereSeparator: \.isNewline).compactMap { row -> Candidate? in
-            guard let line = SubtitleLine(text: String(row)) else { return nil }
-            let key = Self.normalized(row)
-            let highlighted = line.text == highlightedObjective
+        var objective = highlightedObjective
+        if detectSpeakers, objective == nil, let bottom = text.split(whereSeparator: \.isNewline).last {
+            let key = Self.normalized(bottom)
+            let previousObjective = previousRows.last(where: \.isObjective)?.key
+            if [previousObjective, lastObjective].compactMap({ $0 }).contains(where: {
+                Self.sameNumbers(key, $0) && Self.similar(key, $0, maximumEdits: 2)
+            }) {
+                objective = String(bottom)
+            }
+        }
+        let recentLabels = detectSpeakers ? previousRows.compactMap { $0.line.speakerLabel } + knownAliasLabels : []
+        let lines = CharacterDialogue.rows(text, highlighted: objective, detectSpeakers: detectSpeakers,
+                                           recentLabels: recentLabels)
+        let rows = lines.map { captured -> Candidate in
+            var line = captured
+            if let label = line.speakerLabel {
+                line.speakerLabel = speakerLabel(label, language: line.language)
+            }
+            let key = Self.normalized(line.text[...])
+            let highlighted = line.isObjective
+            let speakerKey = line.speakerLabel.map(CharacterDialogue.key)
             let earlier = previousRows.filter { candidate in
-                guard candidate.line.language == line.language else { return false }
+                guard candidate.line.language == line.language, candidate.speakerKey == speakerKey else { return false }
                 if highlighted || candidate.isObjective {
                     return Self.sameNumbers(candidate.key, key) && Self.similar(candidate.key, key, maximumEdits: 2)
                 }
@@ -51,7 +133,7 @@ struct SubtitleGate {
             let better = earlier.flatMap { $0.confidence > confidence ? $0 : nil }
             var reading = better?.line ?? line
             reading.isObjective = highlighted || earlier?.isObjective == true
-            return Candidate(key: key, line: reading, confidence: better?.confidence ?? confidence, frames: frames)
+            return Candidate(key: key, line: reading, confidence: better?.confidence ?? confidence, frames: frames, speakerKey: speakerKey)
         }
         previousRows = rows
         let hasDialogue = rows.contains { row in
@@ -67,7 +149,9 @@ struct SubtitleGate {
         // When any spoken row remains visible, keep the others through brief OCR misses.
         for index in spokenRows.indices {
             if let row = rows.first(where: { spokenRows[index].matches($0) }) {
-                spokenRows[index].latest = row.key
+                if !spokenRows[index].isVisiblePart(row) { spokenRows[index].latest = row.key }
+                spokenRows[index].missedFrames = 0
+            } else if rows.contains(where: { spokenRows[index].continuation(in: $0) != nil }) {
                 spokenRows[index].missedFrames = 0
             } else {
                 spokenRows[index].missedFrames += 1
@@ -87,13 +171,21 @@ struct SubtitleGate {
                 // An objective can survive pauses, menus and intervening dialogue.
                 lastObjective = Self.normalized(row.line.text[...])
             }
+            if let index = spokenRows.firstIndex(where: { $0.continuation(in: row) != nil }),
+               let tail = spokenRows[index].continuation(in: row), var addition = SubtitleLine(text: String(tail)) {
+                addition.speakerLabel = row.line.speakerLabel
+                addition.originalCaption = row.line.caption
+                spokenRows[index] = SpokenRow(row)
+                newRows.append(addition)
+                continue
+            }
             guard replacesObjective || !spokenRows.contains(where: { $0.matches(row) }) else { continue }
-            spokenRows.append(SpokenRow(initial: Self.normalized(row.line.text[...]), latest: row.key))
+            spokenRows.append(SpokenRow(row))
             newRows.append(row.line)
         }
         if let first = newRows.first { lastLanguage = first.language }
         // Two dialogue rows can be one wrapped sentence. An objective is spoken separately.
-        if newRows.count > 1, !newRows.contains(where: \.isObjective),
+        if newRows.count > 1, newRows.allSatisfy({ !$0.isObjective && $0.speakerLabel == nil }),
            let wrapped = SubtitleLine(text: newRows.map(\.text).joined(separator: "\n")) {
             newRows = [wrapped]
         }
@@ -114,7 +206,7 @@ struct SubtitleGate {
     }
 
     private static func matchesObjective(_ row: Candidate, _ objective: String) -> Bool {
-        guard sameNumbers(row.key, objective) else { return false }
+        guard row.speakerKey == nil, sameNumbers(row.key, objective) else { return false }
         if similar(row.key, objective, maximumEdits: 2) { return true }
         // A partially recognized row can lose the target at either edge of the crop.
         let length = row.key.count

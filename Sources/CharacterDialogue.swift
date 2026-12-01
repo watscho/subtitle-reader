@@ -1,0 +1,153 @@
+import Foundation
+
+typealias CharacterAliases = [AppLanguage: [String: String]]
+
+enum CharacterGender: String, CaseIterable, Codable {
+    case male, female
+}
+
+enum CharacterDialogue {
+    private static let separators = CharacterSet(charactersIn: ":：")
+    private static let quotes = CharacterSet(charactersIn: "«»“”\"")
+    private static let nonSpeakers: Set<String> = [
+        "цель", "задание", "миссия", "задача", "совет", "подсказка", "внимание", "награда", "время", "счёт", "счет",
+        "примечание", "помни", "слушай", "смотри", "objective", "mission", "tip", "hint", "warning", "time",
+        "score", "reward", "note", "remember", "listen", "look", "new objective", "новая цель"
+    ]
+    private static let sentenceOpeners: Set<String> = [
+        "я", "ты", "мы", "они", "он", "она", "вы", "это", "вот", "если", "когда",
+        "i", "you", "we", "they", "he", "she", "it", "if", "when", "this", "that"
+    ]
+    private static let languageNote: NSRegularExpression = {
+        let russian = #"по[\h\p{Pd}]*(?:испански|английски|французски|немецки|итальянски|русски)й?"#
+        let english = #"(?:in|speaking)\h+(?:spanish|english|russian|french|german|italian)"#
+        let note = "(?i:(?:" + russian + "|" + english + "))"
+        let opening = #"[\[(]\h*"#
+        let closing = #"\h*[\])]"#
+        // Require at least one bracket. If Vision loses the closer, a capitalized
+        // next word or the end of the row marks the end of the language cue.
+        let intact = opening + note + closing
+        let missingCloser = opening + note + #"(?=\h+\p{Lu}|\h*$)"#
+        let beforeInterjection = note + #"(?=\h+(?:Эй|Hey)[,!])"#
+        let damaged = [missingCloser, note + closing, beforeInterjection].joined(separator: "|")
+        let pattern = intact + #"\h*|(?:^|(?<=[:：]))(\h*)(?:"# + damaged + #")\h*"#
+        return try! NSRegularExpression(pattern: pattern, options: .anchorsMatchLines)
+    }()
+
+    static func speechText(_ text: String) -> String {
+        guard text.contains(where: { "[]()".contains($0) }) || text.contains("Эй") || text.contains("Hey") else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        let result = languageNote.stringByReplacingMatches(in: text, range: range, withTemplate: "$1")
+        guard result != text else { return text }
+        return result.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private static func cleanForSpeech(_ line: SubtitleLine) -> SubtitleLine? {
+        let text = speechText(line.text)
+        if text == line.text { return line }
+        guard !text.hasSuffix(":"), !text.hasSuffix("："),
+              var clean = SubtitleLine(text: text, isObjective: line.isObjective) else { return nil }
+        clean.speakerLabel = line.speakerLabel
+        clean.originalCaption = line.caption
+        return clean
+    }
+
+    static func key(_ label: String) -> String {
+        label.trimmingCharacters(in: quotes).lowercased()
+            .replacingOccurrences(of: "ё", with: "е")
+            .replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "‑", with: "-")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    static func parse(_ row: String) -> SubtitleLine? {
+        signedRow(row, recentLabels: []).flatMap(cleanForSpeech)
+    }
+
+    private static func signedRow(_ row: String, recentLabels: [String]) -> SubtitleLine? {
+        let separator: Range<String.Index>
+        if row.first == "«", let close = row.firstIndex(of: "»") {
+            let end = row.index(after: close)
+            let rest = row[end...].trimmingCharacters(in: .whitespaces)
+            if let first = rest.first, "[(".contains(first), speechText(rest) != rest {
+                separator = end..<end
+            } else if let colon = row.rangeOfCharacter(from: separators) {
+                separator = colon
+            } else { return nil }
+        } else if let colon = row.rangeOfCharacter(from: separators) {
+            separator = colon
+        } else { return nil }
+        var label = row[..<separator.lowerBound].trimmingCharacters(in: .whitespaces)
+        for suffix in [" (on radio)", " (по рации)"] where label.lowercased().hasSuffix(suffix) {
+            label.removeLast(suffix.count)
+        }
+        if label.trimmingCharacters(in: quotes).first?.isLowercase == true,
+           let known = recentLabels.first(where: { key($0) == key(label) }) {
+            label = known
+        }
+        let name = label.trimmingCharacters(in: quotes)
+        guard (1...48).contains(name.count), name.first?.isUppercase == true,
+              name.split(whereSeparator: \.isWhitespace).count <= 5,
+              name.allSatisfy({ $0.isLetter || $0.isNumber || $0.isWhitespace || "-‑'’.".contains($0) }),
+              !nonSpeakers.contains(key(name)) else { return nil }
+        if let first = key(name).split(separator: " ").first, sentenceOpeners.contains(String(first)) { return nil }
+        let speech = row[separator.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var result = SubtitleLine(text: speech) else { return nil }
+        result.speakerLabel = label
+        result.originalCaption = row
+        return result
+    }
+
+    // Only join continuations visible beneath their signed row in the same frame.
+    static func rows(_ text: String, highlighted: String?, detectSpeakers: Bool,
+                     recentLabels: [String] = []) -> [SubtitleLine] {
+        var lines: [SubtitleLine] = []
+        for raw in text.split(whereSeparator: \.isNewline).map(String.init) {
+            if detectSpeakers, let signed = signedRow(raw, recentLabels: recentLabels) {
+                lines.append(signed)
+            } else if detectSpeakers, raw != highlighted, let previous = lines.last, let label = previous.speakerLabel,
+                      var wrapped = SubtitleLine(text: previous.text + "\n" + raw) {
+                wrapped.speakerLabel = label
+                wrapped.originalCaption = previous.caption + "\n" + raw
+                lines[lines.count - 1] = wrapped
+            } else if let plain = SubtitleLine(text: raw, isObjective: raw == highlighted) {
+                lines.append(plain)
+            }
+        }
+        return lines.compactMap(cleanForSpeech)
+    }
+}
+
+enum CharacterNames {
+    // Match whole labels for roles. A plural or an unfamiliar name has no implicit voice.
+    private static let roles: [String: CharacterGender] = [
+        "местный житель": .male, "местная жительница": .female, "жительница": .female, "житель": .male,
+        "мужчина": .male, "женщина": .female, "тусовщик": .male, "тусовщица": .female, "парень": .male, "девушка": .female,
+        "man": .male, "woman": .female, "boy": .male, "girl": .female
+    ]
+    private static let gtaMen = Set("jason джейсон cal кэл кэлл boobie буби dre'quan дре'куан камаль raul рауль brian брайан".split(separator: " ").map(String.init))
+    private static let gtaWomen = Set("lucia лусия люсия луисия roxy рокси bae-luxe бэйлюкс джеки".split(separator: " ").map(String.init))
+    // Only collapse spellings observed for the same character in this game.
+    static func canonicalLabel(_ label: String, profile: String) -> String {
+        guard profile == "GTA VI" else { return label }
+        switch CharacterDialogue.key(label) {
+        case "дрекуан", "дре куан", "дре'куан", "дрейкуан": return "Дре'куан"
+        default: return label
+        }
+    }
+
+    static func infer(_ label: String, profile: String) -> CharacterGender? {
+        let key = CharacterDialogue.key(canonicalLabel(label, profile: profile))
+        if key == "брат гуардиа" || key == "братья гуардиа" { return profile == "GTA VI" ? .male : nil }
+        if let role = roles[key] { return role }
+        guard let first = key.split(separator: " ").first.map(String.init) else { return nil }
+        if profile == "GTA VI" {
+            if gtaWomen.contains(first) { return .female }
+            if gtaMen.contains(first) { return .male }
+        }
+        if CharacterNameDictionary.women.contains(first) { return .female }
+        if CharacterNameDictionary.men.contains(first) { return .male }
+        return nil
+    }
+}

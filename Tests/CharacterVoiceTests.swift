@@ -1,0 +1,248 @@
+import Foundation
+
+@main
+struct CharacterVoiceTests {
+    static func main() {
+        var gate = SubtitleGate()
+        let jason = "Джейсон: Испугался."
+        let locals = "Местные жители: Привет. Чего надо?"
+        let frame = jason + "\n" + locals
+        func confirm(_ text: String, highlighted: String? = nil) -> [SubtitleLine] {
+            _ = gate.readFrame(text, highlightedObjective: highlighted, detectSpeakers: true)
+            let second = gate.readFrame(text, highlightedObjective: highlighted, detectSpeakers: true).subtitles
+            return second + gate.readFrame(text, highlightedObjective: highlighted, detectSpeakers: true).subtitles
+        }
+        let hesitation = confirm("Джейсон: Э-э-9... Чего?")
+        precondition(hesitation.map(\.text) == ["Э-э-э... Чего?"], "Correct the OCR digit before speaking Jason's line")
+        precondition(hesitation.first?.speakerLabel == "Джейсон")
+        precondition(confirm("Джейсон: Я, э‑э‑9… вижу 9 машин.").first?.text == "Я, э‑э‑э… вижу 9 машин.")
+        let numbers = "Э-э, 9 машин. Код Э-9. Э-э-90... Точно 9?"
+        precondition(confirm("Джейсон: " + numbers).first?.text == numbers)
+        let pair = confirm(frame, highlighted: locals)
+        precondition(pair.map(\.text) == ["Испугался.", "Привет. Чего надо?"])
+        precondition(pair.map(\.speakerLabel) == ["Джейсон", "Местные жители"])
+        precondition(!pair.contains(where: \.isObjective))
+        precondition(confirm(locals).isEmpty)
+        let expanded = confirm(locals + "\nЛусия: Беги!")
+        precondition(expanded.map(\.text) == ["Беги!"])
+        var scene = SubtitleScene()
+        _ = scene.observe(pair[0], at: 1)
+        precondition(scene.observe(expanded[0], at: 2).previousDialogue == nil)
+        precondition(scene.observe(expanded[0], at: 3).previousDialogue == "Беги!")
+        let sameWords = confirm("Джейсон: Беги!\nЛусия: Беги!")
+        precondition(sameWords.map(\.speakerLabel) == ["Джейсон"])
+        let note = confirm("«Братья Гуардиа»: [По-испански] Почему они еще живы? Давай.")[0]
+        precondition(CharacterDialogue.parse("«Братья Гуардиа»: [По-испански) Давай.")?.text == "Давай.")
+        precondition(note.text == "Почему они еще живы? Давай.")
+        precondition(CharacterNames.infer(note.speakerLabel!, profile: "GTA VI") == .male)
+        precondition(confirm("Работники: Эй! Стоять!")[0].text == "Эй! Стоять!")
+        let wrapped = confirm("Baird (on radio): Let's go\nbefore they return.")[0]
+        precondition(wrapped.speakerLabel == "Baird" && wrapped.text == "Let's go\nbefore they return.")
+        let objective = "Цель: Доберитесь до машины."
+        let mission = confirm("Джейсон: Пора.\n" + objective, highlighted: objective)
+        precondition(mission.count == 2 && mission[1].isObjective && mission[1].speakerLabel == nil)
+        for text in ["Привет, Джейсон!", "Цель: Беги!", "01:30", "Mission: Find Jason", "Я думаю: пора.", "He said: Go."] {
+            precondition(CharacterDialogue.parse(text) == nil)
+        }
+        var movie = SubtitleGate()
+        _ = movie.readFrame(frame)
+        precondition(movie.readFrame(frame).subtitles.first?.text == frame)
+
+        let voices: [SubtitleSpeaker] = [.qwenDesignRussian, .qwenDesignMaleRussian, .fishMaleRU, .aidar]
+        var library = CharacterLibrary()
+        let fallback = voices[0]
+        var line = pair[0]
+        line.characterProfile = library.profile
+        let lucia = expanded[0]
+        precondition(library.discover(line) && library.discover(lucia) && library.discover(pair[1]))
+        precondition(!library.discover(CharacterDialogue.parse("ДЖЕЙСОН: Сюда!")!))
+        precondition(library.voice(for: line, available: voices, fallback: fallback) == .qwenDesignMaleRussian)
+        precondition(library.voice(for: lucia, available: voices, fallback: nil) == .qwenDesignRussian)
+        precondition(library.voice(for: pair[1], available: voices, fallback: fallback) == fallback)
+        for name in ["Alex", "Саша", "Работники", "Местные жители", "Unlisted"] {
+            precondition(CharacterNames.infer(name, profile: "GTA VI") == nil)
+        }
+        precondition(CharacterNames.infer("Местный житель", profile: "GTA VI") == .male)
+        precondition(CharacterNames.infer("Местная жительница", profile: "GTA VI") == .female)
+        precondition(CharacterNames.infer("Jessica", profile: "Other") == .female)
+        library.setDefault(.aidar, language: .russian, gender: .male)
+        precondition(library.voice(for: line, available: voices, fallback: nil) == .aidar)
+        let id = library.entry(for: line)!.id
+        library.assign(.fishMaleRU, id: id)
+        precondition(library.entry(for: line)?.status == .approved)
+        precondition(library.voice(for: line, available: voices, fallback: nil) == .fishMaleRU)
+        precondition(library.voice(for: line, available: [.aidar], fallback: nil) == .aidar)
+        library.setStatus(.blocked, id: id)
+        precondition(!library.discover(line))
+        precondition(library.voice(for: line, available: voices, fallback: fallback) == fallback)
+
+        let suite = "CharacterVoiceTests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        library.save(to: defaults)
+        library = CharacterLibrary.load(from: defaults)
+        precondition(library.entry(for: line)?.status == .blocked)
+        library.setStatus(.pending, id: id)
+        precondition(library.voice(for: line, available: voices, fallback: nil) == .fishMaleRU)
+        library.selectProfile("Other")
+        precondition(library.games["Other"]?.isEmpty == true)
+        precondition(library.entry(for: CharacterDialogue.parse(jason)!) == nil)
+        var queue = SubtitleQueue(mode: .game)
+        queue.append(line, at: 0)
+        queue.didFinish(queue.next(at: 0)!)
+        precondition(queue.requestReplay())
+        let replay = queue.next(at: 0)!.subtitle
+        precondition(library.voice(for: replay, available: voices, fallback: nil) == .fishMaleRU)
+        let oldRecords = [
+            GameCharacter(id: "ru/дре куан", label: "Дре куан", language: .russian, example: "Сюда.",
+                          status: .approved, voiceID: SubtitleSpeaker.aidar.rawValue),
+            GameCharacter(id: "ru/дрекуан", label: "Дрекуан", language: .russian, example: "Стой.")
+        ]
+        let encoded = try! JSONEncoder().encode(Dictionary(uniqueKeysWithValues: oldRecords.map { ($0.id, $0) }))
+        let oldGame = try! JSONSerialization.jsonObject(with: encoded)
+        let oldPreferences: [String: Any] = ["profile": "GTA VI", "games": ["GTA VI": oldGame, "Other": oldGame],
+                                            "defaultVoices": [:]]
+        defaults.set(try! JSONSerialization.data(withJSONObject: oldPreferences), forKey: CharacterLibrary.storageKey)
+        var migrated = CharacterLibrary.load(from: defaults)
+        let parking = CharacterDialogue.parse("Дре'куан: У входа.")!
+        precondition(migrated.games["GTA VI"]?.count == 1, "Merge existing GTA aliases")
+        precondition(migrated.voice(for: parking, available: voices, fallback: fallback) == .aidar)
+        migrated.setStatus(.blocked, id: migrated.entry(for: parking)!.id)
+        migrated.save(to: defaults)
+        let restored = CharacterLibrary.load(from: defaults)
+        precondition(restored.entry(for: CharacterDialogue.parse("Дре куан: У входа.")!)?.status == .blocked)
+        precondition(restored.games["Other"]?.count == 2)
+        var crowdLibrary = CharacterLibrary()
+        let crowd = CharacterDialogue.parse("Тусовщик: Давай!")!
+        let lead = CharacterDialogue.parse("Лусия: Пойдём.")!
+        crowdLibrary.discover(crowd)
+        crowdLibrary.discover(lead)
+        func queued(_ mode: ReadingMode, _ now: Double, prioritize: Bool) -> [String] {
+            var q = SubtitleQueue(mode: mode)
+            q.append(crowd, at: 0)
+            q.append(SubtitleLine(text: "Следуйте за Рокси.", isObjective: true)!, at: 1)
+            q.append(lead, at: 2)
+            var output: [String] = []
+            while let item = q.next(at: now, backgroundRole: prioritize ? crowdLibrary.isBackgroundRole : nil) {
+                output.append(item.subtitle.text)
+            }
+            precondition(q.pendingSeconds == 0)
+            return output
+        }
+        let allLines = ["Давай!", "Следуйте за Рокси.", "Пойдём."]
+        precondition(queued(.game, 4, prioritize: true) == Array(allLines.dropFirst()))
+        precondition(queued(.game, 2, prioritize: true) == allLines)
+        precondition(queued(.game, 4, prioritize: false) == allLines)
+        precondition(queued(.movie, 4, prioritize: true) == allLines)
+        crowdLibrary.setStatus(.approved, id: crowdLibrary.entry(for: crowd)!.id)
+        precondition(queued(.game, 4, prioritize: true) == allLines)
+        let crowdID = crowdLibrary.entry(for: crowd)!.id
+        crowdLibrary.assign(.aidar, id: crowdID)
+        crowdLibrary.setPlayback(.background, id: crowdID)
+        crowdLibrary.save(to: defaults)
+        crowdLibrary = CharacterLibrary.load(from: defaults)
+        precondition(crowdLibrary.isBackgroundRole(crowd))
+        precondition(crowdLibrary.voice(for: crowd, available: voices, fallback: fallback) == .aidar)
+        precondition(queued(.game, 4, prioritize: true) == Array(allLines.dropFirst()))
+
+        var late = SubtitleQueue(mode: .game)
+        late.append(lead, at: 0)
+        for i in 1...4 { late.append(crowd, at: Double(i)) }
+        precondition(late.next(at: 4, backgroundRole: crowdLibrary.isBackgroundRole)?.subtitle == lead)
+        precondition(!late.hasPending && late.pendingSeconds == 0)
+
+        var quiet = SubtitleQueue(mode: .game)
+        quiet.append(lead, at: 0)
+        quiet.append(crowd, at: 1)
+        quiet.observeDialogue(false, at: 2)
+        quiet.expireSilentDialogue(at: 4, backgroundRole: crowdLibrary.isBackgroundRole)
+        precondition(quiet.next(at: 4)?.subtitle == lead && !quiet.hasPending)
+
+        var muted = SubtitleQueue(mode: .game)
+        muted.append(crowd, at: 1)
+        muted.didFinish(muted.next(at: 1)!)
+        precondition(muted.requestReplay())
+        muted.append(crowd, at: 2)
+        muted.append(lead, at: 2)
+        crowdLibrary.setPlayback(.muted, id: crowdID)
+        crowdLibrary.save(to: defaults)
+        crowdLibrary = CharacterLibrary.load(from: defaults)
+        precondition(!crowdLibrary.canSpeak(crowd))
+        precondition(crowdLibrary.voice(for: crowd, available: voices, fallback: fallback) == nil)
+        muted.discard { !crowdLibrary.canSpeak($0) }
+        precondition(muted.next(at: 2)?.subtitle == lead)
+        precondition(!muted.hasPending && muted.pendingSeconds == 0)
+        crowdLibrary.setPlayback(.automatic, id: crowdID)
+        precondition(crowdLibrary.canSpeak(crowd) && !crowdLibrary.isBackgroundRole(crowd))
+        precondition(crowdLibrary.voice(for: crowd, available: voices, fallback: fallback) == .aidar)
+
+        let local = CharacterDialogue.parse("Местный житель: Эй!")!
+        let missionObjective = SubtitleLine(text: "Следуйте за Рокси.", isObjective: true)!
+        crowdLibrary.setPlayback(.background, id: crowdID)
+        var settings = VoiceSettings()
+        func canSpeak(_ line: SubtitleLine) -> Bool {
+            crowdLibrary.canSpeak(line, backgroundEnabled: settings.backgroundVolume > 0)
+        }
+        var silentBackground = SubtitleQueue(mode: .game)
+        silentBackground.append(crowd, at: 0)
+        silentBackground.didFinish(silentBackground.next(at: 0)!)
+        precondition(silentBackground.requestReplay())
+        silentBackground.append(crowd, at: 1)
+        silentBackground.append(lead, at: 1)
+        settings.setBackgroundVolume(0)
+        silentBackground.discard { !canSpeak($0) }
+        for line in [local, crowd, missionObjective] where canSpeak(line) {
+            silentBackground.append(line, at: 2)
+        }
+        precondition(silentBackground.count == 2)
+        precondition(silentBackground.next(at: 2)?.subtitle == lead)
+        precondition(silentBackground.next(at: 2)?.subtitle == missionObjective)
+        precondition(!silentBackground.hasPending && silentBackground.pendingSeconds == 0)
+        settings.setBackgroundVolume(0.01)
+        precondition(canSpeak(crowd) && canSpeak(local) && !silentBackground.hasPending)
+
+        var merged = CharacterLibrary()
+        let short = CharacterDialogue.parse("Джейсо: Пойдём.")!
+        let shorter = CharacterDialogue.parse("Джей: Пойдём.")!
+        let full = CharacterDialogue.parse("Джейсон: Пойдём.")!
+        let english = CharacterDialogue.parse("Jason: Let's go.")!
+        for line in [short, shorter, full, english] { precondition(merged.discover(line)) }
+        let shortID = merged.entry(for: short)!.id
+        let fullID = merged.entry(for: full)!.id
+        let englishID = merged.entry(for: english)!.id
+        merged.assign(.aidar, id: fullID)
+        merged.setPlayback(.background, id: fullID)
+        precondition(!merged.merge(shortID, into: englishID))
+        precondition(!merged.merge(fullID, into: fullID))
+        let shorterID = merged.entry(for: shorter)!.id
+        precondition(merged.merge(shorterID, into: shortID))
+
+        var live = SubtitleGate(characterAliases: merged.speakerAliases())
+        _ = live.readFrame("Джейсо: Пойдём.", detectSpeakers: true)
+        precondition(live.readFrame("Джейсо: Пойдём.", detectSpeakers: true).subtitles.first?.speakerLabel == "Джейсо")
+        precondition(merged.merge(shortID, into: fullID))
+        live.updateCharacterAliases(merged.speakerAliases())
+        for name in ["Джейсон", "Джейсо", "джей"] {
+            for _ in 0..<2 {
+                precondition(live.readFrame(name + ": Пойдём.", detectSpeakers: true).subtitles.isEmpty)
+            }
+        }
+        _ = live.readFrame("джейсо: Ты со мной?", detectSpeakers: true)
+        precondition(live.readFrame("Джейсон: Ты со мной?", detectSpeakers: true).subtitles.first?.speakerLabel == "Джейсон")
+
+        merged.save(to: defaults)
+        merged = CharacterLibrary.load(from: defaults)
+        precondition(merged.games[merged.profile]?.count == 2)
+        for alias in [short, shorter] {
+            precondition(!merged.discover(alias))
+            precondition(merged.entry(for: alias)?.id == fullID)
+            precondition(merged.isBackgroundRole(alias))
+            precondition(merged.voice(for: alias, available: voices, fallback: fallback) == .aidar)
+        }
+        merged.selectProfile("Other")
+        precondition(merged.speakerAliases().isEmpty && merged.discover(short))
+        precondition(merged.entry(for: short)?.label == "Джейсо")
+
+        print("GTA labels, voice routing, game profiles, persistence and replay passed.")
+    }
+}

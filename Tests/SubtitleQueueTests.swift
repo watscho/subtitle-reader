@@ -1,6 +1,11 @@
 @main
 struct SubtitleQueueTests {
     static func main() {
+        var timed = SubtitleQueue(mode: .game)
+        timed.append(SubtitleLine(text: "Джеки — это кто?")!, at: 51.8, observedAt: 51.6)
+        let measured = timed.next(at: 52.0)!
+        precondition(measured.observedAt == 51.6 && measured.enqueuedAt == 51.8)
+
         var queue = SubtitleQueue()
         let short = ["Да.", "Нет.", "Да."]
         for line in short { queue.append(SubtitleLine(text: line)!) }

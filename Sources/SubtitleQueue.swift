@@ -19,11 +19,13 @@ struct SubtitleQueue {
         let subtitle: SubtitleLine
         let isReplay: Bool
         let estimatedSeconds: Double
+        let observedAt: TimeInterval
         let enqueuedAt: TimeInterval
 
-        init(subtitle: SubtitleLine, isReplay: Bool, at time: TimeInterval) {
+        init(subtitle: SubtitleLine, isReplay: Bool, at time: TimeInterval, observedAt: TimeInterval? = nil) {
             self.subtitle = subtitle
             self.isReplay = isReplay
+            self.observedAt = observedAt ?? time
             enqueuedAt = time
             // Approximate normal-speed speech until the synthesizer produces audio.
             var seconds = 0.0
@@ -52,15 +54,16 @@ struct SubtitleQueue {
     var count: Int { lines.count }
     var hasPending: Bool { !lines.isEmpty || requestedReplay != nil }
 
-    mutating func append(_ line: SubtitleLine, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        let item = Item(subtitle: line, isReplay: false, at: time)
+    mutating func append(_ line: SubtitleLine, at time: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                         observedAt: TimeInterval? = nil) {
+        let item = Item(subtitle: line, isReplay: false, at: time, observedAt: observedAt)
         lines.append(item)
         if !line.isObjective { dialogueAddedSinceTrim = true }
         pendingSeconds += item.estimatedSeconds
     }
 
-    mutating func observeDialogue(_ visible: Bool?, at time: TimeInterval) {
-        expireSilentDialogue(at: time)
+    mutating func observeDialogue(_ visible: Bool?, at time: TimeInterval, backgroundRole: ((SubtitleLine) -> Bool)? = nil) {
+        expireSilentDialogue(at: time, backgroundRole: backgroundRole)
         dialogueAbsentSince = visible == false ? (dialogueAbsentSince ?? time) : nil
     }
 
@@ -68,8 +71,11 @@ struct SubtitleQueue {
         mode == .game ? dialogueAbsentSince.map { $0 + 2 } : nil
     }
 
-    mutating func expireSilentDialogue(at time: TimeInterval) {
+    mutating func expireSilentDialogue(at time: TimeInterval, backgroundRole: ((SubtitleLine) -> Bool)? = nil) {
         guard let deadline = silenceDeadline, time >= deadline else { return }
+        if let backgroundRole {
+            discardBackgroundIfForegroundIsWaiting(backgroundRole, canRead: { _ in true })
+        }
         if let newest = lines.lastIndex(where: { !$0.subtitle.isObjective }) {
             discardDialogue(before: newest)
         }
@@ -90,18 +96,44 @@ struct SubtitleQueue {
         return true
     }
 
+    mutating func discard(where shouldDiscard: (SubtitleLine) -> Bool) {
+        if let requestedReplay, shouldDiscard(requestedReplay) { self.requestedReplay = nil }
+        removeQueued(where: shouldDiscard)
+    }
+
+    private mutating func removeQueued(where shouldDiscard: (SubtitleLine) -> Bool) {
+        let count = lines.count
+        lines.removeAll { shouldDiscard($0.subtitle) }
+        if count != lines.count { pendingSeconds = lines.reduce(0) { $0 + $1.estimatedSeconds } }
+    }
+
+    private mutating func discardBackgroundIfForegroundIsWaiting(_ backgroundRole: (SubtitleLine) -> Bool,
+                                                                 canRead: (SubtitleLine) -> Bool) {
+        guard lines.contains(where: {
+            !$0.subtitle.isObjective && canRead($0.subtitle) && !backgroundRole($0.subtitle)
+        }) else { return }
+        removeQueued { !$0.isObjective && backgroundRole($0) }
+    }
+
     mutating func next(at time: TimeInterval = ProcessInfo.processInfo.systemUptime,
-                       baseSpeed: Double = 1,
+                       baseSpeed: Double = 1, backgroundRole: ((SubtitleLine) -> Bool)? = nil,
                        where canRead: (SubtitleLine) -> Bool = { _ in true }) -> Item? {
-        expireSilentDialogue(at: time)
+        expireSilentDialogue(at: time, backgroundRole: backgroundRole)
         if let requestedReplay {
             self.requestedReplay = nil
             if canRead(requestedReplay) { return Item(subtitle: requestedReplay, isReplay: true, at: time) }
         }
-        if mode == .game, dialogueAddedSinceTrim,
+        if mode == .game,
            let oldest = lines.first(where: { !$0.subtitle.isObjective && canRead($0.subtitle) }),
-           time - oldest.enqueuedAt >= 3 {
-            trimLateDialogue(baseSpeed: baseSpeed, canRead: canRead)
+           time - oldest.observedAt >= 3 {
+            if let backgroundRole {
+                discardBackgroundIfForegroundIsWaiting(backgroundRole, canRead: canRead)
+            }
+            if dialogueAddedSinceTrim,
+               let oldestRemaining = lines.first(where: { !$0.subtitle.isObjective && canRead($0.subtitle) }),
+               time - oldestRemaining.observedAt >= 3 {
+                trimLateDialogue(baseSpeed: baseSpeed, canRead: canRead)
+            }
         }
         while !lines.isEmpty {
             let item = lines.removeFirst()
