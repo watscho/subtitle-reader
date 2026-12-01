@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import ScreenCaptureKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -8,6 +9,7 @@ struct SubtitleReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var reader = Reader()
     @State private var hoveredVoicePack: VoiceBackend?
+    @State private var showsCharacters = false
     @State private var showsWindowPicker = false
     @FocusState private var focusedVoicePack: VoiceBackend?
 
@@ -41,13 +43,21 @@ struct SubtitleReaderApp: App {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-                Picker(language.text("Reading mode", "Режим чтения"),
-                       selection: Binding(get: { reader.queue.mode }, set: reader.setReadingMode)) {
-                    Text(language.text("Game", "Игра")).tag(ReadingMode.game)
-                    Text(language.text("Movie", "Кино")).tag(ReadingMode.movie)
+                HStack {
+                    Picker(language.text("Reading mode", "Режим чтения"),
+                           selection: Binding(get: { reader.queue.mode }, set: reader.setReadingMode)) {
+                        Text(language.text("Game", "Игра")).tag(ReadingMode.game)
+                        Text(language.text("Movie", "Кино")).tag(ReadingMode.movie)
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    Spacer()
+                    if reader.queue.mode == .game {
+                        Button { showsCharacters = true } label: {
+                            Label(language.text("Characters…", "Персонажи…"), systemImage: "person.2")
+                        }
+                    }
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
 
                 HStack {
                     Button(language.text("Start", "Старт")) { reader.startSelectedCapture() }
@@ -65,7 +75,7 @@ struct SubtitleReaderApp: App {
                     Button(language.text("Stop", "Стоп")) { reader.stop() }
                         .disabled(!reader.isRunning)
                     Button(reader.replayButtonTitle) { reader.repeatLastSubtitle() }
-                        .disabled(reader.isBusy || reader.queue.lastCompleted == nil)
+                        .disabled(reader.isBusy || !reader.canReplaySubtitle)
                         .help(reader.replayButtonHelp)
                 }
 
@@ -197,6 +207,7 @@ struct SubtitleReaderApp: App {
             }
             .padding(24)
             .frame(minWidth: 505)
+            .sheet(isPresented: $showsCharacters) { CharacterSettingsView(reader: reader) }
             .sheet(isPresented: $showsWindowPicker) {
                 WindowPicker(language: language, onSelect: reader.selectWindow)
             }
@@ -253,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 final class Reader: ObservableObject {
+    private static let speechTiming = Logger(subsystem: "local.subtitlesreader.reader", category: "SpeechTiming")
     private enum Selection {
         case display(SavedRegion)
         case window(SCWindow, WindowRegion)
@@ -264,6 +276,10 @@ final class Reader: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var isRunning = false
     @Published private var selection = SavedRegion.load().map(Selection.display)
+    @Published private(set) var characters = CharacterLibrary.load()
+    @Published var prioritizeCast = UserDefaults.standard.object(forKey: "subtitleReaderPrioritizeGTACast") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(prioritizeCast, forKey: "subtitleReaderPrioritizeGTACast") }
+    }
     @Published private(set) var voiceSettings = VoiceSettings()
     @Published private(set) var acceleratedRate: Double?
     @Published private(set) var queue = SubtitleQueue(mode: ReadingMode.load())
@@ -470,7 +486,54 @@ final class Reader: ObservableObject {
                                                         "Не удалось импортировать голос. Проверь файлы и попробуй ещё раз.")
 
     private func prewarmVoices() {
-        voice.prewarm(AppLanguage.allCases.compactMap { selectedSpeaker(for: $0) })
+        var speakers: [SubtitleSpeaker] = []
+        for language in AppLanguage.allCases {
+            let installed = availableSpeakers(for: language)
+            if let base = voiceSettings.speaker(for: language, available: installed) { speakers.append(base) }
+            if queue.mode == .game {
+                speakers += CharacterGender.allCases.compactMap {
+                    characters.defaultVoice($0, language: language, available: installed)
+                }
+            }
+        }
+        voice.prewarm(speakers)
+    }
+
+    func selectCharacterProfile(_ name: String) {
+        guard !isRunning, !isBusy else { return }
+        characters.selectProfile(name)
+        characters.save()
+    }
+
+    func setCharacterStatus(_ status: GameCharacter.Status, id: String) {
+        characters.setStatus(status, id: id)
+        characters.save()
+        if !backgroundSpeechEnabled { refreshCharacterPlayback() }
+    }
+
+    func setCharacterPlayback(_ playback: GameCharacter.Playback, id: String) {
+        characters.setPlayback(playback, id: id)
+        characters.save()
+        refreshCharacterPlayback()
+    }
+
+    func mergeCharacter(_ sourceID: String, into targetID: String) {
+        guard characters.merge(sourceID, into: targetID) else { return }
+        characters.save()
+        capture?.updateCharacterAliases(characters.speakerAliases())
+        refreshCharacterPlayback()
+    }
+
+    func assignCharacterVoice(_ speaker: SubtitleSpeaker?, id: String) {
+        characters.assign(speaker, id: id)
+        characters.save()
+        if !backgroundSpeechEnabled { refreshCharacterPlayback() }
+    }
+
+    func setCharacterDefault(_ speaker: SubtitleSpeaker?, language: AppLanguage, gender: CharacterGender) {
+        characters.setDefault(speaker, language: language, gender: gender)
+        characters.save()
+        prewarmVoices()
     }
 
     init() {
@@ -599,13 +662,17 @@ final class Reader: ObservableObject {
         status = BilingualText("Stopped.", "Остановлено.")
     }
 
-    func previewVoice(_ language: AppLanguage) {
-        guard !isBusy, !isRunning, !availableSpeakers(for: language).isEmpty else { return }
+    func previewVoice(_ language: AppLanguage) { previewVoice(language, speaker: nil, sample: nil) }
+
+    func previewVoice(_ language: AppLanguage, speaker: SubtitleSpeaker?, sample: String?, background: Bool = false) {
+        guard !isBusy, !isRunning, !background || backgroundSpeechEnabled,
+              !availableSpeakers(for: language).isEmpty else { return }
         queue.clearPending()
         resetPace()
         voice.stop()
-        speak(language.text("Wait. Did you see that? Come on, let's go!",
-                            "Подожди. Ты видишь? Давай, поехали!"), language: language)
+        speak(sample.map { CharacterDialogue.speechText(SubtitleLine.correctingOCR($0)) } ?? language.text("Wait. Did you see that? Come on, let's go!",
+                            "Подожди. Ты видишь? Давай, поехали!"), language: language, override: speaker,
+              previewInBackground: background)
     }
 
     func setInterfaceLanguage(_ language: AppLanguage) {
@@ -616,9 +683,11 @@ final class Reader: ObservableObject {
     func setReadingMode(_ mode: ReadingMode) {
         guard queue.mode != mode else { return }
         queue.mode = mode
+        capture?.setSpeakerDetection(mode == .game)
+        prewarmVoices()
         mode.save()
         resetPace()
-        queue.expireSilentDialogue(at: ProcessInfo.processInfo.systemUptime)
+        queue.expireSilentDialogue(at: ProcessInfo.processInfo.systemUptime, backgroundRole: backgroundPriority)
         voice.updatePlaybackSpeed(currentPlaybackSpeed())
         if voice.isSpeaking && queue.count > 0 { startQueueMonitor() }
     }
@@ -656,6 +725,31 @@ final class Reader: ObservableObject {
         voice.setVolume(voiceSettings)
     }
 
+    func setBackgroundVolume(_ volume: Double) {
+        voiceSettings.setBackgroundVolume(volume)
+        voiceSettings.save()
+        voice.setVolume(voiceSettings)
+        if !backgroundSpeechEnabled { refreshCharacterPlayback() }
+    }
+
+    var backgroundSpeechEnabled: Bool { voiceSettings.backgroundVolume > 0 }
+
+    private func canSpeak(_ line: SubtitleLine) -> Bool {
+        characters.canSpeak(line, backgroundEnabled: backgroundSpeechEnabled)
+    }
+
+    private func refreshCharacterPlayback() {
+        queue.discard { !canSpeak($0) }
+        if let item = currentSubtitle, canSpeak(item.subtitle) {
+            voice.setBackground(characters.isBackgroundRole(item.subtitle), settings: voiceSettings)
+            return
+        }
+        guard currentSubtitle != nil || (!backgroundSpeechEnabled && voice.isSpeakingInBackground) else { return }
+        currentSubtitle = nil
+        voice.stop()
+        playNext()
+    }
+
     private func start(source prepare: () async throws -> (Selection, CaptureSource)) async {
         defer { isBusy = false }
         guard requestCaptureAccess() else { return }
@@ -667,7 +761,8 @@ final class Reader: ObservableObject {
         do {
             let (selection, source) = try await prepare()
             guard sessionID == id else { return }
-            let capture = try SubtitleCapture(windowRegion: source.windowRegion) { [weak self] frame, time in
+            let capture = try SubtitleCapture(windowRegion: source.windowRegion, detectSpeakers: queue.mode == .game,
+                                              characterProfile: characters.profile, characterAliases: characters.speakerAliases()) { [weak self] frame, time in
                 DispatchQueue.main.async {
                     guard let self, self.sessionID == id else { return }
                     self.receive(frame, at: time)
@@ -718,7 +813,7 @@ final class Reader: ObservableObject {
         do {
             let source = try await prepare()
             guard previewID == id else { return }
-            let capture = try SubtitleCapture(windowRegion: source.windowRegion,
+            let capture = try SubtitleCapture(windowRegion: source.windowRegion, detectSpeakers: queue.mode == .game, characterProfile: characters.profile,
                                               onFrame: { _, _ in }, onFailure: { [weak self] message in
                 Task { @MainActor in
                     guard let self, self.previewID == id else { return }
@@ -756,18 +851,33 @@ final class Reader: ObservableObject {
     }
 
     private func receive(_ frame: SubtitleFrame, at time: TimeInterval) {
-        queue.observeDialogue(frame.hasDialogue, at: time)
+        queue.observeDialogue(frame.hasDialogue, at: time, backgroundRole: backgroundPriority)
         guard !frame.subtitles.isEmpty else { return }
-        subtitle = frame.subtitles.map(\.text).joined(separator: "\n")
+        subtitle = frame.subtitles.map(\.caption).joined(separator: "\n")
         for captured in frame.subtitles {
-            let line = scene.observe(captured, at: time)
+            var dialogue = captured
+            if captured.speakerLabel != nil {
+                if queue.mode == .game {
+                    dialogue.characterProfile = characters.profile
+                    if let character = characters.entry(for: dialogue) {
+                        dialogue.speakerLabel = character.label
+                    } else if characters.discover(dialogue) {
+                        characters.save()
+                    }
+                    guard canSpeak(dialogue) else { continue }
+                }
+                if queue.mode != .game || characters.entry(for: dialogue)?.status == .blocked {
+                    dialogue = SubtitleLine(text: CharacterDialogue.speechText(captured.caption)) ?? captured
+                }
+            }
+            let line = scene.observe(dialogue, at: time)
             guard !availableSpeakers(for: line.language).isEmpty else {
                 status = line.language == .russian
                     ? BilingualText("Russian voices are missing.", "Русские голоса отсутствуют.")
                     : BilingualText("English voices are missing.", "Английские голоса отсутствуют.")
                 continue
             }
-            queue.append(line, at: time)
+            queue.append(line, observedAt: time)
         }
         guard queue.hasPending else { return }
         if voice.isSpeaking {
@@ -777,8 +887,17 @@ final class Reader: ObservableObject {
         }
     }
 
+    var canReplaySubtitle: Bool {
+        queue.lastCompleted.map(canSpeak) ?? false
+    }
+
+    private var backgroundPriority: ((SubtitleLine) -> Bool)? {
+        guard prioritizeCast || characters.profile != "GTA VI" else { return nil }
+        return characters.isBackgroundRole
+    }
+
     func repeatLastSubtitle() {
-        guard !isBusy, queue.requestReplay() else { return }
+        guard !isBusy, canReplaySubtitle, queue.requestReplay() else { return }
         playNext()
     }
 
@@ -786,7 +905,9 @@ final class Reader: ObservableObject {
         guard !voice.isSpeaking else { return }
         let languages = AppLanguage.allCases.filter { selectedSpeaker(for: $0) != nil }
         let base = sliderSpeed
-        guard let item = queue.next(baseSpeed: base, where: { languages.contains($0.language) }) else {
+        guard let item = queue.next(baseSpeed: base, backgroundRole: backgroundPriority, where: {
+            languages.contains($0.language) && canSpeak($0)
+        }) else {
             resetPace()
             return
         }
@@ -812,7 +933,7 @@ final class Reader: ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 if let deadline = self.queue.silenceDeadline, now >= deadline {
-                    self.queue.expireSilentDialogue(at: now)
+                    self.queue.expireSilentDialogue(at: now, backgroundRole: self.backgroundPriority)
                 }
                 let profile = VoiceSpeedProfile(backend: self.voice.activeBackend, inGame: self.queue.mode == .game)
                 if let item = self.currentSubtitle, !item.isReplay, profile == .standard {
@@ -833,15 +954,29 @@ final class Reader: ObservableObject {
         if acceleratedRate != nil { acceleratedRate = nil }
     }
 
-    private func speak(_ line: String, language: AppLanguage, item: SubtitleQueue.Item? = nil) {
-        guard let speaker = selectedSpeaker(for: language) else { return }
+    private func speak(_ line: String, language: AppLanguage, item: SubtitleQueue.Item? = nil,
+                       override: SubtitleSpeaker? = nil, previewInBackground: Bool = false) {
+        let installed = availableSpeakers(for: language)
+        let fallback = voiceSettings.speaker(for: language, available: installed)
+        let routed = item.flatMap { characters.voice(for: $0.subtitle, available: installed, fallback: fallback) }
+        guard let speaker = override ?? routed ?? fallback else { return }
         currentSubtitle = item
         if VoiceSpeedProfile(backend: speaker.backend, inGame: queue.mode == .game) != .standard {
             pace = SubtitlePace()
         }
+        let requestedAt = ProcessInfo.processInfo.systemUptime
         voice.speak(line, speaker: speaker, settings: voiceSettings,
                     speed: currentPlaybackSpeed(for: speaker.backend), previousDialogue: item?.subtitle.previousDialogue,
-                    compactPauses: queue.mode == .game) { [weak self] error in
+                    compactPauses: queue.mode == .game,
+                    background: item.map { characters.isBackgroundRole($0.subtitle) } ?? previewInBackground,
+                    onFirstBuffer: { receivedAt, scheduledAt in
+            guard let item, !item.isReplay else { return }
+            let captureMS = Int((item.enqueuedAt - item.observedAt) * 1000)
+            let queueMS = Int((requestedAt - item.enqueuedAt) * 1000)
+            let firstPCM = Int((receivedAt - requestedAt) * 1000)
+            let scheduleMS = Int((scheduledAt - receivedAt) * 1000)
+            Self.speechTiming.info("voice=\(speaker.rawValue, privacy: .public) capture_ms=\(captureMS) queue_ms=\(queueMS) first_pcm_ms=\(firstPCM) schedule_ms=\(scheduleMS)")
+        }) { [weak self] error in
             guard let self else { return }
             self.currentSubtitle = nil
             if let error {

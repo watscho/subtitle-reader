@@ -7,7 +7,9 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let request = VNRecognizeTextRequest()
     private let retryRequest = VNRecognizeTextRequest()
     private var orientation = SubtitleOrientation()
-    private var gate = SubtitleGate()
+    private var detectSpeakers: Bool
+    private let characterProfile: String
+    private var gate: SubtitleGate
     private var consecutiveErrors = 0
     private var latestImage: (pixels: CVPixelBuffer, content: CGRect?)?
     private var lastPreview: String?
@@ -18,10 +20,14 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let onPreview: (@Sendable (String) -> Void)?
     private let windowRegion: WindowRegion?
 
-    init(windowRegion: WindowRegion? = nil,
+    init(windowRegion: WindowRegion? = nil, detectSpeakers: Bool = false, characterProfile: String = "GTA VI",
+         characterAliases: CharacterAliases = [:],
          onFrame: @escaping @Sendable (SubtitleFrame, TimeInterval) -> Void,
          onFailure: @escaping @Sendable (BilingualText) -> Void,
          onPreview: (@Sendable (String) -> Void)? = nil) throws {
+        self.characterProfile = characterProfile
+        self.gate = SubtitleGate(characterProfile: characterProfile, characterAliases: characterAliases)
+        self.detectSpeakers = detectSpeakers
         self.onFrame = onFrame
         self.onFailure = onFailure
         self.onPreview = onPreview
@@ -47,6 +53,18 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         timer.setEventHandler { [weak self] in self?.sampleSubtitle() }
         self.timer = timer
         timer.resume()
+    }
+
+    func setSpeakerDetection(_ enabled: Bool) {
+        queue.async {
+            guard self.detectSpeakers != enabled else { return }
+            self.detectSpeakers = enabled
+            self.gate = SubtitleGate(characterProfile: self.characterProfile, characterAliases: self.gate.characterAliases)
+        }
+    }
+
+    func updateCharacterAliases(_ aliases: CharacterAliases) {
+        queue.async { self.gate.updateCharacterAliases(aliases) }
     }
 
     deinit {
@@ -101,7 +119,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
             } else {
                 let frame = gate.readFrame(recognized?.line.text ?? "", confidence: recognized?.confidence ?? 0,
-                                           highlightedObjective: recognized?.highlightedObjective)
+                                           highlightedObjective: recognized?.highlightedObjective, detectSpeakers: detectSpeakers)
                 publish(frame, at: observedAt)
             }
         } catch {
@@ -185,7 +203,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                                                     hasObjectiveHighlight: appearance?.hasObjectiveHighlight ?? false)
         }
         return SubtitleTextSelector.recognize(from: lines, frameSize: CGSize(width: width, height: height),
-                                              rowSeparator: "\n")
+                                              rowSeparator: "\n", detectSpeakers: detectSpeakers)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

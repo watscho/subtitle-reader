@@ -6,6 +6,7 @@ cache="$(mktemp -d)"
 trap 'rm -rf "$cache"' EXIT
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Licenses"
 cp LICENSE "$app/Contents/Resources/Licenses/Subtitle-Reader-MIT.txt"
+cp Licenses/Faker.txt "$app/Contents/Resources/Licenses/"
 cp Voice/silero_worker.py "$app/Contents/Resources/silero_worker.py"
 cp Voice/experimental_worker.py "$app/Contents/Resources/experimental_worker.py"
 cp Voice/install_voice_pack.sh Voice/qwen-reference*.wav Voice/qwen-reference*.txt "$app/Contents/Resources/"

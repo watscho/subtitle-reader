@@ -111,11 +111,14 @@ enum VoiceSpeedProfile {
 struct VoiceSettings: Equatable {
     static let speedRange = 0.75...1.75
     static let volumeRange = 0.0...2.0
+    static let backgroundVolumeRange = 0.0...1.0
+    private static let defaultBackgroundVolume = 0.25
     private static let speedKey = "subtitleVoiceSpeed"
     private static let gameQwenSpeedKey = "subtitleGameQwenSpeed"
     private static let voxSpeedKey = "subtitleVoxCPM2Speed"
     private static let fishSpeedKey = "subtitleFishS2Speed"
     private static let volumeKey = "subtitleVoiceVolume"
+    private static let backgroundVolumeKey = "subtitleBackgroundVoiceVolume"
     private static let russianSpeakerKey = "subtitleVoiceRussianSpeaker"
     private static let englishSpeakerKey = "subtitleVoiceEnglishSpeaker"
     private static let legacySpeakerKey = "subtitleVoiceSpeaker"
@@ -125,6 +128,7 @@ struct VoiceSettings: Equatable {
     private var voxSpeed = VoiceSpeedProfile.voxcpm2.defaultSpeed
     private var fishSpeed = VoiceSpeedProfile.fish.defaultSpeed
     private(set) var volume = 1.0
+    private(set) var backgroundVolume = Self.defaultBackgroundVolume
     private(set) var russianSpeaker: SubtitleSpeaker = .kseniya
     private(set) var englishSpeaker: SubtitleSpeaker = .alex
 
@@ -179,8 +183,17 @@ struct VoiceSettings: Equatable {
         self.volume = volume.isFinite ? min(max(volume, Self.volumeRange.lowerBound), Self.volumeRange.upperBound) : 1
     }
 
-    var gainDecibels: Float {
-        Float(20 * log10(max(volume, 0.001)))
+    mutating func setBackgroundVolume(_ volume: Double) {
+        let range = Self.backgroundVolumeRange
+        backgroundVolume = volume.isFinite ? min(max(volume, range.lowerBound), range.upperBound) : Self.defaultBackgroundVolume
+    }
+
+    func playbackVolume(background: Bool) -> Double {
+        background ? volume * backgroundVolume : volume
+    }
+
+    func gainDecibels(background: Bool = false) -> Float {
+        Float(20 * log10(max(playbackVolume(background: background), 0.001)))
     }
 
     static func load(from defaults: UserDefaults = .standard, importedSpeakers: [SubtitleSpeaker] = []) -> VoiceSettings {
@@ -207,6 +220,9 @@ struct VoiceSettings: Equatable {
         if let saved = defaults.object(forKey: fishSpeedKey) as? NSNumber {
             settings.setSpeed(saved.doubleValue, for: .fish)
         }
+        if let saved = defaults.object(forKey: backgroundVolumeKey) as? NSNumber {
+            settings.setBackgroundVolume(saved.doubleValue)
+        }
         return settings
     }
 
@@ -216,6 +232,7 @@ struct VoiceSettings: Equatable {
         defaults.set(voxSpeed, forKey: Self.voxSpeedKey)
         defaults.set(fishSpeed, forKey: Self.fishSpeedKey)
         defaults.set(volume, forKey: Self.volumeKey)
+        defaults.set(backgroundVolume, forKey: Self.backgroundVolumeKey)
         defaults.set(russianSpeaker.rawValue, forKey: Self.russianSpeakerKey)
         defaults.set(englishSpeaker.rawValue, forKey: Self.englishSpeakerKey)
     }

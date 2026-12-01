@@ -23,6 +23,10 @@ The Silero pack downloads the original, unmodified **Silero Team** speech models
 
 Python dependency notices are in the downloaded environments under `~/Library/Application Support/Subtitle Reader/Voice Models/`.
 
+## Character name data
+
+The local name dictionary incorporates Russian and English given names from the [Faker 37.4.0 person providers](https://github.com/joke2k/faker/tree/v37.4.0/faker/providers/person). The packaged app includes the [Faker MIT notice](Faker.txt).
+
 ## Downloaded Silero runtime
 
 | Component | Upstream source | Included notices |
