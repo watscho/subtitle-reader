@@ -82,6 +82,7 @@ struct CharacterVoiceTests {
         let suite = "CharacterVoiceTests-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        testBulkPlayback(defaults: defaults)
         library.save(to: defaults)
         library = CharacterLibrary.load(from: defaults)
         precondition(library.entry(for: line)?.status == .blocked)
@@ -249,5 +250,44 @@ struct CharacterVoiceTests {
         precondition(merged.entry(for: short)?.label == "Джейсо")
 
         print("GTA labels, voice routing, game profiles, persistence and replay passed.")
+    }
+
+    static func testBulkPlayback(defaults: UserDefaults) {
+        let jason = GameCharacter(id: "ru/джейсон", label: "Джейсон", language: .russian, example: "Сюда.",
+                                  status: .approved, voiceID: SubtitleSpeaker.aidar.rawValue,
+                                  aliases: ["Джей"], gender: .male)
+        let lucia = GameCharacter(id: "ru/лусия", label: "Лусия", language: .russian, example: "Пора.",
+                                  status: .approved, voiceID: SubtitleSpeaker.xenia.rawValue, playback: .muted,
+                                  aliases: ["Лу"], gender: .female)
+        let roxy = GameCharacter(id: "ru/рокси", label: "Рокси", language: .russian, example: "Беги.",
+                                 status: .approved, playback: .background)
+        let ignored = GameCharacter(id: "ru/шум", label: "Шум", language: .russian, example: "", status: .blocked)
+        let english = GameCharacter(id: "en/jason", label: "Jason", language: .english, example: "Go.")
+        let roster = CharacterRoster(characters: [jason, lucia, roxy, ignored, english], defaultVoices: [:])
+        var library = CharacterLibrary()
+        let game = library.profile
+        library.installRoster(roster, for: game)
+        library.installRoster(roster, for: "Other")
+        var expected = library.games
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let targets: Set<String> = [jason.id, lucia.id, ignored.id, "missing"]
+        let line = CharacterDialogue.parse("Джейсон: Сюда.")!
+        let modes: [(GameCharacter.Playback, GameCharacter.Playback?)] = [
+            (.foreground, .foreground), (.background, .background), (.muted, .muted), (.automatic, nil)
+        ]
+        for (mode, storedValue) in modes {
+            precondition(library.setPlayback(mode, ids: targets))
+            expected[game]?[jason.id]?.playback = storedValue
+            expected[game]?[lucia.id]?.playback = storedValue
+            precondition(!library.setPlayback(mode, ids: targets))
+            precondition(!library.setPlayback(.foreground, ids: []))
+            library.save(to: defaults)
+            library = CharacterLibrary.load(from: defaults)
+            precondition(try! encoder.encode(library.games) == encoder.encode(expected),
+                         "Only playback on the two selected characters in the active game may change")
+            precondition(library.canSpeak(line) == (mode != .muted))
+            precondition(library.canSpeak(line, backgroundEnabled: false) == (mode == .automatic || mode == .foreground))
+        }
     }
 }

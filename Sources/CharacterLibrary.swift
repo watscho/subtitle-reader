@@ -279,8 +279,21 @@ struct CharacterLibrary: Codable {
         games[profile]?[id]?.status = status
     }
 
-    mutating func setPlayback(_ playback: GameCharacter.Playback, id: String) {
-        games[profile]?[id]?.playback = playback == .automatic ? nil : playback
+    @discardableResult
+    mutating func setPlayback(_ playback: GameCharacter.Playback, id: String) -> Bool {
+        let value = playback == .automatic ? nil : playback
+        guard let entry = games[profile]?[id], entry.playback != value else { return false }
+        games[profile]?[id]?.playback = value
+        return true
+    }
+
+    @discardableResult
+    mutating func setPlayback(_ playback: GameCharacter.Playback, ids: Set<String>) -> Bool {
+        var changed = false
+        for id in ids where games[profile]?[id]?.status != .blocked {
+            if setPlayback(playback, id: id) { changed = true }
+        }
+        return changed
     }
 
     mutating func assign(_ speaker: SubtitleSpeaker?, id: String) {

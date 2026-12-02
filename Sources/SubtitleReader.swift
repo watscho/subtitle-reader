@@ -736,7 +736,13 @@ final class Reader: ObservableObject {
     }
 
     func setCharacterPlayback(_ playback: GameCharacter.Playback, id: String) {
-        characters.setPlayback(playback, id: id)
+        setCharacterPlayback(playback, ids: [id])
+    }
+
+    func setCharacterPlayback(_ playback: GameCharacter.Playback, ids: Set<String>) {
+        var library = characters
+        guard library.setPlayback(playback, ids: ids) else { return }
+        characters = library
         workspace.save(to: defaults)
         refreshCharacterPlayback()
     }

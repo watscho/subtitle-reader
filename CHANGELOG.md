@@ -2,6 +2,10 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
+## Unreleased
+
+- Characters can now share a playback setting. Select several names in the active profile and apply Auto, Foreground, Background, or Muted. Each character keeps their assigned voice.
+
 ## [1.4.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.4.0) · 2026-12-02
 
 ### Game profiles and characters
