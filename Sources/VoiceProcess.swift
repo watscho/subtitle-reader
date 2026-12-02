@@ -25,6 +25,33 @@ final class VoiceProcess {
         let ready: Bool?
     }
 
+    /// Some models return a complete utterance in a single JSON response. Decode it on the
+    /// pipe queue and deliver bounded PCM buffers to the main actor, including on a cache miss.
+    private final class OutputDecoder: @unchecked Sendable {
+        private var received = Data()
+
+        func append(_ data: Data, deliver: (Response) -> Void) {
+            received.append(data)
+            while let newline = received.firstIndex(of: 0x0A) {
+                let line = received[..<newline]
+                let response = try? JSONDecoder().decode(Response.self, from: line)
+                received.removeSubrange(...newline)
+                guard let response else { continue }
+                guard let pcm = response.pcm, !pcm.isEmpty else { deliver(response); continue }
+                let maximum = 16_384
+                for offset in stride(from: 0, to: pcm.count, by: maximum) {
+                    let end = min(offset + maximum, pcm.count)
+                    let packet = pcm.count <= maximum ? pcm : pcm.subdata(in: offset..<end)
+                    deliver(Response(id: response.id, pcm: packet, finished: false,
+                                     sampleRate: response.sampleRate, ready: response.ready))
+                }
+                if response.finished != false {
+                    deliver(Response(id: response.id, pcm: nil, finished: true, sampleRate: nil, ready: nil))
+                }
+            }
+        }
+    }
+
     private let backend: VoiceBackend
     private let installedModels: URL?
     private let developmentRuntime: URL
@@ -34,26 +61,29 @@ final class VoiceProcess {
         Self.resolveRuntime(for: backend, installedModels: installedModels, developmentRuntime: developmentRuntime)
     }
 
-    init(_ backend: VoiceBackend) {
-        self.backend = backend
-        installedModels = Self.installedModelsDirectory
+    convenience init(_ backend: VoiceBackend) {
         let bundle = Bundle.main
         let project = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-        if backend == .silero {
-            developmentRuntime = project.appendingPathComponent(".silero", isDirectory: true)
-        } else {
-            developmentRuntime = project.appendingPathComponent(".voice-models").appendingPathComponent(backend.rawValue, isDirectory: true)
-        }
+        let developmentRuntime = backend == .silero ? project.appendingPathComponent(".silero", isDirectory: true)
+            : project.appendingPathComponent(".voice-models").appendingPathComponent(backend.rawValue, isDirectory: true)
         let worker = backend == .silero ? "silero_worker" : "experimental_worker"
-        script = bundle.url(forResource: worker, withExtension: "py")
+        self.init(backend, installedModels: Self.installedModelsDirectory, developmentRuntime: developmentRuntime,
+                  script: bundle.url(forResource: worker, withExtension: "py"))
+    }
+
+    init(_ backend: VoiceBackend, installedModels: URL?, developmentRuntime: URL, script: URL?) {
+        self.backend = backend
+        self.installedModels = installedModels
+        self.developmentRuntime = developmentRuntime
+        self.script = script
     }
 
     private var process: Process?
     private var processRuntime: URL?
     private var input: FileHandle?
     private var output: FileHandle?
-    private var received = Data()
-    private var pending: (id: UUID, receive: (Event) -> Void)?
+    private var pending: (id: UUID, receive: (Event, @escaping () -> Void) -> Void)?
+    private var resumeOutput: (() -> Void)?
     private var timeout: DispatchWorkItem?
     private var ready = false
 
@@ -122,6 +152,36 @@ final class VoiceProcess {
         }
     }
 
+    /// The installer pins every distributed model revision and runtime dependency. Imported
+    /// Piper models have immutable voice UUIDs. Include the actual voice assets and worker
+    /// as well so custom references, model configurations and changes in delivery invalidate PCM.
+    func synthesisAssets(for speaker: SubtitleSpeaker) -> [URL] {
+        let runtime = runtime
+        var modelNames = Self.modelFiles(for: backend, language: speaker.language)
+        if backend == .piper {
+            modelNames += ["voices/\(speaker.rawValue)/model.onnx", "voices/\(speaker.rawValue)/model.onnx.json"]
+        }
+        var files = modelNames.map { runtime.appendingPathComponent($0) }
+        guard let script else { return files }
+        let resources = script.deletingLastPathComponent()
+        var names = ["install_voice_pack.sh"]
+        switch backend {
+        case .fish:
+            names += ["fish-reference.txt", "fish-\(speaker.rawValue.contains("_female_") ? "female" : "male")-ref.wav"]
+        case .voxcpm2 where speaker.language == .english:
+            names.append("voxcpm2-\(speaker.rawValue.contains("_female_") ? "female" : "male")-ref.wav")
+        case .qwen:
+            names += ["qwen-reference-sharp.txt", "qwen-reference-sharp.wav", "qwen-reference-tense.txt", "qwen-reference-tense.wav"]
+        default: break
+        }
+        files += [script] + names.map { resources.appendingPathComponent($0) }
+        return files
+    }
+
+    var deliveryWorker: (python: URL, script: URL)? {
+        script.map { (runtime.appendingPathComponent("venv/bin/python"), $0) }
+    }
+
     var isWarming: Bool { process?.isRunning == true && !ready }
     var isReady: Bool { process?.isRunning == true && ready }
 
@@ -145,18 +205,6 @@ final class VoiceProcess {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
 
-        outputHandle.readabilityHandler = { [weak self, weak process] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil }
-            DispatchQueue.main.async {
-                guard let self, let process, self.process === process else { return }
-                if data.isEmpty {
-                    self.closeProcess()
-                } else {
-                    self.receive(data)
-                }
-            }
-        }
 
         do {
             try process.run()
@@ -164,21 +212,46 @@ final class VoiceProcess {
             processRuntime = runtime
             self.input = input.fileHandleForWriting
             self.output = outputHandle
+            readOutput(outputHandle, from: process)
         } catch {
-            outputHandle.readabilityHandler = nil
+            try? outputHandle.close()
+        }
+    }
+
+    /// Read one packet at a time. A slow disk or full playback queue applies backpressure to
+    /// the worker's stdout pipe instead of accumulating closures and PCM on the main queue.
+    private func readOutput(_ handle: FileHandle, from process: Process) {
+        DispatchQueue(label: "SubtitleReader.VoiceOutput").async { [weak self, weak process] in
+            let decoder = OutputDecoder()
+            while true {
+                let data = handle.availableData
+                if data.isEmpty { break }
+                decoder.append(data) { response in
+                    let consumed = DispatchSemaphore(value: 0)
+                    DispatchQueue.main.async { [weak self, weak process] in
+                        guard let self, let process, self.process === process else { consumed.signal(); return }
+                        self.receive(response) { consumed.signal() }
+                    }
+                    consumed.wait()
+                }
+            }
+            DispatchQueue.main.async { [weak self, weak process] in
+                guard let self, let process, self.process === process else { return }
+                self.closeProcess()
+            }
         }
     }
 
     func request(id: UUID, text: String, speaker: SubtitleSpeaker, previousDialogue: String? = nil,
                  compactPauses: Bool = false,
-                 receive: @escaping (Event) -> Void) {
+                 receive: @escaping (Event, @escaping () -> Void) -> Void) {
         prewarm()
         let request = Request(id: id, text: text, speaker: speaker.rawValue,
                               previousDialogue: backend == .qwenDesign ? previousDialogue : nil,
                               compactPauses: compactPauses)
         guard availableSpeakers.contains(speaker), let input, process?.isRunning == true,
               var message = try? JSONEncoder().encode(request) else {
-            receive(.failed)
+            receive(.failed, {})
             return
         }
         message.append(0x0A)
@@ -203,47 +276,48 @@ final class VoiceProcess {
         DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: work)
     }
 
-    func cancel() {
+    func cancel(interruptImmediately: Bool = false) {
         let wasPending = pending != nil
         pending = nil
+        resumeOutput?()
+        resumeOutput = nil
         timeout?.cancel()
         timeout = nil
-        if wasPending, backend != .silero { closeProcess() }
+        if wasPending, interruptImmediately || backend != .silero { closeProcess() }
     }
 
     func unload() {
         closeProcess()
     }
 
-    private func receive(_ data: Data) {
-        received.append(data)
-        while let newline = received.firstIndex(of: 0x0A) {
-            let line = Data(received[..<newline])
-            received.removeSubrange(...newline)
-            guard let response = try? JSONDecoder().decode(Response.self, from: line) else { continue }
-            if response.ready == true { ready = true }
-            guard let pending, response.id == pending.id else { continue }
-            let isFinal = response.finished != false
-            if isFinal {
-                self.pending = nil
-                timeout?.cancel()
-                timeout = nil
-            } else {
-                startTimeout(for: pending.id)
+    private func receive(_ response: Response, consumed: @escaping () -> Void) {
+        if response.ready == true { ready = true }
+        guard let pending, response.id == pending.id else { consumed(); return }
+        timeout?.cancel()
+        timeout = nil
+        if let pcm = response.pcm, !pcm.isEmpty {
+            resumeOutput = consumed
+            let id = pending.id
+            pending.receive(.audio(pcm, sampleRate: response.sampleRate ?? 24000)) { [weak self] in
+                guard let self, self.pending?.id == id, let resume = self.resumeOutput else { return }
+                self.resumeOutput = nil
+                self.startTimeout(for: id)
+                resume()
             }
-            if let pcm = response.pcm { pending.receive(.audio(pcm, sampleRate: response.sampleRate ?? 24000)) }
-            if isFinal {
-                pending.receive(response.finished == true || response.pcm != nil ? .finished : .failed)
-            }
+        } else {
+            consumed()
+            self.pending = nil
+            pending.receive(response.finished == true ? .finished : .failed, {})
         }
     }
 
     private func closeProcess() {
         let pending = pending
         self.pending = nil
+        resumeOutput?()
+        resumeOutput = nil
         timeout?.cancel()
         timeout = nil
-        output?.readabilityHandler = nil
         try? input?.close()
         if let process, process.isRunning { process.terminate() }
         process = nil
@@ -251,7 +325,6 @@ final class VoiceProcess {
         ready = false
         input = nil
         output = nil
-        received.removeAll()
-        pending?.receive(.failed)
+        pending?.receive(.failed, {})
     }
 }

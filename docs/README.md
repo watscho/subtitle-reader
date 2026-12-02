@@ -13,6 +13,8 @@
 | Что входит в каждую версию и как сравнивали скорость моделей | [Changelog и замеры голосов](../CHANGELOG.md) |
 | Какие этапы и критерии согласованы для OCR и массовой озвучки | [План и результат проверки](superpowers/plans/2026-12-02-remote-play-ocr-character-playback.md) |
 
+[Библиотека игрового профиля, импорт TSV, перенос и проверка на игровых кадрах](dialogue-library.md)
+
 ## Где искать реализацию
 
 - **Захват и OCR.** [SubtitleCapture.swift](../Sources/SubtitleCapture.swift) обрабатывает кадры и запускает Vision. [RemotePlayFrames.swift](../Sources/RemotePlayFrames.swift) содержит обработку кадров Remote Play. [SubtitleGate.swift](../Sources/SubtitleGate.swift) отвечает за подтверждение текста.

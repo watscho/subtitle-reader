@@ -17,6 +17,7 @@ struct SubtitleGate {
     }
 
     private struct SpokenRow {
+        var occurrenceID: UUID
         var speakerKey: String?
         let detectedLabel: String?
         let language: AppLanguage
@@ -26,7 +27,8 @@ struct SubtitleGate {
         var latest: String
         var missedFrames = 0
 
-        init(_ row: Candidate) {
+        init(_ row: Candidate, occurrenceID: UUID = UUID()) {
+            self.occurrenceID = occurrenceID
             speakerKey = row.speakerKey
             detectedLabel = row.line.detectedSpeakerLabel
             language = row.line.language
@@ -126,6 +128,7 @@ struct SubtitleGate {
 
     private var previousRows: [Candidate] = []
     private var spokenRows: [SpokenRow] = []
+    private var unsignedBlock: (id: UUID, keys: [String])?
     private var lastLanguage: AppLanguage?
     private var lastObjective: String?
     private static let leadingInterjection = #"^([аеёиоуыэюяaeiou])(?:[-‑]\p{L}){1,3}[-‑]\1[.!?,…\s]+(?=\p{L})"#
@@ -237,22 +240,61 @@ struct SubtitleGate {
                 addition.detectedSpeakerLabel = row.line.detectedSpeakerLabel
                 addition.originalCaption = row.line.caption
                 addition.isNPCInteraction = spokenRows[index].isNPCInteraction
-                spokenRows[index] = SpokenRow(row)
+                addition.occurrenceID = spokenRows[index].occurrenceID
+                addition.language = row.line.language
+                addition.fullDialogue = row.line.text
+                addition.precedingRow = String(row.line.text[..<tail.startIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
+                spokenRows[index] = SpokenRow(row, occurrenceID: spokenRows[index].occurrenceID)
                 newRows.append(addition)
                 continue
             }
             guard replacesObjective || !spokenRows.contains(where: { $0.matches(row) }) else { continue }
-            spokenRows.append(SpokenRow(row))
-            newRows.append(row.line)
+            let spoken = SpokenRow(row)
+            spokenRows.append(spoken)
+            var line = row.line
+            line.occurrenceID = spoken.occurrenceID
+            newRows.append(line)
         }
         if let first = newRows.first { lastLanguage = first.language }
-        // Two dialogue rows can be one wrapped sentence. An objective is spoken separately.
-        if newRows.count > 1, newRows.allSatisfy({ !$0.isObjective && $0.speakerLabel == nil }),
-           var wrapped = SubtitleLine(text: newRows.map(\.text).joined(separator: "\n")) {
-            wrapped.isNPCInteraction = newRows.first?.isNPCInteraction
-            newRows = [wrapped]
-        }
+        joinUnsignedRows(in: &newRows, confirmed: confirmed)
         return SubtitleFrame(hasDialogue: hasDialogue, subtitles: newRows)
+    }
+
+    private mutating func joinUnsignedRows(in output: inout [SubtitleLine], confirmed: [Candidate]) {
+        guard let start = output.firstIndex(where: { !$0.isObjective && $0.speakerLabel == nil }) else { return }
+        let fresh = output[start...].prefix { !$0.isObjective && $0.speakerLabel == nil }
+        let ids = Set(fresh.compactMap(\.occurrenceID))
+        let visible = confirmed.prefix { !$0.isObjective && $0.speakerKey == nil }
+        let keys = visible.map(\.key)
+        let prefix: Int
+        let id: UUID
+        if let block = unsignedBlock, keys.count == block.keys.count + fresh.count,
+           keys.starts(with: block.keys), spokenRows.contains(where: { $0.occurrenceID == block.id }),
+           visible.suffix(fresh.count).map(\.line.text) == fresh.map(\.text) {
+            prefix = block.keys.count
+            id = block.id
+        } else {
+            prefix = 0
+            guard let first = fresh.first?.occurrenceID else { return }
+            id = first
+        }
+        guard var line = SubtitleLine(text: fresh.map(\.text).joined(separator: "\n")) else { return }
+        line.isNPCInteraction = fresh.first?.isNPCInteraction
+        line.occurrenceID = id
+        if prefix > 0 {
+            line.precedingRow = visible.prefix(prefix).map(\.line.text).joined(separator: "\n")
+            line.fullDialogue = visible.map(\.line.text).joined(separator: "\n")
+            line.originalCaption = visible.map(\.line.caption).joined(separator: "\n")
+            if let full = SubtitleLine(text: line.fullDialogue!) { line.language = full.language }
+        } else {
+            line.originalCaption = fresh.map(\.caption).joined(separator: "\n")
+        }
+        for index in spokenRows.indices where ids.contains(spokenRows[index].occurrenceID) {
+            spokenRows[index].occurrenceID = id
+        }
+        let parts = prefix > 0 ? keys : fresh.map { Self.normalized($0.text[...]) }
+        unsignedBlock = (id, parts)
+        output.replaceSubrange(start..<(start + fresh.count), with: [line])
     }
 
     private static func normalized(_ text: Substring) -> String {

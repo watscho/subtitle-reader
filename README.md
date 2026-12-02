@@ -5,7 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download for Mac</a> · <a href="https://github.com/watscho/subtitle-reader/releases/latest">Release notes</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Inspired by the launch of GTA VI
 
@@ -17,7 +17,7 @@ Use it with **GTA VI through PS Remote Play** or another game visible on your Ma
 
 PS Remote Play video can look blurry or heavily compressed, especially when the connection is unstable. Small letters may be misread or missed entirely. **If the game has a subtitle size setting, choose a larger size.** Then check the preview in Subtitle Reader and redraw the capture region if the larger text extends outside it.
 
-In **Characters… → Settings**, enable **PS Remote Play OCR** to let the reader try an extra recognition pass on difficult subtitle crops. The setting is saved with the game’s profile. [OCR comparison](docs/remote-play-ocr.md)
+On a fresh installation, the built-in **GTA VI** profile opens in Game mode with **PS Remote Play OCR** enabled. The dialogue library comes with Russian and English subtitles, speaker names and verified associations. Select your PS Remote Play window and mark the subtitle area on your Mac. You can change the OCR option for each game in **Characters… → Settings**. [OCR comparison](docs/remote-play-ocr.md)
 
 ## Watch movies without a Russian dub
 
@@ -92,7 +92,7 @@ Install the Xcode Command Line Tools and build the app:
 ./build.sh
 ```
 
-The development app is built at `build/Subtitle Reader.app`. Run `./package.sh` to make the disk image.
+The development app is built at `build/Subtitle Reader.app`. The release DMG includes the verified catalogue from `.release-assets/GTA VI.srprofile`. Prepare it with `Tools/prepare-gta-profile.sh` before running `./package.sh` to update `build/Subtitle Reader.dmg`.
 
 For project status, source locations, and verification commands, see the [development documentation](docs/README.md).
 

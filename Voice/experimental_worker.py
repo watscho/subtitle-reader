@@ -620,7 +620,14 @@ def serve(runtime, backend):
 if __name__ == "__main__":
     os.environ["HF_HUB_OFFLINE"] = "1"
     directory = Path(sys.argv[1]).resolve()
-    if sys.argv[2] == "design":
+    if sys.argv[2] == "delivery":
+        # No model is loaded. A cached neutral reading can serve different scenes
+        # whenever the same rules used by synthesis choose its ordinary delivery.
+        request = json.load(sys.stdin)
+        text = " ".join(request["text"].split())
+        scene = scene_delivery(text, request.get("previousDialogue"))
+        print("" if scene == qwen_design_delivery(text) else scene)
+    elif sys.argv[2] == "design":
         design_reference(directory)
     elif sys.argv[2] == "check-piper":
         check_piper(directory, sys.argv[3])

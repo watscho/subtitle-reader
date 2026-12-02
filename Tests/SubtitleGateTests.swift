@@ -42,6 +42,21 @@ struct SubtitleGateTests {
         let addition = wrapped.readFrame(full, detectSpeakers: true, readNPCName: gone).subtitles
         precondition(addition.first?.text == "Говори." && addition.first?.isNPCInteraction == true)
 
+        var anonymous = SubtitleGate()
+        func confirm(_ text: String) -> [SubtitleLine] {
+            _ = anonymous.readFrame(text, detectSpeakers: true)
+            return anonymous.readFrame(text, detectSpeakers: true).subtitles
+        }
+        let firstPart = confirm("We should leave")
+        let middlePart = confirm("We should leave\nbefore it gets")
+        let lastPart = confirm("We should leave\nbefore it gets\ndark outside.")
+        precondition(firstPart.count == 1 && firstPart[0].occurrenceID != nil)
+        precondition(middlePart.first?.occurrenceID == firstPart[0].occurrenceID && middlePart.first?.text == "before it gets")
+        precondition(lastPart.first?.occurrenceID == firstPart[0].occurrenceID && lastPart.first?.text == "dark outside.")
+        precondition(lastPart.first?.fullDialogue == "We should leave\nbefore it gets\ndark outside.")
+        for _ in 0..<6 { _ = anonymous.readFrame("") }
+        precondition(confirm("We should leave").first?.occurrenceID != firstPart[0].occurrenceID)
+
         var aliases = SubtitleGate(characterAliases: [.english: ["tourist": "Visitor"]])
         let english = "Tourist: Hello!"
         _ = aliases.readFrame(english, detectSpeakers: true, readNPCName: { "TOURIST L2" })

@@ -27,6 +27,7 @@ struct CharacterVoiceTests {
 
     static func main() {
         checkPriorityReplies()
+        checkVoiceOptions()
         var gate = SubtitleGate()
         let jason = "Джейсон: Испугался."
         let locals = "Местные жители: Привет. Чего надо?"
@@ -72,15 +73,16 @@ struct CharacterVoiceTests {
         _ = movie.readFrame(frame)
         precondition(movie.readFrame(frame).subtitles.first?.text == frame)
 
-        let voices: [SubtitleSpeaker] = [.qwenDesignRussian, .qwenDesignMaleRussian, .fishMaleRU, .aidar]
+        let voices: [SubtitleSpeaker] = [.fishMaleRU, .aidar, .qwenDesignRussian, .qwenDesignMaleRussian]
         var library = CharacterLibrary()
-        let fallback = voices[0]
+        let fallback = SubtitleSpeaker.qwenDesignRussian
         var line = pair[0]
         line.characterProfile = library.profile
         let lucia = expanded[0]
         precondition(library.discover(line) && library.discover(lucia) && library.discover(pair[1]))
         precondition(!library.discover(CharacterDialogue.parse("ДЖЕЙСОН: Сюда!")!))
-        precondition(library.voice(for: line, available: voices, fallback: fallback) == .qwenDesignMaleRussian)
+        precondition(library.voice(for: line, available: voices, fallback: fallback) == .qwenDesignMaleRussian,
+                     "Auto must prefer VoiceDesign even when another compatible voice is listed first")
         precondition(library.voice(for: lucia, available: voices, fallback: nil) == .qwenDesignRussian)
         precondition(library.voice(for: pair[1], available: voices, fallback: fallback) == fallback)
         for name in ["Alex", "Саша", "Работники", "Местные жители", "Unlisted"] {
@@ -328,6 +330,8 @@ struct CharacterVoiceTests {
         let game = library.profile
         library.installRoster(roster, for: game)
         library.installRoster(roster, for: "Other")
+        let name = CharacterFilters(characterID: lucia.id)
+        precondition(name.matches(lucia, library: library) && !name.matches(jason, library: library))
         var expected = library.games
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
@@ -349,5 +353,40 @@ struct CharacterVoiceTests {
             precondition(library.canSpeak(line) == (mode != .muted))
             precondition(library.canSpeak(line, backgroundEnabled: false) == (mode == .automatic || mode == .foreground))
         }
+    }
+
+    private static func checkVoiceOptions() {
+        let custom = SubtitleSpeaker(rawValue: "custom", title: "Custom", language: .russian, backend: .piper)
+        let voices: [SubtitleSpeaker] = [.voxFemaleRU, .voxMaleRU, .qwenDesignRussian, .qwenDesignMaleRussian,
+                                         .heart, .qwenDesignEnglish, custom]
+        var library = CharacterLibrary()
+        let game = library.profile
+        let andy = GameCharacter(id: "ru/энди", label: "Энди", language: .russian, example: "",
+                                 status: .approved, voiceID: SubtitleSpeaker.voxMaleRU.rawValue)
+        library.installRoster(CharacterRoster(characters: [andy], defaultVoices: [:]), for: game)
+        precondition(library.voiceOptions(for: andy, in: game, available: voices) ==
+                     [.voxFemaleRU, .voxMaleRU, .qwenDesignRussian, .qwenDesignMaleRussian, custom])
+
+        library.setGender(.female, id: andy.id)
+        let female = library.games[game]![andy.id]!
+        precondition(library.voiceOptions(for: female, in: game, available: voices) == [.voxFemaleRU, .qwenDesignRussian])
+        precondition(library.voice(for: female, in: game, available: voices, fallback: nil) == .voxMaleRU,
+                     "Filtering the menu keeps a prior explicit assignment")
+        library.assign(nil, id: andy.id)
+        let automatic = library.games[game]![andy.id]!
+        precondition(library.voice(for: automatic, in: game, available: voices, fallback: nil) == .qwenDesignRussian)
+        precondition(library.automaticVoice(.female, language: .english, available: voices) == .qwenDesignEnglish)
+        precondition(library.automaticVoice(.female, language: .russian, available: [.voxFemaleRU]) == .voxFemaleRU)
+
+        library.setDefault(.voxFemaleRU, language: .russian, gender: .female)
+        precondition(library.voice(for: automatic, in: game, available: voices, fallback: nil) == .voxFemaleRU)
+        library.assign(.qwenDesignRussian, id: andy.id)
+        let personal = library.games[game]![andy.id]!
+        precondition(library.voice(for: personal, in: game, available: voices, fallback: nil) == .qwenDesignRussian)
+
+        library.assign(custom, id: andy.id)
+        let customOwner = library.games[game]![andy.id]!
+        precondition(library.voiceOptions(for: customOwner, in: game, available: voices) == [.voxFemaleRU, .qwenDesignRussian])
+        precondition(library.voice(for: customOwner, in: game, available: voices, fallback: nil) == custom)
     }
 }

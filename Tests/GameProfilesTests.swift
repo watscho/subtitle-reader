@@ -7,6 +7,20 @@ struct GameProfilesTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
+        var firstLaunch = GameWorkspace.load(from: defaults)
+        let starter = firstLaunch.active
+        precondition(firstLaunch.profiles.count == 1 && starter.name == "GTA VI" && starter.recognitionPreset == "GTA VI")
+        precondition(starter.mode == .game && starter.prioritizeCast && starter.remotePlay,
+                     "A fresh GTA VI profile should be ready for PS Remote Play")
+        let starterCharacters = firstLaunch.characters.roster(for: starter.rosterKey).characters
+        precondition(starterCharacters.filter { $0.language == .russian && $0.status == .approved }.count == 9)
+        precondition(starterCharacters.filter { $0.language == .english && $0.status == .approved }.count == 9)
+        precondition(starter.capture == nil && GameWorkspace.load(from: defaults).active.id == starter.id)
+        firstLaunch.active.remotePlay = false
+        firstLaunch.save(to: defaults)
+        precondition(!GameWorkspace.load(from: defaults).active.remotePlay)
+        defaults.removePersistentDomain(forName: suite)
+
         let oldData = """
         {"profile":"GTA VI","games":{"GTA VI":{"ru/джейсон":{"id":"ru/джейсон","label":"Джейсон",
         "language":"ru","example":"Беги!","status":"approved","voiceID":"fish_male_ru","playback":"muted",
@@ -99,6 +113,6 @@ struct GameProfilesTests {
                                                from: Data(#"{"fractions":[[1.1,0],[0.2,0.2]]}"#.utf8))
         withNPC.npcRegion = invalid
         precondition(!GameCapture.window(withNPC).isValid)
-        print("Game profiles: migration, independent settings, rename, copy, reopen, subtitle and NPC areas passed")
+        print("Game profiles: GTA VI first launch, migration, independent settings, rename, copy, reopen, subtitle and NPC areas passed")
     }
 }

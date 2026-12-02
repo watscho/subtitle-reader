@@ -16,7 +16,9 @@ In Game mode, **Warming up…** appears when the app opens. **Ready** means reco
 
 ## GTA VI starter cast
 
-The built-in GTA VI profile includes nine characters in Russian and English. Open **Characters…** and choose **Approved** to see them. Short subtitle labels such as “Jason” and “Roxy” and their full names route to the same character within each language. Each uses the default male or female voice until you assign a personal voice. Updating an existing profile keeps your voice choices, approval decisions and muted characters. The reader continues to collect new names during play. [Rockstar character profiles](https://www.rockstargames.com/VI/only-in-leonida/jason) · [Rockstar credits](https://www.rockstargames.com/VI/credits)
+GTA VI is selected on first launch in Game mode with **PS Remote Play OCR** and **Prioritize character dialogue** enabled. The release DMG includes the Russian and English TSVs, 109 names in both languages and verified character associations. Open **Dialogue library** to browse the indexed subtitles immediately. Choose a capture source and subtitle area on your Mac. You can add more dialogue sources through **Dialogue library → Import TSV…**. Session history and generated audio are stored locally as you play.
+
+Nine starter characters appear under **Characters… → Approved**. Additional names from the built-in catalogue are available under **New**. Short subtitle labels such as “Jason” and “Roxy” and their full names route to the same character within each language. Each uses the default male or female voice until you assign a personal voice. Updating an existing profile keeps your voice choices, approval decisions and muted characters. The reader continues to collect new names during play. [Rockstar character profiles](https://www.rockstargames.com/VI/only-in-leonida/jason) · [Rockstar credits](https://www.rockstargames.com/VI/credits)
 
 ## Speaker labels and routing
 

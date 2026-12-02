@@ -6,7 +6,12 @@ final class SubtitleVoice {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let pitch = AVAudioUnitTimePitch()
-    private let processes = Dictionary(uniqueKeysWithValues: VoiceBackend.allCases.map { ($0, VoiceProcess($0)) })
+    private let processes: [VoiceBackend: VoiceProcess]
+    private lazy var synthesis: DialogueAudioSynthesis = {
+        let synthesis = DialogueAudioSynthesis(processes: processes)
+        synthesis.onIdle = { [weak self] in self?.unloadUnusedProcesses() }
+        return synthesis
+    }()
     private let gain = AVAudioUnitEQ(numberOfBands: 3)
     private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
         componentType: kAudioUnitType_Effect,
@@ -67,12 +72,13 @@ final class SubtitleVoice {
     }
 
     private func unloadUnusedProcesses() {
-        for (backend, process) in processes where backend != activeBackend && backend != recentCharacterBackend && !selectedBackends.contains(backend) {
+        for (backend, process) in processes where backend != activeBackend && backend != synthesis.activeBackend && backend != recentCharacterBackend && !selectedBackends.contains(backend) {
             process.unload()
         }
     }
 
-    init() {
+    init(processes: [VoiceBackend: VoiceProcess]? = nil) {
+        self.processes = processes ?? Dictionary(uniqueKeysWithValues: VoiceBackend.allCases.map { ($0, VoiceProcess($0)) })
         // Gentle presence EQ used in the approved low male Fish samples.
         for (band, frequency, bandwidth, level) in [(0, Float(310), Float(1.53), Float(-0.9)),
                                                      (1, Float(2300), Float(1.61), Float(1.35))] {
@@ -111,8 +117,10 @@ final class SubtitleVoice {
 
     func speak(_ text: String, speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double,
                previousDialogue: String? = nil, compactPauses: Bool = false, background: Bool = false,
+               cacheDirectory: URL? = nil,
                onFirstBuffer: ((_ receivedAt: TimeInterval, _ scheduledAt: TimeInterval) -> Void)? = nil,
                completion: @escaping (BilingualText?) -> Void) {
+        if isSpeaking { stop() }
         setBackground(background, settings: settings)
         scheduledSeconds = 0
         buffersInFlight = 0
@@ -131,18 +139,18 @@ final class SubtitleVoice {
         naturalPlaybackRate = speaker.naturalPlaybackRate
         self.completion = completion
         updatePlaybackSpeed(speed)
-        guard let process = processes[speaker.backend] else {
-            fail(Self.synthesisError(speaker.backend))
-            return
-        }
-        process.request(id: id, text: text, speaker: speaker, previousDialogue: previousDialogue,
-                        compactPauses: compactPauses) { [weak self] event in
+        let request = DialogueAudioRequest(text: text, speaker: speaker,
+                                           previousDialogue: previousDialogue, compactPauses: compactPauses)
+        synthesis.speak(request, in: cacheDirectory, capacity: { [weak self] in
+            guard let self else { return false }
+            return self.phraseID == id && self.buffersInFlight < 3
+        }) { [weak self] event in
             guard let self, self.phraseID == id else { return }
             switch event {
             case .audio(let data, let sampleRate):
                 let firstPCM = self.scheduledSeconds == 0 ? ProcessInfo.processInfo.systemUptime : nil
                 guard let buffer = Self.decodePCM(data, sampleRate: sampleRate) else {
-                    self.fail(Self.synthesisError(speaker.backend))
+                    self.fail(DialogueAudioSynthesis.synthesisError(speaker.backend))
                     return
                 }
                 self.play(buffer, id: id)
@@ -151,22 +159,23 @@ final class SubtitleVoice {
                 }
             case .finished:
                 guard self.scheduledSeconds > 0 else {
-                    self.fail(Self.synthesisError(speaker.backend))
+                    self.fail(DialogueAudioSynthesis.synthesisError(speaker.backend))
                     return
                 }
                 self.synthesisFinished = true
                 self.finishIfPlayed()
             case .failed:
-                self.fail(Self.synthesisError(speaker.backend))
+                self.fail(DialogueAudioSynthesis.synthesisError(speaker.backend))
             }
         }
     }
 
-    private static func synthesisError(_ backend: VoiceBackend) -> BilingualText {
-        let name = backend.title
-        return BilingualText("\(name) could not read the subtitle. Try again.",
-                             "\(name) не смог озвучить субтитры. Попробуй ещё раз.")
+    func prepareAudio(_ requests: [DialogueAudioRequest], in directory: URL,
+                      progress: @escaping (Int, Int) -> Void, completion: @escaping (BilingualText?) -> Void) {
+        synthesis.prepare(requests, in: directory, progress: progress, completion: completion)
     }
+
+    func cancelAudioPreparation() { synthesis.cancelPreparation() }
 
     private static func decodePCM(_ data: Data, sampleRate: Double) -> AVAudioPCMBuffer? {
         let sampleSize = MemoryLayout<Int16>.stride
@@ -187,7 +196,7 @@ final class SubtitleVoice {
         phraseID = nil
         completion = nil
         recentCharacterBackend = nil
-        if let activeBackend { processes[activeBackend]?.cancel() }
+        synthesis.endLive()
         activeBackend = nil
         player.stop()
         engine.stop()
@@ -203,6 +212,7 @@ final class SubtitleVoice {
                 DispatchQueue.main.async {
                     guard let self, self.phraseID == id else { return }
                     self.buffersInFlight -= 1
+                    self.synthesis.pump()
                     self.finishIfPlayed()
                 }
             }
@@ -220,6 +230,7 @@ final class SubtitleVoice {
         completion = nil
         activeBackend = nil
         player.stop()
+        synthesis.endLive()
         unloadUnusedProcesses()
         callback?(nil)
     }

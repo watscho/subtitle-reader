@@ -47,16 +47,16 @@ struct SubtitleReaderApp: App {
                 HStack {
                     Button(language.text("Start", "Старт")) { reader.startSelectedCapture() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!reader.hasVoices || !reader.hasCaptureSelection || reader.isBusy || reader.isRunning)
+                        .disabled(!reader.hasCaptureSelection || reader.isBusy || reader.isRunning)
                     Button(language.text("Screen region", "Область экрана")) {
                         reader.selectRegion()
                     }
-                    .disabled(!reader.hasVoices || reader.isBusy)
+                    .disabled(reader.isBusy)
                     Button(language.text("Window…", "Окно…")) {
                         showsWindowPicker = reader.requestCaptureAccess()
                     }
                     .help(language.text("Choose an application window", "Выбрать окно приложения"))
-                    .disabled(!reader.hasVoices || reader.isBusy)
+                    .disabled(reader.isBusy)
                     Button(language.text("Stop", "Стоп")) { reader.stop() }
                         .disabled(!reader.isRunning && !reader.isPreparingCapture)
                     Button(reader.replayButtonTitle) { reader.repeatLastSubtitle() }
@@ -325,12 +325,18 @@ final class Reader: ObservableObject {
     }
 
     @Published private(set) var status = BilingualText("Draw a box around the subtitles.", "Выдели на экране только полосу субтитров.")
-    @Published private(set) var interfaceLanguage = AppLanguage.load()
+    @Published private(set) var interfaceLanguage: AppLanguage
     @Published private(set) var subtitle = ""
     @Published private(set) var isBusy = false
     @Published private(set) var isRunning = false
     @Published private(set) var isPreparingCapture = false
     @Published private var workspace: GameWorkspace
+    @Published private(set) var dialogueRevision = 0
+    private(set) var dialoguePreparation = DialoguePreparation()
+    let dialogueFiles: ProfileDialogueFiles
+    private var preparationID: UUID?
+    private var recoveredDialogueID: UUID?
+    private var importingDialogue = Set<UUID>()
     @Published var needsSource = false
     @Published private(set) var isPickingSource = false
     private var restartingCapture = false
@@ -355,7 +361,7 @@ final class Reader: ObservableObject {
     private let defaults: UserDefaults
     private let warmVoices: Bool
     private let selector = RegionSelector()
-    private let voice = SubtitleVoice()
+    private let voice: SubtitleVoice
     private var stream: SCStream?
     private var capture: SubtitleCapture?
     private var preparedRecognition: Task<SubtitleCapture.PreparedRecognition?, Never>?
@@ -647,6 +653,10 @@ final class Reader: ObservableObject {
     func selectGame(_ id: UUID) {
         guard id != activeGame.id, !isPickingSource, gameProfiles.contains(where: { $0.id == id }) else { return }
         let resume = isRunning || restartingCapture
+        dialoguePreparation.cancel()
+        voice.cancelAudioPreparation()
+        preparationID = nil
+        dialoguePreparation = DialoguePreparation()
         stop(prepareForNextStart: false)
         preparedRecognition?.cancel()
         preparedRecognition = nil
@@ -708,11 +718,11 @@ final class Reader: ObservableObject {
         prewarmVoices()
     }
 
-    func importGameCopy(_ template: GameProfile, roster: CharacterRoster) {
+    func importGameCopy(_ template: GameProfile, roster: CharacterRoster, id: UUID = UUID()) {
         guard !isPickingSource, template.isValid, template.rule.isValid else { return }
         var copy = template
         copy.requiresSourceConfirmation = copy.capture != nil
-        let game = workspace.add(copy)
+        let game = workspace.add(copy, id: id)
         characters.installRoster(roster, for: game.rosterKey)
         selectGame(game.id)
     }
@@ -736,7 +746,14 @@ final class Reader: ObservableObject {
     }
 
     func mergeCharacter(_ sourceID: String, into targetID: String) {
-        guard characters.merge(sourceID, into: targetID) else { return }
+        var merged = characters
+        guard merged.merge(sourceID, into: targetID) else { return }
+        do {
+            let store = try dialogueStore(for: activeGame.id)
+            try dialogueFiles.writes.sync { try store.mergeCharacter(sourceID, into: targetID) }
+        } catch { reportDialogueError(error); return }
+        characters = merged
+        dialogueLibraryDidChange(profileID: activeGame.id)
         workspace.save(to: defaults)
         capture?.updateCharacterAliases(characters.speakerAliases())
         refreshCharacterPlayback()
@@ -754,11 +771,27 @@ final class Reader: ObservableObject {
         prewarmVoices()
     }
 
-    init(defaults: UserDefaults = .standard, warmVoices: Bool = true) {
+    init(defaults: UserDefaults = .standard, warmVoices: Bool = true, libraryRoot: URL? = nil, voice: SubtitleVoice? = nil,
+         bundledCatalogue: URL? = GameProfilePackage.bundledGTA) {
+        self.voice = voice ?? SubtitleVoice()
+        interfaceLanguage = AppLanguage.load(from: defaults)
+        self.dialogueFiles = ProfileDialogueFiles(root: libraryRoot ?? URL.applicationSupportDirectory
+            .appending(path: "Subtitle Reader/Dialogue Libraries", directoryHint: .isDirectory))
         self.defaults = defaults
         self.warmVoices = warmVoices
-        workspace = GameWorkspace.load(from: defaults, importedSpeakers: voice.availableSpeakers.filter { $0.backend == .piper })
+        workspace = GameWorkspace.load(from: defaults, importedSpeakers: self.voice.availableSpeakers.filter { $0.backend == .piper },
+                                       bundledCatalogueAvailable: bundledCatalogue != nil)
         queue = SubtitleQueue(mode: activeGame.mode)
+        if let bundledCatalogue, let id = workspace.pendingBundledCatalogue {
+            do {
+                let roster = try GameProfilePackage.installBundledCatalogue(from: bundledCatalogue,
+                                                                            to: dialogueFiles.directory(for: id))
+                workspace.finishBundledCatalogue(roster: roster)
+                workspace.save(to: defaults)
+            } catch {
+                reportDialogueError(error)
+            }
+        }
         reloadProfileVoices()
         if warmVoices { replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() } }
         prewarmVoices()
@@ -774,7 +807,7 @@ final class Reader: ObservableObject {
     }
 
     func startSelectedCapture() {
-        guard hasVoices, let selection = activeGame.capture, !isBusy, !isRunning else { return }
+        guard let selection = activeGame.capture, !isBusy, !isRunning else { return }
         guard !activeGame.requiresSourceConfirmation else { promptForSource(); return }
         restartingCapture = true
         let token = sessionID
@@ -790,7 +823,7 @@ final class Reader: ObservableObject {
     }
 
     func selectRegion() {
-        guard hasVoices, !isBusy, requestCaptureAccess() else { return }
+        guard !isBusy, requestCaptureAccess() else { return }
         beginSelection(BilingualText("Draw a box around the subtitles.", "Выдели полосу субтитров на экране."))
         let previousRegion: SavedRegion?
         if case .display(let saved) = activeGame.capture { previousRegion = saved }
@@ -819,7 +852,7 @@ final class Reader: ObservableObject {
     }
 
     func selectWindow(_ window: SCWindow) {
-        guard hasVoices, !isBusy else { return }
+        guard !isBusy else { return }
         beginSelection(BilingualText("Opening the window preview…", "Открываю предпросмотр окна…"))
         Task { [self] in
             do {
@@ -919,7 +952,7 @@ final class Reader: ObservableObject {
 
     func setInterfaceLanguage(_ language: AppLanguage) {
         interfaceLanguage = language
-        language.save()
+        language.save(to: defaults)
     }
 
     func setReadingMode(_ mode: ReadingMode) {
@@ -1138,24 +1171,34 @@ final class Reader: ObservableObject {
         if let preview { Task { try? await preview.stream.stopCapture() } }
     }
 
-    private func receive(_ frame: SubtitleFrame, at time: TimeInterval) {
+    func receive(_ frame: SubtitleFrame, at time: TimeInterval) {
         queue.observeDialogue(frame.hasDialogue, at: time, backgroundRole: backgroundPriority)
         guard !frame.subtitles.isEmpty else { return }
-        subtitle = frame.subtitles.map(\.caption).joined(separator: "\n")
+        var captions = [String]()
         for captured in frame.subtitles {
             var dialogue = captured
+            var character: GameCharacter?
             if captured.speakerLabel != nil {
                 if queue.mode == .game {
                     dialogue.characterProfile = characters.profile
-                    if let character = characters.entry(for: dialogue) {
-                        dialogue.speakerLabel = character.label
-                    } else if characters.discover(dialogue) {
+                    character = characters.entry(for: dialogue)
+                    if (character == nil || character?.isHidden == true), characters.discover(dialogue) {
                         workspace.save(to: defaults)
+                        character = characters.entry(for: dialogue)
                     }
-                    guard canSpeak(dialogue) else { continue }
+                    if let character { dialogue.speakerLabel = character.label }
                 }
-                if queue.mode != .game || characters.entry(for: dialogue)?.status == .blocked {
-                    dialogue = SubtitleLine(text: CharacterDialogue.speechText(captured.caption)) ?? captured
+            }
+            if !dialogue.isObjective {
+                dialogue = collectDialogue(dialogue, character: character)
+            }
+            captions.append(dialogue.caption)
+            guard canSpeak(dialogue) else { continue }
+            if captured.speakerLabel != nil && (queue.mode != .game || character?.status == .blocked) {
+                dialogue.speakerLabel = nil
+                dialogue.detectedSpeakerLabel = nil
+                if dialogue.text == captured.text {
+                    dialogue.text = CharacterDialogue.speechText(captured.caption)
                 }
             }
             let line = scene.observe(dialogue, at: time)
@@ -1167,6 +1210,7 @@ final class Reader: ObservableObject {
             }
             queue.append(line, observedAt: time)
         }
+        subtitle = captions.joined(separator: "\n")
         guard queue.hasPending else { return }
         if voice.isSpeaking {
             startQueueMonitor()
@@ -1259,6 +1303,7 @@ final class Reader: ObservableObject {
                     speed: currentPlaybackSpeed(for: speaker.backend), previousDialogue: item?.subtitle.previousDialogue,
                     compactPauses: queue.mode == .game,
                     background: item.map { characters.isBackgroundRole($0.subtitle) } ?? previewInBackground,
+                    cacheDirectory: item?.subtitle.isObjective == false ? dialogueFiles.audio(for: activeGame.id) : nil,
                     onFirstBuffer: { receivedAt, scheduledAt in
             guard let item, !item.isReplay else { return }
             let captureMS = Int((item.enqueuedAt - item.observedAt) * 1000)
@@ -1280,5 +1325,265 @@ final class Reader: ObservableObject {
                 self.resetPace()
             }
         }
+    }
+}
+
+extension Reader {
+    func dialogueStore(for profileID: UUID) throws -> DialogueStore {
+        let store = try dialogueFiles.store(for: profileID)
+        if recoveredDialogueID != profileID {
+            try recoverImportedCharacters(store, profileID: profileID)
+            recoveredDialogueID = profileID
+        }
+        return store
+    }
+
+    func dialogueLibraryDidChange(profileID: UUID) {
+        if profileID == activeGame.id { dialogueRevision &+= 1 }
+    }
+
+    private func reportDialogueError(_ error: Error) {
+        status = error as? BilingualText ?? BilingualText("Dialogue library: " + error.localizedDescription,
+                                                          "Библиотека реплик: " + error.localizedDescription)
+    }
+
+    private func collectDialogue(_ captured: SubtitleLine, character: GameCharacter?) -> SubtitleLine {
+        let profileID = activeGame.id
+        let session = sessionID
+        let occurrence = captured.occurrenceID ?? UUID()
+        let raw = captured.fullDialogue ?? captured.text
+        let speaker = captured.detectedSpeakerLabel ?? captured.speakerLabel
+        let date = Date()
+        var line = captured
+        do {
+            let store = try dialogueStore(for: profileID)
+            let final: String
+            do { final = try store.correctedText(raw, language: captured.language) }
+            catch { reportDialogueError(error); final = raw }
+            if final != raw {
+                line.text = captured.speechAfterCorrection(final)
+                line.originalCaption = line.speakerLabel.map { $0 + ": " + final } ?? final
+            }
+            dialogueFiles.writes.async { [weak self] in
+                do {
+                    try store.record(sessionID: session, occurrenceID: occurrence, date: date, rawText: raw,
+                                     finalText: final, language: captured.language,
+                                     characterID: character?.status == .blocked ? nil : character?.id,
+                                     rawSpeaker: speaker, rawCaption: captured.caption)
+                    Task { @MainActor in self?.dialogueLibraryDidChange(profileID: profileID) }
+                } catch {
+                    Task { @MainActor in
+                        if self?.activeGame.id == profileID { self?.reportDialogueError(error) }
+                    }
+                }
+            }
+        } catch { reportDialogueError(error) }
+        return line
+    }
+
+    func ensureDialogueCharacter(named name: String, language: AppLanguage, profileID: UUID) throws -> String {
+        guard let game = gameProfiles.first(where: { $0.id == profileID }) else { throw CancellationError() }
+        if let entry = characters.entry(named: name, language: language, in: game.rosterKey), !entry.isHidden {
+            return entry.id
+        }
+        let id = try characters.ensureCharacter(named: name, language: language, in: game.rosterKey)
+        workspace.save(to: defaults)
+        dialogueLibraryDidChange(profileID: profileID)
+        return id
+    }
+
+    func syncCharactersFromTSV(profileID: UUID) async throws -> (found: Int, shown: Int, explorer: Int, history: Int) {
+        guard activeGame.id == profileID, importingDialogue.insert(profileID).inserted else { throw CancellationError() }
+        defer { importingDialogue.remove(profileID) }
+        let store = try dialogueStore(for: profileID)
+        let directoryURL = dialogueFiles.directory(for: profileID).appendingPathComponent(DialogueSpeakerDirectory.filename)
+        let (directory, eligibleExplorer, historyEvidence, importedIDs) = try await Task.detached(priority: .utility) {
+            let directory = try DialogueSpeakerDirectory.load(from: directoryURL)
+            let explorer = try directory.map { try store.verifiedExplorerRows($0) }
+            return (directory, explorer, try DialogueStore.historySpeakerEvidence(file: store.file), try store.importedCharacterIDs())
+        }.value
+        try Task.checkCancellation()
+        guard activeGame.id == profileID else { throw CancellationError() }
+        let game = activeGame.rosterKey
+        var library = characters
+        let previous = library.games[game] ?? [:]
+        var directoryIDs: [DialogueSpeakerDirectory.Key: String] = [:]
+        for item in directory?.names ?? [] {
+            let id = try library.ensureCharacter(named: item.name, language: item.language, in: game)
+            directoryIDs[item.identity] = id
+        }
+        let directoryOwners = Set(directoryIDs.values)
+        let explorer = eligibleExplorer.map { rows in
+            rows.compactMap { row, key -> DialogueSpeakerAttribution? in
+                guard let owner = directoryIDs[key], let character = library.games[game]?[owner],
+                      character.status != .blocked else { return nil }
+                return DialogueSpeakerAttribution(row: row, owner: owner, name: character.label)
+            }
+        }
+        let history = historyEvidence.compactMap { evidence -> DialogueSpeakerAttribution? in
+            guard let character = evidence.verifiedCharacter(in: library, game: game, directoryOwners: directoryOwners)
+            else { return nil }
+            return DialogueSpeakerAttribution(row: evidence.row, owner: character.id, name: character.label)
+        }
+        let ids = importedIDs.union(directoryOwners).union(history.map(\.owner))
+        library.showCharacters(ids, in: game)
+        let shown = ids.filter { id in
+            (previous[id] == nil || previous[id]?.isHidden == true) && library.games[game]?[id]?.isHidden == false
+        }.count
+        if shown > 0 {
+            characters = library
+            workspace.save(to: defaults)
+            // Persist owners before adding database references. A failed refresh can be safely retried.
+            _ = defaults.synchronize()
+            capture?.updateCharacterAliases(characters.speakerAliases())
+        }
+        let linked = try await Task.detached(priority: .utility) {
+            try store.refreshSpeakerOverlays(explorer: explorer, history: history)
+        }.value
+        dialogueLibraryDidChange(profileID: profileID)
+        return (ids.count, shown, linked.explorer, linked.history)
+    }
+
+    func resetCharacterSettings(profileID: UUID) -> Int {
+        guard activeGame.id == profileID else { return 0 }
+        var library = characters
+        let changed = library.resetCharacterSettings(in: activeGame.rosterKey)
+        if changed > 0 {
+            characters = library
+            workspace.save(to: defaults)
+            refreshCharacterPlayback()
+            dialogueLibraryDidChange(profileID: profileID)
+        }
+        return changed
+    }
+
+    func importDialogueTSV(url: URL, source: String, mapping: DialogueTSVMapping, profileID: UUID) async throws -> Int {
+        guard let game = gameProfiles.first(where: { $0.id == profileID }) else { throw CancellationError() }
+        guard importingDialogue.insert(profileID).inserted else {
+            throw BilingualText("An import is already running for this game.", "Для этой игры уже идёт импорт.")
+        }
+        defer { importingDialogue.remove(profileID) }
+        let store = try dialogueStore(for: profileID)
+        let snapshot = characters
+        let work = Task.detached(priority: .utility) {
+            var library = snapshot
+            return try store.importTSV(url: url, source: source, mapping: mapping) { name, language in
+                try Task.checkCancellation()
+                return try library.ensureCharacter(named: name, language: language, in: game.rosterKey)
+            }
+        }
+        let count = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+        recoveredDialogueID = nil
+        try recoverImportedCharacters(store, profileID: profileID)
+        dialogueLibraryDidChange(profileID: profileID)
+        return count
+    }
+
+    private func recoverImportedCharacters(_ store: DialogueStore, profileID: UUID) throws {
+        let pending = try store.pendingRoster()
+        guard !pending.isEmpty, let game = gameProfiles.first(where: { $0.id == profileID }) else { return }
+        var library = characters
+        for speaker in pending {
+            let id = try library.ensureCharacter(named: speaker.rawSpeaker, language: speaker.language, in: game.rosterKey)
+            if id != speaker.characterID {
+                try store.remapImportedSpeaker(source: speaker.source, rawSpeaker: speaker.rawSpeaker,
+                                              language: speaker.language, to: id)
+            }
+        }
+        characters = library
+        workspace.save(to: defaults)
+        if defaults.synchronize() { try store.acknowledgeRoster(batchIDs: Set(pending.map(\.batchID))) }
+        if activeGame.id == profileID { capture?.updateCharacterAliases(characters.speakerAliases()) }
+    }
+
+    func prepareDialogue(characterID: String, profileID: UUID, progress: @escaping @MainActor (Int, Int) -> Void) async throws {
+        guard profileID == activeGame.id, let character = characters.games[activeGame.rosterKey]?[characterID] else {
+            throw CancellationError()
+        }
+        guard preparationID == nil else {
+            throw BilingualText("Audio preparation is already running.", "Подготовка озвучки уже запущена.")
+        }
+        let jobID = UUID()
+        preparationID = jobID
+        defer { if preparationID == jobID { preparationID = nil } }
+        let store = try dialogueStore(for: profileID)
+        let audio = dialogueFiles.audio(for: profileID)
+        let language = character.language
+        let installed = availableSpeakers(for: language)
+        guard let speaker = characters.voice(for: character, in: activeGame.rosterKey, available: installed,
+                                             fallback: selectedSpeaker(for: language)) else {
+            throw BilingualText("Install a voice for this subtitle language first.", "Установи голос для этого языка субтитров.")
+        }
+        let compact = queue.mode == .game
+        let requests = try await Task.detached(priority: .utility) {
+            try store.preparationPhrases(characterID: characterID).filter { $0.language == language }.map {
+                DialogueAudioRequest(text: $0.text.replacingOccurrences(of: "\n", with: " "), speaker: speaker,
+                                     compactPauses: compact)
+            }
+        }.value
+        try Task.checkCancellation()
+        guard preparationID == jobID, profileID == activeGame.id else { throw CancellationError() }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                voice.prepareAudio(requests, in: audio, progress: { completed, total in
+                    if self.preparationID == jobID { progress(completed, total) }
+                }) { error in
+                    if let error { continuation.resume(throwing: error) }
+                    else { continuation.resume() }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in if self.preparationID == jobID { self.voice.cancelAudioPreparation() } }
+        }
+        try Task.checkCancellation()
+    }
+}
+
+extension Reader {
+    func exportGamePackage(profileID: UUID, to destination: URL) async throws {
+        guard !importingDialogue.contains(profileID) else {
+            throw BilingualText("Wait for the TSV import to finish.", "Дождись завершения импорта TSV.")
+        }
+        let store = try dialogueStore(for: profileID)
+        guard let game = gameProfiles.first(where: { $0.id == profileID }) else { throw CancellationError() }
+        let audio = dialogueFiles.audio(for: profileID)
+        let speakerDirectory = dialogueFiles.directory(for: profileID).appendingPathComponent(DialogueSpeakerDirectory.filename)
+        for attempt in 0...1 {
+            let roster = characters.roster(for: game.rosterKey)
+            let transfer = GameTransfer.fullProfile(FullGameCopy(profile: game, roster: roster))
+            let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: snapshot) }
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                dialogueFiles.writes.async { done.resume(with: Result { try store.backup(to: snapshot) }) }
+            }
+            do {
+                try await Task.detached(priority: .utility) {
+                    try GameProfilePackage.export(transfer, snapshot: snapshot, audio: audio,
+                                                  speakerDirectory: speakerDirectory, to: destination)
+                }.value
+                return
+            } catch {
+                // A manual assignment can commit a newly created character while SQLite takes its snapshot.
+                let current = characters.roster(for: game.rosterKey)
+                if attempt == 1 || current.characters.map(\.id) == roster.characters.map(\.id) { throw error }
+            }
+        }
+    }
+
+    func importGamePackage(from package: URL, transfer: GameTransfer, roster: CharacterRoster,
+                           destination: UUID) async throws {
+        guard case .fullProfile(let copy) = transfer else {
+            throw BilingualText("Choose a full profile package.", "Выбери полную копию игрового профиля.")
+        }
+        let id = UUID()
+        let directory = dialogueFiles.directory(for: id)
+        try await Task.detached(priority: .utility) {
+            try GameProfilePackage.restore(from: package, expected: transfer, roster: roster, to: directory)
+        }.value
+        guard !isPickingSource, activeGame.id == destination else {
+            try FileManager.default.removeItem(at: directory)
+            throw CancellationError()
+        }
+        importGameCopy(copy.profile, roster: roster, id: id)
     }
 }

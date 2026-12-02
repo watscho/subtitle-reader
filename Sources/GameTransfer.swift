@@ -53,10 +53,11 @@ enum GameTransfer {
     static func export(_ profile: GameProfile, library: CharacterLibrary, full: Bool) -> Self {
         let roster = library.roster(for: profile.rosterKey)
         if full { return .fullProfile(FullGameCopy(profile: profile, roster: roster)) }
-        return .characterPack(CharacterPack(characters: roster.characters.map(SharedCharacter.init), rule: profile.rule))
+        return .characterPack(CharacterPack(characters: roster.characters.filter { !$0.isHidden }.map(SharedCharacter.init),
+                                           rule: profile.rule))
     }
 
-    func encode() throws -> Data {
+    func encode(sizeLimit: Int? = Self.maxBytes) throws -> Data {
         let envelope: Envelope
         switch self {
         case .characterPack(let pack):
@@ -67,7 +68,7 @@ enum GameTransfer {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(envelope)
-        guard data.count <= Self.maxBytes else {
+        if let sizeLimit, data.count > sizeLimit {
             throw BilingualText("The file exceeds the 16 MB import limit.", "Файл превышает лимит импорта в 16 МБ.")
         }
         return data
@@ -79,9 +80,9 @@ enum GameTransfer {
         return try decode(handle.read(upToCount: maxBytes + 1) ?? Data())
     }
 
-    static func decode(_ data: Data) throws -> Self {
+    static func decode(_ data: Data, sizeLimit: Int? = maxBytes) throws -> Self {
         let invalid = BilingualText("Invalid or unsupported game file.", "Повреждённый или неподдерживаемый файл игры.")
-        guard data.count <= maxBytes, let file = try? JSONDecoder().decode(Envelope.self, from: data),
+        guard sizeLimit.map({ data.count <= $0 }) ?? true, let file = try? JSONDecoder().decode(Envelope.self, from: data),
               file.version == 1 else { throw invalid }
         let result: Self
         let entries: [GameCharacter]
@@ -203,9 +204,12 @@ struct RosterImportPlan {
             if entries[target] == nil {
                 let new = GameCharacter(id: target, label: canonical(entry.label), language: entry.language,
                                         example: entry.example, status: entry.status, voiceID: entry.voiceID,
-                                        playback: entry.playback, gender: entry.gender)
+                                        playback: entry.playback, gender: entry.gender,
+                                        hiddenFromRoster: entry.hiddenFromRoster)
                 entries[target] = new
                 added.append(new)
+            } else if !entry.isHidden {
+                entries[target]?.hiddenFromRoster = nil
             }
             claim(entry.label, language: entry.language, for: target)
             for alias in aliases { claim(alias, language: entry.language, for: target) }

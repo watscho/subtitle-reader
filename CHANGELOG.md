@@ -2,9 +2,19 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
-## Unreleased · planned 1.5.0
+## Unreleased
+
+## [1.5.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.0) · 2026-12-02
 
 ### Game profiles and playback
+
+- New installations open with the built-in GTA VI profile selected. The DMG includes both subtitle TSVs, 109 speaker names in Russian and English, and verified dialogue associations ready to use on first launch. Personal history and generated audio start empty.
+- **Reset settings** keeps names and approvals in the active game. Voices and playback return to Auto, and the profile infers gender again. **Sync with TSV** can populate cards from a local speaker directory and link subtitles using verified Explorer IDs and unambiguous signed history.
+- The **Name** filter lists characters across all status tabs for the selected game and language. Choosing a name opens its tab and clears the other filters.
+- Character voice menus follow the character's known gender. Auto prefers the matching VoiceDesign voice when installed and uses the profile's chosen default when set.
+- Game profiles now collect on-screen dialogue in a searchable local library. Import a UTF-8 TSV with a column preview, review original OCR beside the corrected text, and assign selected history entries to a character. A shared phrase can belong to several characters with separate appearance counts.
+- Finished voice lines are cached per game and can play again across sessions. **Prepare character’s lines** renders the selected character’s catalogue on demand with progress and cancellation. Live speech has priority over preparation.
+- Full profile exports now include dialogue, session history and generated audio in a Finder `.srprofile` package. Existing character packs and legacy JSON profiles can still be imported.
 
 - Select several visible names in **Characters…** and set them to **Auto**, **Foreground**, **Background**, or **Muted** together. Each character keeps their assigned voice. The window opens taller, can be resized, and explains the playback choices beside the selection menu.
 - Choose the optional **Use L2 name** area beside **Start reading** in the GTA VI window preview. Enable it and adjust the suggested region. A matching speaker uses the main volume for that line, even if the prompt disappears before playback. Other passersby on Auto use the background mix. Muted characters stay silent. A new window selection starts with the option off, and **Start** reuses the saved choice.
@@ -13,6 +23,7 @@
 
 ### Recognition and voices
 
+- A single TSV text can correct a comma read as a period or a period read as a comma when the full subtitle matches in the same language. An exact match takes priority. Competing punctuation variants keep the OCR text.
 - **PS Remote Play OCR** samples the selected window at 8 Hz while reading. On a five-line replay, every line reached the player in both trials at each rate. Median latency to the first audio buffer was 427–433 ms at 8 Hz and 516–665 ms at 5 Hz. [Capture timings](docs/remote-play-audio.md#захват-окна-с-озвучкой-при-5-и-8-гц)
 - A visible multiline subtitle stays recognized when OCR temporarily loses an interior row. Restoring that row no longer queues a duplicate ahead of the next reply.
 - The Russian female VoxCPM2 voice uses a Russian prompt for warm, clearly articulated conversation. At matched playback levels, local transcription matched 18 of 23 complete phrases, up from 13. [Voice comparison](docs/npc-dialogue-audio.md#дикция-туристки-в-сборке-38)
