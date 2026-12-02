@@ -17,6 +17,7 @@ struct DialogueAudioTests {
         defer { try? files.removeItem(at: root) }
         try checkFiles(in: root)
         try checkKeys(in: root)
+        try await checkLegacyKeys(in: root)
         try await checkScheduling(in: root)
         if CommandLine.arguments.contains("--real-voice") { try await checkRealVoice(in: root) }
         print("Dialogue audio file integrity, voice identities, effective context, streaming, reuse, preparation and cancellation passed.")
@@ -78,10 +79,10 @@ struct DialogueAudioTests {
         let keys = DialogueAudioKeys()
         let script = URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent("Voice/experimental_worker.py")
         let python = URL(fileURLWithPath: "/usr/bin/python3")
-        func key(_ speaker: SubtitleSpeaker, _ previous: String? = nil, compact: Bool = false,
+        func key(_ speaker: SubtitleSpeaker, _ previous: String? = nil, compact: Bool = false, direction: String? = nil,
                  _ text: String = "Пошли!") throws -> String {
             try keys.key(for: DialogueAudioRequest(text: text, speaker: speaker,
-                                                    previousDialogue: previous, compactPauses: compact),
+                                                    previousDialogue: previous, compactPauses: compact, voiceDirection: direction),
                          assets: [script], worker: (python, script))
         }
         let speakers: [SubtitleSpeaker] = [.kseniya, .heart, .qwenRussian, .qwenDesignRussian, .voxFemaleRU,
@@ -95,6 +96,9 @@ struct DialogueAudioTests {
             precondition(ordinary == neutral)
             precondition((ordinary != urgent) == (speaker.backend == .qwenDesign))
             precondition((ordinary != compact) == [.qwenDesign, .qwen].contains(speaker.backend))
+            let styled = try key(speaker, direction: "Warm and quiet")
+            let sameStyle = try key(speaker, direction: "  Warm and quiet ")
+            precondition((ordinary != styled) == speaker.backend.supportsVoiceDirection && styled == sameStyle)
             identifiers.insert(ordinary)
         }
         precondition(identifiers.count == 7)
@@ -107,9 +111,39 @@ struct DialogueAudioTests {
         let request = DialogueAudioRequest(text: "Line", speaker: .heart)
         try Data("old".utf8).write(to: model)
         let before = try keys.key(for: request, assets: [model], worker: nil)
+        let catalogue = DialogueAudioRequest(text: "Line", speaker: .heart, catalogueText: "Original\nsubtitle")
+        let catalogueKey = try keys.key(for: catalogue, assets: [model], worker: nil)
+        precondition(before == catalogueKey && catalogue.catalogueText == "Original\nsubtitle")
         try Data("updated".utf8).write(to: model, options: .atomic)
         let after = try keys.key(for: request, assets: [model], worker: nil)
         precondition(before != after)
+    }
+
+    private static func checkLegacyKeys(in root: URL) async throws {
+        let directory = root.appendingPathComponent("legacy")
+        let script = root.appendingPathComponent("experimental_worker.py")
+        try Data("current worker".utf8).write(to: script)
+        let process = VoiceProcess(.qwenDesign, installedModels: nil, developmentRuntime: root, script: script)
+        let engine = DialogueAudioSynthesis(processes: [.qwenDesign: process])
+        let request = DialogueAudioRequest(text: "Пошли!", speaker: .qwenDesignRussian, compactPauses: true)
+        let empty = try await engine.existingCachedKeys(for: [request], in: directory)
+        precondition(empty.isEmpty)
+        let modern = try await engine.naturalCacheKey(for: request)
+        let oldAssets = ["config.json", "absent", "model.safetensors", "absent", "model.safetensors", "absent",
+                         "experimental_worker.py", "fa02bad2a848fcc435a80ae305cdeb0228fb901e756c3e8f6b242df117ed53bc",
+                         "install_voice_pack.sh", "absent"]
+        let focused = try DialogueAudioKeys.key(for: request, delivery: "focused", assetFields: oldAssets)
+        let corrupt = try DialogueAudioKeys.key(for: request, delivery: "pleading", assetFields: oldAssets)
+        for key in [modern, focused] {
+            let writer = try DialogueAudioFile.Writer(directory.appendingPathComponent(key + ".pcm"))
+            try writer.append(Data(repeating: 1, count: 64), rate: 24_000)
+            try writer.finish()
+        }
+        try Data("bad file".utf8).write(to: directory.appendingPathComponent(corrupt + ".pcm"))
+        let matches = try await engine.existingCachedKeys(for: [request], in: directory)
+        precondition(matches.allSatisfy { $0.0 == request } && Set(matches.map(\.1)) == [modern, focused])
+        let limited = try await engine.existingCachedKeys(for: [request], in: directory, among: [focused])
+        precondition(limited.count == 1 && limited[0].1 == focused)
     }
 
     private static func wait(_ condition: () -> Bool) async throws {
@@ -158,6 +192,8 @@ for line in sys.stdin:
         let process = VoiceProcess(.silero, installedModels: nil, developmentRuntime: runtime, script: script)
         defer { process.unload() }
         let engine = DialogueAudioSynthesis(processes: [.silero: process])
+        var published: [(DialogueAudioRequest, URL)] = []
+        engine.onCachedAudio = { published.append(($0, $1)) }
         let cache = root.appendingPathComponent("profile-a/audio")
         func request(_ text: String) -> DialogueAudioRequest { DialogueAudioRequest(text: text, speaker: .kseniya) }
         func calls() -> [String] {
@@ -183,7 +219,8 @@ for line in sys.stdin:
         try await wait(hasPartialPayload)
         precondition(!files.fileExists(atPath: leftover.path))
         var joined = Data()
-        engine.speak(request("same"), in: cache, capacity: { true }) { event in
+        let joinedRequest = DialogueAudioRequest(text: "same", speaker: .kseniya, catalogueText: "same\n")
+        engine.speak(joinedRequest, in: cache, capacity: { true }) { event in
             switch event {
             case .audio(let data, _): precondition(data.count <= DialogueAudioFile.chunkSize); joined.append(data)
             case .finished: liveDone = true; engine.endLive()
@@ -196,9 +233,14 @@ for line in sys.stdin:
         precondition(calls() == ["same"] && progress == [0, 1, 2])
         let completeFile = contents().first!
         try DialogueAudioFile.validate(completeFile)
+        precondition(published.map(\.0) == [request("same"), joinedRequest, request("same")])
+        let completePath = completeFile.resolvingSymlinksInPath().path
+        precondition(published.allSatisfy { $0.1.resolvingSymlinksInPath().path == completePath })
 
         // A new coordinator reuses the saved file, and reads only while the player has capacity.
         let reopened = DialogueAudioSynthesis(processes: [.silero: process])
+        var hitURL: URL?
+        reopened.onCachedAudio = { _, url in hitURL = url }
         var permit = false
         var hit = Data()
         liveDone = false
@@ -216,7 +258,7 @@ for line in sys.stdin:
             reopened.pump()
             return liveDone
         }
-        precondition(hit == joined && calls() == ["same"])
+        precondition(hit == joined && calls() == ["same"] && hitURL?.resolvingSymlinksInPath().path == completePath)
 
         // Interrupt an unrelated batch line with a live miss, then resume it once live ends.
         batchDone = false
@@ -298,6 +340,76 @@ for line in sys.stdin:
         separateDone = false
         try await wait { separateDone }
         precondition(cancelledAudio == 0)
+
+        // Generating a manual track uses the worker even when the natural reading exists.
+        let previous = try Data(contentsOf: completeFile)
+        let publishedCount = published.count
+        let callsBeforeRender = calls().count
+        let manual = cache.appendingPathComponent(String(repeating: "d", count: 64) + ".pcm")
+        try await engine.renderCachedAudio(request("same"), to: manual)
+        try DialogueAudioFile.validate(manual)
+        precondition(calls().count == callsBeforeRender + 1 && calls().last == "same")
+        precondition(published.count == publishedCount)
+        do {
+            try await engine.renderCachedAudio(request("would overwrite"), to: completeFile)
+            preconditionFailure("A generated track overwrote an existing file")
+        } catch is BilingualText { }
+        let preserved = try Data(contentsOf: completeFile)
+        precondition(preserved == previous && published.count == publishedCount)
+
+        let interrupted = cache.appendingPathComponent(String(repeating: "e", count: 64) + ".pcm")
+        for preemptWithLive in [false, true] {
+            let render = Task { try await engine.renderCachedAudio(request("interrupt manual"), to: interrupted) }
+            try await wait(hasPartialPayload)
+            if preemptWithLive {
+                liveDone = false
+                engine.speak(request("same"), in: cache, capacity: { true }) { event in
+                    if case .finished = event { liveDone = true; engine.endLive() }
+                    if case .failed = event { preconditionFailure("Preempting a manual render lost live playback") }
+                }
+                try await wait { liveDone }
+            } else { render.cancel() }
+            do { try await render.value; preconditionFailure("The manual render should have been interrupted") }
+            catch is CancellationError { }
+            precondition(!files.fileExists(atPath: interrupted.path) && !hasPartialPayload())
+        }
+        try DialogueAudioFile.validate(manual)
+
+        let numCalls = calls().count
+        let offline = DialogueAudioSynthesis(processes: [:])
+        var offlineAudio = Data()
+        var allowPacket = false
+        var finished = false
+        offline.playCachedAudio(at: manual, capacity: { allowPacket }) { event in
+            switch event {
+            case .audio(let data, _):
+                precondition(allowPacket && data.count <= DialogueAudioFile.chunkSize)
+                allowPacket = false
+                offlineAudio.append(data)
+            case .finished: finished = true; offline.endLive()
+            case .failed: preconditionFailure("A saved track requires no installed model")
+            }
+        }
+        do {
+            try await offline.renderCachedAudio(request("busy"), to: interrupted)
+            preconditionFailure("Manual generation competed with current playback")
+        } catch is BilingualText { }
+        try await Task.sleep(for: .milliseconds(50))
+        precondition(offlineAudio.isEmpty && !finished)
+        try await wait {
+            allowPacket = true
+            offline.pump()
+            return finished
+        }
+        precondition(offlineAudio == joined)
+        failed = false
+        engine.playCachedAudio(at: interrupted, capacity: { true }) { event in
+            guard case .failed = event else { preconditionFailure("An absent saved track was played") }
+            failed = true
+            engine.endLive()
+        }
+        try await wait { failed }
+        precondition(calls().count == numCalls)
     }
 
     private static func checkRealVoice(in root: URL) async throws {
@@ -326,5 +438,16 @@ for line in sys.stdin:
             process.unload()
         }
         voice.stop()
+        let edited = directory.appendingPathComponent(String(repeating: "9", count: 64) + ".pcm")
+        try await voice.renderCachedAudio(DialogueAudioRequest(text: request, speaker: .kseniya), to: edited)
+        try DialogueAudioFile.validate(edited)
+        let offline = SubtitleVoice(processes: [:])
+        let error: BilingualText? = await withCheckedContinuation { done in
+            offline.playCachedAudio(at: edited, speaker: .kseniya, settings: VoiceSettings(volume: 0),
+                                    speed: 1.5, tuning: VoiceTuning(), background: true) { done.resume(returning: $0) }
+        }
+        if let error { throw error }
+        offline.stop()
+        print("A freshly rendered Silero track played with no voice workers configured.")
     }
 }

@@ -29,6 +29,8 @@ struct DialoguePhrase: Identifiable, Sendable {
     let text: String
     let speakers: [DialogueSpeakerCount]
     let sources: [DialogueSourceRow]
+    /// History can still own this line after it has been removed from the catalogue.
+    var historyEntryID: UUID? = nil
 }
 
 struct DialogueCharacterCount: Sendable {
@@ -44,6 +46,7 @@ struct DialogueSession: Identifiable, Sendable {
 
 struct DialogueOccurrence: Identifiable, Sendable {
     let id: UUID
+    let phraseID: Int64
     let sessionID: UUID
     let date: Date
     let order: Int
@@ -55,6 +58,29 @@ struct DialogueOccurrence: Identifiable, Sendable {
     let rawSpeaker: String?
     let suggestions: [String]
     var corrected: Bool { rawText != finalText }
+
+    var recordingEntry: HistoryRecordingEntry {
+        HistoryRecordingEntry(id: id, phraseID: phraseID, order: order, finalText: finalText,
+                              language: language, characterID: characterID)
+    }
+
+    var audioPhrase: DialoguePhrase { recordingEntry.audioPhrase }
+}
+
+/// The fields needed for bulk selection and recording, including lines outside the displayed page.
+struct HistoryRecordingEntry: Identifiable, Sendable {
+    let id: UUID
+    let phraseID: Int64
+    let order: Int
+    let finalText: String
+    let language: AppLanguage
+    let characterID: String?
+
+    var audioPhrase: DialoguePhrase {
+        let speakers = characterID.map { [DialogueSpeakerCount(characterID: $0, count: 1, imported: false, manual: false)] } ?? []
+        return DialoguePhrase(id: phraseID, language: language, text: finalText, speakers: speakers,
+                              sources: [], historyEntryID: id)
+    }
 }
 
 final class DialogueStore: @unchecked Sendable {
@@ -85,6 +111,10 @@ final class DialogueStore: @unchecked Sendable {
         for (name, definition) in Self.derivedIndexes where !indexes.contains(name) {
             try db.execute(definition)
         }
+        try db.execute(Self.catalogueStateSchema)
+        if !indexes.contains("cached_pcm_key") || !indexes.contains("custom_track_speaker") {
+            try db.transaction { try db.execute(Self.trackSchema) }
+        }
         let mode = try db.query("PRAGMA journal_mode") { $0.string(0) }.first
         if mode != "wal" { try db.execute("PRAGMA journal_mode = WAL") }
         // Keep a writable-capable connection alive so read-only clients can attach even before the
@@ -99,9 +129,16 @@ final class DialogueStore: @unchecked Sendable {
     // Appending a space lets the same lookup cover internal and terminal punctuation.
     static let punctuationKeySQL = "replace(typography || ' ', ', ', '. ')"
     private static let derivedIndexes = [
+        ("session_audio_phrase", "CREATE INDEX IF NOT EXISTS session_audio_phrase ON events(session,phrase,id)"),
         ("middle_phrase", "CREATE INDEX IF NOT EXISTS middle_phrase ON phrases(language,\(middleKeySQL),size)"),
         ("punctuation_phrase", "CREATE INDEX IF NOT EXISTS punctuation_phrase ON phrases(language,\(punctuationKeySQL))")
     ]
+    private static let catalogueStateSchema = """
+        CREATE TABLE IF NOT EXISTS catalogue_state(
+          phrase INTEGER PRIMARY KEY REFERENCES phrases(id) ON DELETE CASCADE,
+          visible INTEGER NOT NULL CHECK(visible IN (0,1))
+        ) WITHOUT ROWID
+        """
 
     private static func indexNames(in db: DialogueDatabase) throws -> Set<String> {
         try Set(db.query("SELECT name FROM sqlite_schema WHERE type='index'") { $0.string(0) })
@@ -165,7 +202,8 @@ final class DialogueStore: @unchecked Sendable {
     }
 
     /// Reject foreign schemas (including unexpected triggers or views) before installing a copied profile.
-    static func validate(database fileURL: URL, characters: [String:AppLanguage]? = nil) throws {
+    @discardableResult
+    static func validate(database fileURL: URL, characters: [String:AppLanguage]? = nil) throws -> Set<String> {
         let db = try DialogueDatabase(fileURL.path, readOnly: true)
         try checkVersion(db)
         let expected = try DialogueDatabase(":memory:")
@@ -175,6 +213,11 @@ final class DialogueStore: @unchecked Sendable {
         for (name, definition) in derivedIndexes where indexes.contains(name) {
             try expected.execute(definition)
         }
+        if try db.query("SELECT name FROM sqlite_schema WHERE type='table' AND name='catalogue_state'", [], { $0.string(0) }).first != nil {
+            try expected.execute(catalogueStateSchema)
+        }
+        let hasTracks = try !db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='cached_tracks'") { $0.integer(0) }.isEmpty
+        if hasTracks { try expected.execute(trackSchema) }
         let objects = "SELECT type,name,coalesce(sql,'') FROM sqlite_schema WHERE NOT (type='table' AND name IN ('sqlite_stat1','sqlite_stat4')) ORDER BY type,name"
         func definitions(_ db: DialogueDatabase) throws -> [[String]] {
             try db.query(objects) { [$0.string(0), $0.string(1), $0.string(2)] }
@@ -183,6 +226,7 @@ final class DialogueStore: @unchecked Sendable {
         guard try definitions(db) == definitions(expected),
               try db.query("PRAGMA quick_check", [], { $0.string(0) }) == ["ok"],
               try db.query("PRAGMA foreign_key_check", [], { $0.string(0) }).isEmpty else { throw invalid }
+        let trackKeys = hasTracks ? try validateTracks(in: db) : []
         let invalidEvents = try db.prepare("SELECT id,session FROM events")
         while try invalidEvents.next() {
             guard UUID(uuidString: invalidEvents.string(0)) != nil,
@@ -214,6 +258,7 @@ final class DialogueStore: @unchecked Sendable {
                 }
             }
         }
+        return trackKeys
     }
 
     /// sqlite3_backup includes committed frames in the WAL. The destination is a standalone database.
@@ -278,6 +323,7 @@ final class DialogueStore: @unchecked Sendable {
         AND NOT EXISTS(SELECT 1 FROM manual m WHERE m.phrase=phrases.id)
         AND NOT EXISTS(SELECT 1 FROM source_manual m WHERE m.phrase=phrases.id)
         AND NOT EXISTS(SELECT 1 FROM events e WHERE e.phrase=phrases.id)
+        AND NOT EXISTS(SELECT 1 FROM catalogue_state c WHERE c.phrase=phrases.id AND c.visible=1)
         """
 
     static let wrongLanguage = BilingualText("The character and subtitle must use the same language.",
@@ -302,10 +348,16 @@ final class DialogueStore: @unchecked Sendable {
         try db.transaction {
             let characterID = try Self.resolved(characterID, in: db)
             if let characterID, try Self.characterLanguage(characterID) != language { throw Self.wrongLanguage }
-            let old = try db.query("SELECT e.phrase,p.language FROM events e JOIN phrases p ON p.id=e.phrase WHERE e.id=?",
-                                   [.text(occurrenceID.uuidString)]) { ($0.integer(0), $0.string(1)) }.first
+            let old = try db.query("""
+                SELECT e.phrase,p.language,coalesce(c.visible,1) FROM events e JOIN phrases p ON p.id=e.phrase
+                LEFT JOIN catalogue_state c ON c.phrase=e.phrase WHERE e.id=?
+                """, [.text(occurrenceID.uuidString)]) { ($0.integer(0), $0.string(1), $0.integer(2)) }.first
             let sameLanguage = DialogueSQLValue.integer(old == nil || old?.1 == language.rawValue ? 1 : 0)
             try db.run(Self.phraseInsert, Self.phraseValues(finalText, language))
+            if old?.2 == 0, sqlite3_changes(db.db) == 1 {
+                // OCR can extend a deleted line. Only carry its hidden state onto newly created text.
+                try db.run("INSERT INTO catalogue_state(phrase,visible) VALUES(last_insert_rowid(),0)")
+            }
             let sql = """
                 INSERT INTO events(id,session,ordinal,time,raw,raw_caption,phrase,speaker,raw_speaker)
                 SELECT ?,?,(SELECT coalesce(max(ordinal),0)+1 FROM events WHERE session=?),?,?,?,id,?,?
@@ -322,7 +374,12 @@ final class DialogueStore: @unchecked Sendable {
                              .real(date.timeIntervalSince1970), .text(rawText), .optional(rawCaption), .optional(characterID), .optional(rawSpeaker),
                              .text(language.rawValue), .text(finalText), sameLanguage, sameLanguage])
             guard sqlite3_changes(db.db) == 1 else { throw DialogueDatabaseError("Occurrence belongs to another session") }
-            if let old { try db.run("DELETE FROM phrases WHERE id=? AND " + Self.orphanCondition, [.integer(old.0)]) }
+            if let old {
+                try db.run("DELETE FROM phrases WHERE id=? AND " + Self.orphanCondition, [.integer(old.0)])
+            } else {
+                try db.run("DELETE FROM catalogue_state WHERE visible=0 AND phrase=(SELECT phrase FROM events WHERE id=?)",
+                           [.text(occurrenceID.uuidString)])
+            }
         }
     }
 
@@ -346,7 +403,8 @@ final class DialogueStore: @unchecked Sendable {
         let db = try DialogueDatabase(file.path)
         try db.transaction {
             let characterID = try Self.resolved(characterID, in: db) ?? characterID
-            let lang = try db.query("SELECT language FROM phrases WHERE id=?", [.integer(phraseID)]) { $0.string(0) }.first
+            let lang = try db.query("SELECT language FROM phrases p WHERE id=? AND " + Self.catalogueVisible,
+                                    [.integer(phraseID)]) { $0.string(0) }.first
             guard let lang else {
                 throw BilingualText("The phrase has changed. Refresh the catalogue.", "Реплика изменилась. Обновите каталог.")
             }

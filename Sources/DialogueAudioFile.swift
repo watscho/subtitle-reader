@@ -115,6 +115,16 @@ enum DialogueAudioFile {
 
         deinit { unlink(temporary.path) }
 
+        /// Cancellation can arrive after an exclusive rename and before the main actor hears about it.
+        func discardPublication() {
+            var written = stat()
+            var published = stat()
+            if fstat(handle.fileDescriptor, &written) == 0, lstat(url.path, &published) == 0,
+               written.st_ino == published.st_ino, written.st_dev == published.st_dev {
+                unlink(url.path)
+            }
+        }
+
         func append(_ data: Data, rate value: Double) throws {
             guard !data.isEmpty, data.count.isMultiple(of: 2), let hz = UInt32(exactly: value),
                   (8_000...96_000).contains(hz), rate == nil || rate == hz
@@ -137,7 +147,7 @@ enum DialogueAudioFile {
             return Packet(data: data, rate: Double(rate))
         }
 
-        func finish() throws {
+        func finish(exclusive: Bool = false) throws {
             guard var hz = rate?.littleEndian, length > 0 else { throw CocoaError(.fileReadCorruptFile) }
             var count = length.littleEndian
             var header = magic
@@ -148,7 +158,9 @@ enum DialogueAudioFile {
             try handle.seek(toOffset: 0)
             try handle.write(contentsOf: header)
             try handle.synchronize()
-            guard rename(temporary.path, url.path) == 0
+            let publication = exclusive ? renamex_np(temporary.path, url.path, UInt32(RENAME_EXCL))
+                                        : rename(temporary.path, url.path)
+            guard publication == 0
             else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         }
     }

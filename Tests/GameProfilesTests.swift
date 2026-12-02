@@ -40,6 +40,19 @@ struct GameProfilesTests {
         precondition(gta.name == "GTA VI" && gta.mode == .game && gta.settings.backgroundVolume == 0)
         precondition(!gta.prioritizeCast && other.prioritizeCast)
         precondition(gta.settings.russianVoiceID == "piper-missing")
+        precondition(gta.tuning(for: .qwenDesignRussian) == VoiceTuning())
+        let tuned = VoiceTuning(pitch: -3, tempo: 0.8, gain: 4, direction: "Softer, with clear consonants.")
+        world.active.setVoiceTuning(tuned, for: .qwenDesignRussian)
+        var legacyProfile = try JSONSerialization.jsonObject(with: JSONEncoder().encode(world.active)) as! [String: Any]
+        precondition(legacyProfile["missingRecordingModelID"] == nil)
+        let legacyGame = try JSONDecoder().decode(GameProfile.self, from: JSONSerialization.data(withJSONObject: legacyProfile))
+        precondition(legacyGame.missingRecordingModel == nil && legacyGame.tuning(for: .qwenDesignRussian) == tuned)
+        legacyProfile["missingRecordingModelID"] = "future-model"
+        let futureGame = try JSONDecoder().decode(GameProfile.self, from: JSONSerialization.data(withJSONObject: legacyProfile))
+        precondition(futureGame.id == gta.id && futureGame.missingRecordingModel == nil)
+        world.active.missingRecordingModel = .voxcpm2
+        precondition(world.active.tuning(for: .qwenDesignMaleRussian) == VoiceTuning())
+        precondition(tuned.pitchCents == -300 && tuned.playbackRate(base: 1.25) == 1)
         guard case .display(let saved) = gta.capture else { preconditionFailure("missing legacy crop") }
         precondition(saved == display && other.capture == nil)
         let roster = world.characters.roster(for: gta.rosterKey)
@@ -52,17 +65,27 @@ struct GameProfilesTests {
         precondition(roster.defaultVoices["ru/male"] == "aidar")
         world.rename("Лос-Сантос")
         world.select(other.id)
+        precondition(world.active.missingRecordingModel == nil)
+        world.active.missingRecordingModel = .silero
+        precondition(world.active.tuning(for: .qwenDesignRussian) == VoiceTuning())
         world.active.remotePlay = true
         world.active.settings.backgroundVolume = 0.37
         world.characters.setDefault(.eugene, language: .russian, gender: .male)
         let copy = world.add(world.active)
+        precondition(copy.missingRecordingModel == .silero)
         precondition(copy.id != other.id && copy.rosterKey != other.rosterKey && copy.name == "Portal (2)")
         world.select(gta.id)
         precondition(world.characters.roster(for: world.active.rosterKey).defaultVoices["ru/male"] == "aidar")
         precondition(world.active.recognitionPreset == "GTA VI" && !world.active.remotePlay)
         world.save(to: defaults)
         let restored = GameWorkspace.load(from: defaults)
+        precondition(restored.active.missingRecordingModel == .voxcpm2)
         precondition(restored.active.id == gta.id && restored.active.name == "Лос-Сантос")
+        precondition(restored.active.tuning(for: .qwenDesignRussian) == tuned)
+        let transferred = try GameTransfer.export(restored.active, library: restored.characters, full: true).encode()
+        guard case .fullProfile(let shared) = try GameTransfer.decode(transferred) else { preconditionFailure() }
+        precondition(shared.profile.missingRecordingModel == .voxcpm2)
+        precondition(shared.profile.tuning(for: .qwenDesignRussian) == tuned)
         precondition(restored.profiles.first { $0.id == other.id }?.settings.backgroundVolume == 0.37)
         precondition(restored.characters.roster(for: gta.rosterKey).characters.first { $0.id == actor.id }?.playback == .muted)
         let full = CGRect(x: 0, y: 0, width: 1200, height: 800)

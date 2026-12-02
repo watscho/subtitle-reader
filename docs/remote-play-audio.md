@@ -1,57 +1,57 @@
-# Время до начала озвучки в GTA
+# Time from subtitle appearance to speech in GTA
 
-## Захват окна с озвучкой при 5 и 8 Гц
+## Window capture with speech at 5 and 8 Hz
 
-На другом отрезке погони (03:30–03:50, Лусия и Галифакс) тестовое окно показало 400 кадров с частотой 20 Гц. На M5 Pro действующий Reader после статуса «Готово» захватывал это окно через ScreenCaptureKit, распознавал субтитры и одновременно озвучивал их через VoiceDesign 1.7B на 1,25× с нулевой громкостью. Каждый прогон начинался с нового процесса, пустой очереди и отдельного временного профиля. Порядок частот — 5, 8, 8, 5 Гц. В эксперименте меняли минимальный интервал кадров потока и интервал таймера OCR. Срок допуска таймера в обоих режимах составлял 20 мс.
+A test window replayed 400 frames at 20 Hz from another part of the chase with Lucia and Halifax (03:30–03:50). Once the current Reader showed **Ready** on an M5 Pro, it captured the window through ScreenCaptureKit, recognized the subtitles, and read them aloud with VoiceDesign 1.7B at 1.25× and zero volume. Each run started with a fresh process, an empty queue and a separate temporary profile. The runs used 5, 8, 8 and 5 Hz, in that order. The experiment varied the capture stream’s minimum frame interval and the OCR timer interval. Timer tolerance was 20 ms at both rates.
 
-| Метрика за прогон | 5 Гц, первый | 8 Гц, первый | 8 Гц, второй | 5 Гц, второй |
+| Metric per run | 5 Hz, first | 8 Hz, first | 8 Hz, second | 5 Hz, second |
 | --- | ---: | ---: | ---: | ---: |
-| Медиана до подтверждения текста, мс | 356 | 283 | 275 | 530 |
-| Медиана до первого буфера у проигрывателя, мс | 516 | 433 | 427 | 665 |
-| Максимум до первого буфера, мс | 631 | 483 | 518 | 776 |
-| Передано реплик / видно в записи | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 |
-| CPU процесса стенда во время показа, 100% = одно ядро | 25,8% | 23,9% | 24,4% | 19,2% |
+| Median time to text confirmation, ms | 356 | 283 | 275 | 530 |
+| Median time to first buffer at the player, ms | 516 | 433 | 427 | 665 |
+| Maximum time to first buffer, ms | 631 | 483 | 518 | 776 |
+| Lines delivered / visible in recording | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 |
+| Test process CPU during replay, 100% = one core | 25.8% | 23.9% | 24.4% | 19.2% |
 
-Все четыре раза совпали текст, имя и порядок каждой реплики. Окно показало все кадры, очередь и проигрыватель освободились к концу каждого прогона. Для воспроизведения из исходного MOV извлечь 20 секунд с `-ss 210` перед входом и фильтром `fps=20:start_time=0:round=up,crop=2480:400:560:1680`. Первые видимые кадры реплик — 32, 121, 157, 184 и 320 при нумерации от нуля. Время каждой реплики отсчитано от фактического обновления окна на её первом кадре до вызова планирования первого аудиобуфера. Максимальное отставание показа кадров от расписания составило от 20 до 49 мс в зависимости от прогона.
+All four runs preserved the text, speaker name and order of every line. The window displayed every frame, and the queue and player were empty at the end of each run. To reproduce the scene, extract 20 seconds from the original MOV with `-ss 210` before the input and the filter `fps=20:start_time=0:round=up,crop=2480:400:560:1680`. The five lines first appeared at zero-based frame indices 32, 121, 157, 184 and 320. Timing started when the window actually displayed each line’s first frame and ended when the player scheduled its first audio buffer. The maximum frame display delay relative to the schedule ranged from 20 to 49 ms across runs.
 
-CPU включает отрисовку тестового окна, захват и работу Reader в одном процессе. Отдельный голосовой процесс и общая нагрузка на Mac в цифру не входят. Сетевой PS Remote Play и физический выход на динамики проверяются отдельно в игре. Для этой проверки подготовлено локальное приложение 33.8 с частотой 8 Гц при чтении в профиле Remote Play.
+The CPU figure covers drawing the test window, capturing it and running Reader in one process. The separate voice process and total Mac load are outside that measurement. Testing networked PS Remote Play and physical speaker output requires a separate in-game check. Local build 33.8 was prepared for that check and captures at 8 Hz when reading with the Remote Play profile.
 
-## Захват 5 и 8 Гц на записи погони
+## Capture at 5 and 8 Hz on the chase recording
 
-2 декабря проверили, помогает ли более частая выборка раньше начать речь. Использовали отдельную копию исходников `4d9963b` после завершения основного сравнения OCR. На отрезке 00:24–00:44 независимо разметили первое появление 11 реплик с шагом 25 мс. Это общая точка отсчёта для обоих режимов. В предыдущем замере ниже начало отсчитывали по собственной сетке 5 Гц и использовали другую область захвата.
+On December 2, we tested whether sampling more often could start speech sooner. After the main OCR comparison, we used a separate copy of the source at `4d9963b`. On the 00:24–00:44 segment, we independently marked the first appearance of each of 11 lines at 25 ms intervals. Both rates use these reference times. The earlier measurement below used its own 5 Hz sampling grid and a different capture region.
 
-| Метрика на M5 Pro | 5 Гц, два прогона | 8 Гц, два прогона |
+| Metric on M5 Pro | 5 Hz, two runs | 8 Hz, two runs |
 | --- | ---: | ---: |
-| Появление → подтверждение OCR, медиана | 377 / 378 мс | 224 / 217 мс |
-| Появление → первый буфер у проигрывателя, медиана | 549 / 544 мс | 402 / 405 мс |
-| То же, только Лусия и Джейсон, медиана | 494 / 510 мс | 402 / 405 мс |
-| Самая поздняя реплика до проигрывателя | 1969 / 1997 мс | 2006 / 2009 мс |
-| CPU процесса стенда во время OCR, 100% = одно ядро | 17,4 / 24,9% | 31,7 / 33,8% |
-| Обработано кадров за прогон | 100 из 100 | 160 из 160 |
-| Реплик у проигрывателя за прогон | 11 из 11 | 11 из 11 |
+| Appearance → OCR confirmation, median | 377 / 378 ms | 224 / 217 ms |
+| Appearance → first buffer at player, median | 549 / 544 ms | 402 / 405 ms |
+| Same, Lucia and Jason only, median | 494 / 510 ms | 402 / 405 ms |
+| Longest time from appearance to player | 1969 / 1997 ms | 2006 / 2009 ms |
+| Test process CPU during OCR, 100% = one core | 17.4 / 24.9% | 31.7 / 33.8% |
+| Frames processed per run | 100 of 100 | 160 of 160 |
+| Lines delivered to player per run | 11 of 11 | 11 of 11 |
 
-Во всех четырёх прогонах реплики дошли в исходном порядке, с верными именами и без дублей. На 5 Гц в первой фразе после «Джей» распозналась точка вместо запятой. На 8 Гц запятая сохранилась. Ожидание последней реплики прохожего осталось около двух секунд. В дополнительном отрезке 02:22,0–02:25,2 обе частоты подтвердили фразу туриста и следующую реплику Лусии при выбранной фазе выборки.
+All four runs delivered every line in the original order, with the correct speaker names and no duplicates. At 5 Hz, OCR read the comma after “Джей” (Jay) in the first line as a period. At 8 Hz it retained the comma. The final passerby’s line still took about two seconds. On a second segment, 02:22.0–02:25.2, both rates confirmed the tourist’s line and Lucia’s reply at the chosen sampling phase.
 
-Для воспроизведения извлечь кадры FFmpeg с `-ss 24` перед входом, `-t 20`, фильтром `fps=H:start_time=0:round=up,crop=2480:400:560:1680` и нумерацией от нуля. H равна 5 либо 8. Для общей разметки при H = 40 первые видимые кадры имеют номера 75, 139, 171, 369, 379, 441, 504, 564, 633, 711 и 743. В отдельной копии Replay.swift частоту временных меток, прогрева и расписания задавали равной H, а порог пропуска устаревшего кадра — 1/H. Оба режима использовали действующий Remote Play и штатное подтверждение. После прогрева OCR каждый проход выполнялся с `--paced`. Первый пустой журнал на 5 Гц исключили и повторили контроль. Четыре полных журнала последовательно воспроизвели в порядке 5, 8, 8, 5 Гц с теми же двумя прогретыми голосами VoiceDesign, скоростью 1,25× и пустой очередью перед сценой.
+To reproduce the runs, use FFmpeg with `-ss 24` before the input, `-t 20`, the filter `fps=H:start_time=0:round=up,crop=2480:400:560:1680` and zero-based frame numbering. Set H to 5 or 8. On the common reference at H = 40, the first visible frames are 75, 139, 171, 369, 379, 441, 504, 564, 633, 711 and 743. In a separate copy of Replay.swift, we set the timestamp, warm-up and scheduling rates to H and the stale-frame threshold to 1/H. Both rates used the current Remote Play mode and its standard confirmation logic. After OCR warm-up, we ran each pass with `--paced`. The first 5 Hz run produced an empty log, so we excluded it and repeated the control. We replayed the four complete logs in the order 5, 8, 8, 5 Hz, with the same two warmed-up VoiceDesign voices at 1.25× and an empty queue before the scene.
 
-CPU относится к декодированию PNG и обработке кадров в стенде. Аудио измеряли отдельным проходом до передачи буфера в проигрыватель. Для решения о поставке нужен замер при одновременном захвате окна и озвучке на другой сцене.
+CPU usage covers PNG decoding and frame processing in the test harness. A separate pass timed audio up to buffer delivery to the player. A release decision requires a measurement on another scene with window capture and speech running together.
 
-## Телефонный разговор и прохожие, 2 декабря 2026
+## Phone call and passersby, December 2, 2026
 
-На Mac с M5 Pro и 48 ГБ памяти проверили фрагмент 00:24–00:44 из записи GTA через PS Remote Play от 13:35:20. Стенд Remote Play версии 1.4.0 получил 100 кадров без дополнительного сжатия. Затем штатный аудиостенд дважды воспроизвёл одни и те же подтверждённые события с исходными интервалами. В каждом повторе очередь начиналась пустой. Использованы два прогретых русских голоса VoiceDesign 1.7B, игровой режим с приоритетом персонажей, скорость 1,25× и нулевая громкость.
+On a Mac with an M5 Pro and 48 GB of memory, we tested 00:24–00:44 of the 13:35:20 GTA recording from PS Remote Play. The 1.4.0 Remote Play harness received 100 frames without additional compression. The standard audio harness then replayed the same confirmed events twice at their original intervals. Each replay started with an empty queue. Both used two warmed-up Russian VoiceDesign 1.7B voices, Game mode with character priority, 1.25× speed and zero volume.
 
-| Этап | Прогон 1, P50 / P95, мс | Прогон 2, P50 / P95, мс |
+| Stage | Run 1, P50 / P95, ms | Run 2, P50 / P95, ms |
 | --- | ---: | ---: |
-| Первый видимый кадр → постановка реплики в очередь | 258 / 271 | 258 / 271 |
-| Ожидание в очереди до запроса голоса | 0 / 1590 | 0 / 1593 |
-| Запрос голоса → первый PCM | 125 / 186 | 127 / 199 |
-| Первый PCM → передача проигрывателю | 7 / 11 | 7 / 10 |
-| Первый видимый кадр → передача проигрывателю | **402 / 1978** | **411 / 2016** |
-| Видимых реплик / подтверждено / передано проигрывателю | 11 / 11 / 11 | 11 / 11 / 11 |
+| First visible frame → line queued | 258 / 271 | 258 / 271 |
+| Queue wait before voice request | 0 / 1590 | 0 / 1593 |
+| Voice request → first PCM | 125 / 186 | 127 / 199 |
+| First PCM → delivery to player | 7 / 11 | 7 / 10 |
+| First visible frame → delivery to player | **402 / 1978** | **411 / 2016** |
+| Lines visible / confirmed / delivered to player | 11 / 11 / 11 | 11 / 11 / 11 |
 
-Восемь из одиннадцати реплик в обоих повторах сразу получили свободный голос. У последней фразы прохожего «Боже ты мой!» очередь заняла 1,59 с в обоих повторах. Перед ней звучала фраза Лусии «Серьезно? Ты чего такой шустрый? Ох...». При проверке оптимизации стоит отдельно сравнивать основную и фоновую речь и учитывать все пропуски. Самая поздняя реплика в этой сцене принадлежит прохожему.
+Eight of the eleven lines obtained a voice immediately in both runs. The final passerby’s “Боже ты мой!” (“Oh my God!”) spent 1.59 s in the queue both times, following Lucia’s “Серьезно? Ты чего такой шустрый? Ох...”. When testing optimizations, compare foreground and background speech separately and count every missed line. The line with the longest delay in this scene belongs to a passerby.
 
-**Как повторить.** Из исходного MOV размером 3600 × 2338 извлечь кадры командой ниже. Время первого появления сверено визуально по этим кадрам. Индексы от нуля в порядке реплик — 9, 17, 21, 46, 47, 55, 63, 70, 79, 89 и 93. События с кадров 47 и 48 соответствуют двум одновременно видимым персонажам. После прогона передать полученный JSONL дважды в [AudioReplay.swift](../Tests/RemotePlay/AudioReplay.swift). Для каждой строки аудиожурнала вычесть из `scheduled` индекс первого видимого кадра соответствующей реплики, делённый на пять. P50 и P95 взяты по ближайшему рангу. При 11 репликах P95 совпадает с максимумом.
+**Reproduction.** Extract frames from the original 3600 × 2338 MOV using the commands below. We checked the first appearance visually on those frames. The zero-based indices in line order are 9, 17, 21, 46, 47, 55, 63, 70, 79, 89 and 93. The events from frames 47 and 48 correspond to two characters whose lines are visible at the same time. After the run, pass the resulting JSONL to AudioReplay.swift twice. For each audio log entry, subtract the corresponding first-visible frame index divided by five from `scheduled`. We used nearest-rank P50 and P95. With 11 lines, P95 equals the maximum. [AudioReplay.swift](../Tests/RemotePlay/AudioReplay.swift)
 
 ```sh
 mkdir -p "$work/clip/frames"
@@ -61,94 +61,94 @@ bash Tests/RemotePlay/build-replay.sh "$work/bin" v1.4.0
 "$work/bin/v140" "$work/clip" remote --paced > "$work/ocr.jsonl"
 ```
 
-Это раздельные прогоны OCR и аудио. Начало отсчёта привязано к выборке с шагом 200 мс. Захват живого окна, конкуренция Vision с моделью и физический вывод звука в эту серию не входят. Все 100 кадров уложились в расписание стенда без пропусков. Медиана / P95 для Vision составили 42 / 56 мс. Один прогон OCR не показывает разброс между запусками.
+OCR and audio ran separately. The start times use a 200 ms sampling grid. This series excludes live window capture, contention between Vision and the voice model, and physical audio output. All 100 frames met the harness schedule without skips. Vision took 42 ms at the median and 56 ms at P95. The single OCR run leaves run-to-run variation unmeasured.
 
-## Сравнение после 1.4.0
+## Comparison after 1.4.0
 
-Шесть раз захватили тестовое окно с одной исходной сценой перед концертом через 5 Гц после статуса «Готово». На каждый запуск создавался отдельный процесс. Использовались VoiceDesign 1.7B, скорость 1,25× и нулевая громкость. Время измерено от фактического показа строки до получения первого PCM-буфера. Первая строка при пустой очереди дошла до PCM за 669–684 мс. Все шесть прогонов озвучили 7/7 реплик, имена совпали, дублей не было.
+We captured a test window showing the same original pre-concert scene six times at 5 Hz, starting after **Ready**. Each run used a separate process, VoiceDesign 1.7B at 1.25× and zero volume. Timing started when the window displayed a line and ended at the first PCM buffer. With an empty queue, the first line reached PCM in 669–684 ms. All six runs read 7/7 lines with the correct names and no duplicates.
 
-| Режим | Первый прогон P50 / P95, мс | Второй прогон P50 / P95, мс |
+| Mode | First run P50 / P95, ms | Second run P50 / P95, ms |
 | --- | ---: | ---: |
-| Обычный 1.4.0 | 2825 / 3295 | 2983 / 3936 |
+| Standard 1.4.0 | 2825 / 3295 | 2983 / 3936 |
 | Remote Play 1.4.0 | 2824 / 3252 | 2736 / 3168 |
-| Экспериментальный Remote Play | 2774 / 3197 | 2762 / 3178 |
+| Experimental Remote Play | 2774 / 3197 | 2762 / 3178 |
 
-Порядок режимов во втором прогоне обратный. Задержка включает ожидание предыдущих реплик и синтез. При семи репликах P95 равен максимуму. Область 3200 × 340 превышала лимит объединения в один мегапиксель, поэтому серия проверяет захват, очередь и звук на обычном пути обработки. [Результаты OCR при ухудшении качества](remote-play-ocr.md)
+The second series ran the modes in reverse order. Latency includes waiting for earlier lines and synthesizing speech. With seven lines, P95 equals the maximum. The 3200 × 340 region exceeded the one-megapixel frame-fusion limit, so this series tested capture, queueing and audio through the standard processing path. [OCR results on degraded input](remote-play-ocr.md)
 
-## Одна сцена, одинаковая очередь
+## One scene with the same queue
 
-В сцене перед концертом за 11,2 секунды появляются семь реплик на русском. Для каждой отмечен первый видимый кадр. Прогретые мужской и женский VoiceDesign 1.7B читали со скоростью 1,25× и игровой обработкой пауз. Громкость воспроизведения была нулевой. В каждом прогоне очередь начиналась пустой, приоритет основных реплик был включён.
+Seven Russian lines appear over 11.2 s in the pre-concert scene. We marked the first visible frame of each line. Warmed-up male and female VoiceDesign 1.7B voices read at 1.25× with Game mode pause handling. Playback volume was zero. Every run started with an empty queue and foreground priority enabled.
 
-На вход игровой очереди поданы события в моменты, когда версия 1.3.0 или обновлённый OCR завершили распознавание в прогоне с частотой 5 Гц. Дальше работали локальная модель, аудиодвижок и планирование реальных буферов. Отсчёт начинается с появления соответствующего субтитра на записи. Для самой первой реплики это первый доступный кадр. Конец замера — получение первого PCM от модели либо передача первого буфера проигрывателю. Физический вывод на динамики в эти числа не входит.
+We fed events into the game queue at the times when version 1.3.0 or the updated OCR confirmed them during a 5 Hz run. The local model, audio engine and scheduling of real buffers took over from there. Timing began with the subtitle’s appearance in the recording. For the very first line this was the first available frame. The endpoints were receipt of the first PCM from the model or delivery of the first buffer to the player. Physical speaker output is outside these measurements.
 
-| Вход | OCR | Реплик дошло до проигрывателя | Первая реплика при пустой очереди, мс до передачи | Медиана / P95 до первого PCM, мс | Медиана / P95 до передачи проигрывателю, мс |
+| Input | OCR | Lines delivered to player | First line, empty queue, ms to delivery | Median / P95 to first PCM, ms | Median / P95 to player, ms |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Исходная запись | 1.3.0 | 7/7 | 413 | 2559 / 3232 | 2568 / 3240 |
-| Исходная запись | PS Remote Play | 7/7 | 399 | 2474 / 2920 | 2479 / 2927 |
-| Дополнительно сжатая запись | 1.3.0 | 7/7 | 385 | 2470 / 2901 | 2476 / 2903 |
-| Дополнительно сжатая запись | PS Remote Play | 7/7 | 387 | 2461 / 2900 | 2468 / 2905 |
+| Original recording | 1.3.0 | 7/7 | 413 | 2559 / 3232 | 2568 / 3240 |
+| Original recording | PS Remote Play | 7/7 | 399 | 2474 / 2920 | 2479 / 2927 |
+| Recompressed recording | 1.3.0 | 7/7 | 385 | 2470 / 2901 | 2476 / 2903 |
+| Recompressed recording | PS Remote Play | 7/7 | 387 | 2461 / 2900 | 2468 / 2905 |
 
-**В плотном диалоге основная задержка пришлась на очередь.** После подтверждения реплики медианное ожидание освобождения голоса составило 1,96–1,98 с, а медианное время от запроса синтеза до первого PCM — 129–137 мс. Разница между двумя разовыми прогонами включает вариацию синтеза и длины предыдущих фраз. При семи репликах P95 равен максимальному измерению.
+**Queueing accounted for most of the delay in rapid dialogue.** After confirmation, the median wait for a voice to become free was 1.96–1.98 s. The median time from the synthesis request to first PCM was 129–137 ms. The difference between two individual runs includes variation in synthesis and in the durations of preceding lines. With seven lines, P95 equals the maximum measurement.
 
-## Захват окна одновременно с озвучкой
+## Concurrent window capture and speech
 
-Ту же сцену показали в отдельном окне macOS. ScreenCaptureKit захватывал окно, читалка вырезала область субтитров, а VoiceDesign одновременно озвучивал принятые реплики. Окно показало все 56 кадров за 11,2 с. Максимальное опоздание показа относительно расписания составило 13 мс. Это воспроизведение записи через настоящий оконный захват. Сетевой поток с консоли в этом тесте не участвовал.
+We replayed the same scene in a separate macOS window. ScreenCaptureKit captured it, Reader cropped the subtitle region, and VoiceDesign read the accepted lines concurrently. The window displayed all 56 frames over 11.2 s. The largest delay relative to the frame display schedule was 13 ms. This setup replayed a recording through actual window capture and excluded the network stream from the console.
 
-В первом парном прогоне обычный режим текущей сборки передал проигрывателю 5 из 7 реплик. В режиме PS Remote Play прошла 1 из 7. Все принятые реплики получили аудиобуфер. Пропуски произошли до передачи в очередь. Голоса предварительно прогрели, а Vision получил отдельный проход по исходным изображениям до запуска захвата.
+In the first paired run, the current build’s standard mode delivered 5 of 7 lines to the player. PS Remote Play mode delivered 1 of 7. Every accepted line received an audio buffer. The misses occurred before lines entered the queue. We warmed up the voices and gave Vision a separate pass over the source images before starting capture.
 
-При повторной проверке первым запускали PS Remote Play. Для каждого режима одно и то же окно показало сцену трижды без перезапуска захвата. Перед каждым показом очередь освобождалась. Все шесть показов дали по семь подтверждённых реплик с правильными именами. В таблице приведены измерения от появления субтитра до передачи первого буфера проигрывателю. Медиана и P95 учитывают только дошедшие до звука реплики.
+In the repeat test, PS Remote Play ran first. For each mode, the same window showed the scene three times under continuous capture. The queue drained before each replay. All six replays confirmed seven lines with the correct names. The table measures time from subtitle appearance to delivery of the first buffer to the player. The median and P95 cover only lines that reached audio.
 
-| Режим | Показ | Подтверждено / передано проигрывателю | Первая реплика, с | Медиана / P95, с |
+| Mode | Replay | Confirmed / delivered to player | First line, s | Median / P95, s |
 | --- | ---: | ---: | ---: | ---: |
-| PS Remote Play | 1 | 7 / 6 | 3,17 | 4,13 / 5,58 |
-| PS Remote Play | 2 | 7 / 7 | 0,56 | 2,53 / 2,97 |
-| PS Remote Play | 3 | 7 / 7 | 0,42 | 2,46 / 2,98 |
-| Обычный | 1 | 7 / 5 | 3,92 | 3,92 / 6,12 |
-| Обычный | 2 | 7 / 7 | 0,55 | 2,63 / 3,21 |
-| Обычный | 3 | 7 / 7 | 0,59 | 2,73 / 3,13 |
+| PS Remote Play | 1 | 7 / 6 | 3.17 | 4.13 / 5.58 |
+| PS Remote Play | 2 | 7 / 7 | 0.56 | 2.53 / 2.97 |
+| PS Remote Play | 3 | 7 / 7 | 0.42 | 2.46 / 2.98 |
+| Standard | 1 | 7 / 5 | 3.92 | 3.92 / 6.12 |
+| Standard | 2 | 7 / 7 | 0.55 | 2.63 / 3.21 |
+| Standard | 3 | 7 / 7 | 0.59 | 2.73 / 3.13 |
 
-Во второй проверке отдельный цикл Vision занимал до 154 мс, а самый старый кадр к концу обработки достиг возраста 268 мс. Ни одного результата не отбросили по возрасту или из-за смены геометрии. Длительная пауза распознавания из первого парного прогона не воспроизвелась. Её причина остаётся открытой. На первом показе сцены каждого режима задержка возникла также после подтверждения текста. Повторы при работающем захвате прошли стабильнее.
+During the repeat test, individual Vision cycles took up to 154 ms, and the oldest frame was 268 ms old when processing finished. Reader discarded zero results for age or a change in geometry. The long recognition pause in the first paired run did not recur. Its cause remains open. The first replay in each mode also showed a delay after text confirmation. Subsequent replays under continuous capture were more consistent.
 
-## Первый запуск в сборке 22
+## First launch in build 22
 
-Для каждого прогона запускали новый процесс читалки и локальный процесс VoiceDesign 1.7B. Тестовое окно начинало показ сцены, когда Reader сообщал о начале захвата. Озвучка работала на 1,25× и нулевой громкости. Столбец «До захвата» включает подготовку источника, OCR и модели. Последний столбец отсчитывается от появления первого субтитра на записи до передачи его аудиобуфера проигрывателю.
+Each run started a fresh Reader process and a local VoiceDesign 1.7B process. The test window began the scene when Reader reported that capture had started. Speech ran at 1.25× and zero volume. “Time to capture” includes source, OCR and model preparation. The final column measures from the appearance of the first subtitle in the recording to delivery of its audio buffer to the player.
 
-| Сборка и сценарий | Подтверждено / передано проигрывателю | До захвата, с | Первый субтитр до аудио, с |
+| Build and scenario | Confirmed / delivered to player | Time to capture, s | First subtitle to audio, s |
 | --- | ---: | ---: | ---: |
-| 21, первый холодный прогон без отдельного прогрева голосов | 7 / 5 | 0,15 | 4,99 |
-| 21, первый запрос Vision задержан на 10 с | 1 / 1 | 0,13 | — |
-| 22, холодный прогон PS Remote Play | 7 / 7 | 3,12 | 0,78 |
-| 22, повторный холодный прогон PS Remote Play | 7 / 7 | 3,03 | 0,68 |
-| 22, холодный прогон PS Remote Play на сжатой записи | 7 / 7 | 2,93 | 0,72 |
-| 22, первый запрос Vision задержан на 10 с | 7 / 7 | 10,29 | 0,78 |
-| 22, холодный прогон с выключенным улучшением OCR | 7 / 7 | 2,69 | 0,76 |
+| 21, first cold run without a separate voice warm-up | 7 / 5 | 0.15 | 4.99 |
+| 21, first Vision request delayed by 10 s | 1 / 1 | 0.13 | — |
+| 22, cold PS Remote Play run | 7 / 7 | 3.12 | 0.78 |
+| 22, repeat cold PS Remote Play run | 7 / 7 | 3.03 | 0.68 |
+| 22, cold PS Remote Play run on recompressed recording | 7 / 7 | 2.93 | 0.72 |
+| 22, first Vision request delayed by 10 s | 7 / 7 | 10.29 | 0.78 |
+| 22, cold run with OCR enhancement off | 7 / 7 | 2.69 | 0.76 |
 
-В контрольном прогоне сборки 21 захват продолжал передавать свежие кадры, пока первый запрос Vision занимал более 10 секунд. Читалка держит только последний ожидающий кадр. Промежуточные реплики ушли с экрана, прежде чем Vision вернул управление, и до озвучки дошла только последняя. Искусственная задержка показала, как возникает симптом. Точная системная причина задержки в первоначальном прогоне неизвестна.
+In the build 21 control, capture kept delivering fresh frames while the first Vision request took more than 10 seconds. Reader keeps only the most recent pending frame. By the time Vision returned, the intermediate lines had left the screen, and only the last line reached speech. The artificial delay reproduced the symptom. The underlying system cause of the delay in the original run is unknown.
 
-Отдельно на сборке 21 Vision подтвердил все семь реплик, но голосовой процесс ещё загружался. Время до первого буфера достигло почти пяти секунд, и очередь убрала две запоздавшие реплики. Сборка 22 прогоняет Vision на коротком служебном тексте с обоими алфавитами до захвата, а очередь получает первые игровые реплики после подготовки выбранных голосов. Ожидание голосов ограничено 12 секундами. В журнале macOS длительные запросы Vision отмечаются в категории `OCRTiming`.
+In a separate build 21 run, Vision confirmed all seven lines while the voice process was still loading. The first buffer took nearly five seconds, and the queue dropped two late lines. Build 22 runs Vision on a short sample containing both alphabets before capture starts. The queue receives the first lines from the game after the selected voices have had time to warm up. The voice wait is capped at 12 seconds. The macOS log records long Vision requests under `OCRTiming`.
 
-## Прогрев при открытии в сборке 23
+## Warm-up at launch in build 23
 
-После открытия приложения запускаются выбранные голосовые процессы и подготовка Vision на служебном изображении размера области субтитров. Для теста открывали новый процесс Reader и VoiceDesign, а сцену начинали показывать после запуска захвата. Запись экрана и озвучка запускались по нажатию «Старт». Каждый прогон показывал те же 56 кадров, VoiceDesign работал на 1,25× и нулевой громкости.
+When the app opens, it starts the selected voice processes and prepares Vision with a sample image the size of the subtitle region. For each test, we launched fresh Reader and VoiceDesign processes and started showing the scene after capture began. Clicking **Start** began screen capture and speech. Each run showed the same 56 frames with VoiceDesign at 1.25× and zero volume.
 
-| Сценарий | От открытия до нажатия «Старт», с | От «Старт» до захвата, с | Первая реплика до аудио, с | Реплик дошло до проигрывателя |
+| Scenario | Launch to Start click, s | Start click to capture, s | First line to audio, s | Lines delivered to player |
 | --- | ---: | ---: | ---: | ---: |
-| Нажатие после фонового прогрева | 3,44 | 0,15 | 0,71 | 7/7 |
-| Нажатие сразу после открытия | 0,02 | 2,51 | 0,72 | 7/7 |
-| Задержка первого запроса Vision на 5 с, нажатие после прогрева | 5,17 | 0,14 | 0,77 | 7/7 |
-| Размер окна изменён после прогрева | 3,02 | 0,17 | 0,79 | 7/7 |
+| Click after background warm-up | 3.44 | 0.15 | 0.71 | 7/7 |
+| Click immediately after launch | 0.02 | 2.51 | 0.72 | 7/7 |
+| First Vision request delayed by 5 s, click after warm-up | 5.17 | 0.14 | 0.77 | 7/7 |
+| Window resized after warm-up | 3.02 | 0.17 | 0.79 | 7/7 |
 
-Если окно или масштаб поменялись, приложение проверяет источник и при необходимости подготавливает OCR для нового размера. Если нажать «Старт» во время прогрева, оставшаяся подготовка проходит до включения захвата.
+If the window or its scale changes, the app checks the source and prepares OCR for the new size if needed. If you click **Start** during warm-up, the remaining preparation completes before capture begins.
 
-## Индикатор готовности
+## Ready indicator
 
-В сборке 24 проверили два холодных запуска с тем же оконным повтором. Состояние «Готово» ожидало и OCR, и выбранные голосовые процессы.
+We tested two cold launches of build 24 with the same window replay. The **Ready** state waited for both OCR and the selected voice processes.
 
-| Сценарий | От открытия до нажатия «Старт», с | От «Старт» до захвата, с | Реплик дошло до проигрывателя |
+| Scenario | Launch to Start click, s | Start click to capture, s | Lines delivered to player |
 | --- | ---: | ---: | ---: |
-| Нажатие после «Готово» | 4,17 | 0,13 | 7/7 |
-| Нажатие сразу после открытия | 0,02 | 2,44 | 7/7 |
+| Click after Ready | 4.17 | 0.13 | 7/7 |
+| Click immediately after launch | 0.02 | 2.44 | 7/7 |
 
-Это два прогона одного эпизода. Время на другом Mac или с другими моделями может отличаться.
+These two runs covered one scene. Times may differ on another Mac or with other models.
 
-[Прогон очереди и озвучки](../Tests/RemotePlay/AudioReplay.swift) · [Расчёт показателей](../Tests/RemotePlay/score_audio.py) · [Разметка своих записей и сравнение OCR](remote-play-ocr.md#воспроизведение)
+[Queue and speech replay](../Tests/RemotePlay/AudioReplay.swift) · [Metric calculation](../Tests/RemotePlay/score_audio.py) · [Annotating your recordings and comparing OCR](remote-play-ocr.md#reproducing-the-tests)

@@ -8,6 +8,8 @@ enum VoiceBackend: String, CaseIterable {
 
     static let downloadablePacks = allCases.filter { $0 != .piper }
 
+    var supportsVoiceDirection: Bool { self == .qwenDesign || self == .voxcpm2 }
+
     var title: String {
         switch self {
         case .silero: "Silero"
@@ -30,6 +32,34 @@ enum VoiceBackend: String, CaseIterable {
         case .fish: BilingualText("2 Russian · 2 English · 6.7 GB model", "2 русских · 2 английских · модель 6,7 ГБ")
         case .piper: nil
         }
+    }
+}
+
+struct VoiceTuning: Codable, Equatable, Sendable {
+    static let pitchRange = -6.0...6.0
+    static let tempoRange = 0.75...1.25
+    static let gainRange = -12.0...6.0
+    static let directionLimit = 360
+    static let previewLimit = 400
+
+    var pitch = 0.0
+    var tempo = 1.0
+    var gain = 0.0
+    var direction = ""
+
+    var isValid: Bool {
+        Self.pitchRange.contains(pitch) && Self.tempoRange.contains(tempo) && Self.gainRange.contains(gain)
+            && direction.count <= Self.directionLimit && !direction.contains("\0")
+    }
+
+    var pitchCents: Float { Float(pitch * 100) }
+
+    func playbackRate(base: Double) -> Double { min(2, base * tempo) }
+
+    static func modelDirection(_ text: String?, for backend: VoiceBackend) -> String? {
+        guard backend.supportsVoiceDirection, let text, text.count <= directionLimit, !text.contains("\0") else { return nil }
+        let normalized = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return normalized.isEmpty ? nil : normalized
     }
 }
 

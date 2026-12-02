@@ -27,6 +27,16 @@ class QwenDeliveryTests(unittest.TestCase):
 
 
 class VoiceDesignDeliveryTests(unittest.TestCase):
+    def test_custom_direction_keeps_language_and_pronunciation(self):
+        instruction = worker["qwen_design_instruction"]
+        note = "  A little softer with clear consonants.  "
+        result = instruction("В укрытие!", "sharp", "qwen_design_male_ru", note)
+        self.assertIn("Native Russian", result)
+        self.assertIn("A little softer with clear consonants.", result)
+        self.assertIn("укры́тие", result)
+        default = instruction("Meet me outside.", "calm", "qwen_design_en")
+        self.assertEqual(default, instruction("Meet me outside.", "calm", "qwen_design_en", "  "))
+
     def test_english_delivery_and_voice_instructions(self):
         classify = worker["english_design_delivery"]
         for line, delivery in [("Jason: Get down!", "sharp"), ("Look out! A car!", "urgent_warning"),

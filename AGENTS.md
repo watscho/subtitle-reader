@@ -1,18 +1,19 @@
-# Работа с Subtitle Reader
+# Working on Subtitle Reader
 
-Начинай с [текущего состояния проекта](docs/progress.md). Там указаны проверенная сборка, ветка, открытый вопрос и шаг, с которого можно продолжить. [Карта документации](docs/README.md) ведёт к исходникам, проверкам и замерам.
+Start with the [project status](docs/progress.md) for the verified build, current branch, open question and next step. The [documentation index](docs/README.md) points to the implementation, tests and measurements.
 
-## Во время работы
+## During development
 
-- Сверь ветку и локальные изменения через `git status --short --branch`. В рабочей папке могут лежать пользовательские записи, образцы голосов и разметка для OCR.
-- Запрошенные коммиты и отправку на GitHub выполняй в `main`. Создавай отдельную ветку только по явной просьбе пользователя.
-- Распознавание и озвучка работают на Mac. Для изменений интерфейса проверь русский и английский варианты. Для изменений профилей проверь также загрузку ранее сохранённых настроек.
-- Для воспроизведения ошибки выбирай проверку соответствующего участка. Если меняется захват, маршрутизация реплики или поведение окна, проверь этот сценарий через интерфейс приложения.
-- После изменений приложения обнови установщик через `./package.sh`. Актуальный образ всегда находится в `build/Subtitle Reader.dmg`. Убирай временные файлы упаковки и устаревшие дубликаты установщика.
-- В окружении Codex с установленным RTK учитывай локальные инструкции из `~/.codex/RTK.md`.
+- Write project documentation, including this file, in English. Preserve original subtitle text, speaker labels and OCR output when they serve as test evidence.
+- Run `git status --short --branch` to check the branch and local changes. The working directory may contain the user's recordings, voice samples and OCR annotations.
+- Use `main` for requested commits and pushes to GitHub. Create another branch only at the user's explicit request.
+- Recognition and speech playback run on the Mac. Test interface changes in English and Russian. For profile changes, also load settings saved by an earlier build.
+- Reproduce an issue with a check that exercises the affected component. For changes to capture, dialogue routing or window behavior, verify the scenario through the app's interface.
+- After changing the app, run `./package.sh` to update `build/Subtitle Reader.dmg`. Remove temporary packaging files and obsolete copies of the installer.
+- When using Codex with RTK installed, follow the local instructions in `~/.codex/RTK.md`.
 
-## Как передать работу следующей сессии
+## Handoff
 
-Когда изменилось состояние задачи, обнови [docs/progress.md](docs/progress.md). Укажи, что уже работает, чем это проверено и какой шаг остался. Если работа прервалась, запиши последнюю успешную проверку и конкретный блокер. Для новой локальной сборки укажи версию и номер из `Info.plist` готового приложения.
+Update [project status](docs/progress.md) when the task changes state. Record what works, how it was verified and what remains. If work stops early, record the last successful check and the specific blocker. For a new local build, read the version and build number from the finished app's `Info.plist`.
 
-Подробные замеры добавляй в тематический отчёт и давай ссылку из прогресса. Изменения, которые увидит пользователь, описывай в разделе `Unreleased` файла [CHANGELOG.md](CHANGELOG.md) до выхода релиза.
+Put detailed measurements in the report for the relevant feature and link to it from the status page. Record user-visible changes under `Unreleased` in the [changelog](CHANGELOG.md) before release.

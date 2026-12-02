@@ -7,6 +7,7 @@ struct CharacterSettingsView: View {
     @State private var showsSettings = false
     @State private var showsNewProfile = false
     @State private var showsResetCharacters = false
+    @State private var showsRemoveCharacters = false
     @State private var syncingRoster = false
     @State private var rosterMessage: BilingualText?
     @State private var newProfileName = ""
@@ -121,6 +122,10 @@ struct CharacterSettingsView: View {
                     bulkPlaybackControls(visibleIDs: visibleIDs)
                 }
                 Spacer()
+                Button(ui.text("Delete all names…", "Удалить все имена…"), role: .destructive) {
+                    showsRemoveCharacters = true
+                }
+                .disabled(!hasNames || syncingRoster)
                 Button(ui.text("Reset settings…", "Сбросить настройки…"), role: .destructive) {
                     showsResetCharacters = true
                 }
@@ -158,6 +163,7 @@ struct CharacterSettingsView: View {
             dialogueLibrary = nil
             dialogueCounts = nil
             showsResetCharacters = false
+            showsRemoveCharacters = false
             rosterMessage = nil
         }
         .task(id: DialogueLibraryRevision(profileID: reader.activeGame.id, revision: reader.dialogueRevision)) {
@@ -194,6 +200,22 @@ struct CharacterSettingsView: View {
         } message: {
             Text(ui.text("Voice and playback return to Auto in both languages. The profile infers gender again. Names and their statuses stay in the list.",
                          "В обоих языках голос и озвучка вернутся в «Авто», пол будет определяться по имени. Имена и их статусы сохранятся."))
+        }
+        .alert(ui.text("Delete all names in \(game.name)?", "Удалить все имена из профиля «\(game.name)»?"),
+               isPresented: $showsRemoveCharacters) {
+            Button(ui.text("Cancel", "Отмена"), role: .cancel) {}
+            Button(ui.text("Delete names", "Удалить имена"), role: .destructive) {
+                do {
+                    let count = try reader.removeAllCharacters(profileID: game.id)
+                    filters = CharacterFilters()
+                    selectedIDs.removeAll()
+                    status = .pending
+                    rosterMessage = BilingualText("Names removed · \(count)", "Удалено имён · \(count)")
+                } catch { rosterMessage = BilingualText(dialogueError(error, ui: .english), dialogueError(error, ui: .russian)) }
+            }
+        } message: {
+            Text(ui.text("This clears all three tabs in both languages and resets character settings. Recorded dialogue keeps its speaker. Names can return during play or TSV sync.",
+                         "Очистятся все три вкладки на обоих языках, настройки карточек сбросятся. У записанных реплик сохранятся имена. Персонажи могут появиться снова в игре или при синхронизации с TSV."))
         }
         .sheet(isPresented: $showsSettings) { GameProfileSettingsView(reader: reader) }
         .sheet(item: $dialogueLibrary) { selection in
@@ -320,7 +342,9 @@ struct CharacterSettingsView: View {
                     Text($0.title).tag($0.rawValue)
                 }
             }
-            preview(library.defaultVoice(gender, language: language, available: voices) ?? reader.selectedSpeaker(for: language))
+            let speaker = library.defaultVoice(gender, language: language, available: voices) ?? reader.selectedSpeaker(for: language)
+            preview(speaker)
+            VoiceTuningButton(reader: reader, speaker: speaker)
         }
     }
 
@@ -448,6 +472,7 @@ struct CharacterSettingsView: View {
                     .help(voiceTitle)
                     preview(playback == .muted ? nil : personal ?? auto, sample: entry.example,
                             background: playback == .background)
+                    VoiceTuningButton(reader: reader, speaker: personal ?? auto, sample: entry.example)
                 }
             }
             if entry.voiceID != nil, personal == nil, let auto {

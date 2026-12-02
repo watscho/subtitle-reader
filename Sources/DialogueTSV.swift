@@ -125,6 +125,7 @@ extension DialogueStore {
     /// WAL snapshot throughout the final replacement. On any failure the old source remains intact.
     @discardableResult
     func importTSV(url: URL, source: String, mapping: DialogueTSVMapping,
+                   additionalNames: [AppLanguage: Set<String>] = [:],
                    resolveSpeaker: (String,AppLanguage) throws -> String? = { _,_ in nil }) throws -> Int {
         let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !source.isEmpty else { throw BilingualText("Enter a source name.", "Укажите название источника.") }
@@ -224,6 +225,9 @@ extension DialogueStore {
         guard count > 0 else {
             throw BilingualText("No subtitle rows matched these columns and categories.", "Нет реплик с выбранными колонками и категориями.")
         }
+        for (language, names) in additionalNames {
+            for name in names { _ = try speakerID(name, language) }
+        }
         return try db.transaction {
             try Task.checkCancellation()
             try db.execute("""
@@ -242,12 +246,27 @@ extension DialogueStore {
                 FROM stage s JOIN phrases p ON p.language=s.language AND p.text=s.text
                 LEFT JOIN character_redirects r ON r.source=s.speaker
                 """, [.text(source)])
+            try db.run("DELETE FROM catalogue_state WHERE visible=0 AND EXISTS (SELECT 1 FROM source_rows WHERE phrase=catalogue_state.phrase AND " + scope + ")",
+                       scopeValues)
             try db.run("DELETE FROM pending_roster WHERE " + scope, scopeValues)
+            let batch = UUID().uuidString
             try db.run("""
                 INSERT INTO pending_roster(source,raw_speaker,language,speaker,batch)
                 SELECT DISTINCT ?,s.raw_speaker,s.language,coalesce(r.target,s.speaker),?
                 FROM stage s LEFT JOIN character_redirects r ON r.source=s.speaker WHERE s.speaker IS NOT NULL
-                """, [.text(source), .text(UUID().uuidString)])
+                """, [.text(source), .text(batch)])
+            if !additionalNames.isEmpty {
+                let pending = try db.prepare("""
+                    INSERT OR IGNORE INTO pending_roster(source,raw_speaker,language,speaker,batch)
+                    VALUES(?,?,?,coalesce((SELECT target FROM character_redirects WHERE source=?),?),?)
+                    """)
+                for (language, names) in additionalNames {
+                    for name in names {
+                        guard let id = speakers[language]?[name] else { continue }
+                        try pending.run([.text(source), .text(name), .text(language.rawValue), .text(id), .text(id), .text(batch)])
+                    }
+                }
+            }
             try db.run("""
                 UPDATE source_manual AS m SET phrase=s.phrase FROM source_rows AS s
                 WHERE m.source=? AND s.source=m.source AND s.row_id=m.row_id AND s.language=m.language

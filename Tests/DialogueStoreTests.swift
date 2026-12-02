@@ -213,7 +213,7 @@ struct DialogueStoreTests {
         try mustFail("missing roster character") { try DialogueStore.validate(database: snapshot, characters: [:]) }
         try mustFail("roster language mismatch") { try DialogueStore.validate(database: snapshot, characters: ["en/scout": .russian]) }
         try expect(try FileManager.default.contentsOfDirectory(atPath: copy.path) == [DialogueStore.filename], "standalone snapshot")
-        try DialogueDatabase(snapshot.path).execute("DROP INDEX middle_phrase; DROP INDEX punctuation_phrase")
+        try DialogueDatabase(snapshot.path).execute("DROP INDEX middle_phrase; DROP INDEX punctuation_phrase; DROP TABLE catalogue_state")
         try DialogueStore.validate(database: snapshot)
         let reopened = try DialogueStore(directory: copy)
         let indexes = try DialogueDatabase(snapshot.path, readOnly: true).query("""
@@ -223,6 +223,41 @@ struct DialogueStoreTests {
         events = try reopened.history(sessionID: session)
         try expect(events.count == 4 && events[0].rawCaption == "[Scout] " + raw && events[1].characterID == nil, "reopened events")
         try expect(reopened.catalog().count == catalog.count && reopened.characterCounts()["en/scout"]?.occurrences == 2, "reopened catalog and counts")
+        let secondSession = UUID(), extraID = UUID()
+        try reopened.record(sessionID: secondSession, occurrenceID: extraID, date: now, rawText: "New encounter.",
+                            finalText: "New encounter.", language: .english, characterID: "en/scout")
+        let chosen = try reopened.catalog(search: en.text)[0]
+        try reopened.removeCatalogue(chosen)
+        try mustFail("stale catalogue selection cannot delete a replacement") { try reopened.removeCatalogue(chosen) }
+        try expect(reopened.catalog(search: en.text).isEmpty && reopened.history(sessionID: session).count == 4,
+                   "removing a catalogue line preserves session entries")
+        try mustFail("cannot link a removed catalogue line") { try reopened.link(phraseID: chosen.id, characterID: "en/scout") }
+        try expect(Set(reopened.removeHistory(.entries(session: session, ids: [one,two,extraID]))) == [one,two],
+                   "only selected occurrences in the chosen session are deleted")
+        try reopened.removeHistory(.session(session))
+        try expect(reopened.sessions().map(\.id) == [secondSession] && reopened.catalog(search: "Look up.").count == 1,
+                   "deleting a session retains its visible catalogue-only lines")
+        try expect(reopened.catalog(search: en.text).isEmpty, "deleting history does not restore a deleted line")
+        try reopened.removeCatalogue()
+        try expect(reopened.catalog().isEmpty && reopened.history().map(\.id) == [extraID], "bulk catalogue removal keeps the other session")
+        try expect(reopened.characterCounts()["en/scout"]?.phrases == 0 && reopened.preparationPhrases(characterID: "en/scout").isEmpty,
+                   "removed catalogue lines leave character counts and preparation")
+        try reopened.record(sessionID: secondSession, occurrenceID: extraID, date: now, rawText: "New encounter.",
+                            finalText: "New encounter.", language: .english, characterID: "en/scout")
+        try expect(reopened.catalog().isEmpty, "continuing the same occurrence keeps the catalogue deletion")
+        try reopened.record(sessionID: secondSession, occurrenceID: extraID, date: now, rawText: "New encounter. Stay here.",
+                            finalText: "New encounter. Stay here.", language: .english, characterID: "en/scout")
+        try expect(reopened.catalog().isEmpty && reopened.history().first?.finalText == "New encounter. Stay here.",
+                   "an OCR extension updates the recorded history of a removed line")
+        try reopened.record(sessionID: secondSession, occurrenceID: UUID(), date: now, rawText: "New encounter.",
+                            finalText: "New encounter.", language: .english, characterID: "en/scout")
+        try expect(reopened.catalog().count == 1, "a new encounter collects the phrase again")
+        try reopened.removeCatalogue()
+        try write("text\nNew encounter.")
+        _ = try reopened.importTSV(url: tsv, source: "again", mapping: DialogueTSVMapping(text: 0, fixedLanguage: .english))
+        try expect(reopened.catalog().first?.sources.first?.source == "again", "explicit import restores a deleted catalogue entry")
+        try expect(try store.history(sessionID: session).count == 4 && other.catalog().count > 1, "independent profiles are unchanged")
+        try DialogueStore.validate(database: snapshot)
         let unrelated = root.appendingPathComponent("unknown.sqlite")
         try DialogueDatabase(unrelated.path).execute("CREATE TABLE unrelated(a INTEGER)")
         try mustFail("wrong application database") { try DialogueStore.validate(database: unrelated) }

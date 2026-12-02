@@ -1,6 +1,44 @@
 import Foundation
 
+enum DialogueAudioFilter: CaseIterable {
+    case all, withAudio, withoutAudio
+
+    func title(in ui: AppLanguage) -> String {
+        switch self {
+        case .all: ui.text("All", "Все")
+        case .withAudio: ui.text("With audio", "С аудио")
+        case .withoutAudio: ui.text("Without audio", "Без аудио")
+        }
+    }
+}
+
+/// Keep the languages of off-page selections available without loading subtitle text.
+struct CatalogueLineSelection: Sendable {
+    private var groups: [AppLanguage: Set<Int64>] = [:]
+
+    var languages: Set<AppLanguage> { Set(groups.keys.filter { groups[$0]?.isEmpty == false }) }
+    var count: Int { groups.values.reduce(0) { $0 + $1.count } }
+    var singleID: Int64? { count == 1 ? groups.values.lazy.compactMap(\.first).first : nil }
+    var ids: Set<Int64> { groups.values.reduce(into: Set<Int64>()) { $0.formUnion($1) } }
+
+    func contains(_ phrase: DialoguePhrase) -> Bool {
+        groups[phrase.language]?.contains(phrase.id) == true
+    }
+
+    mutating func set(_ selected: Bool, id: Int64, language: AppLanguage) {
+        if selected { groups[language, default: []].insert(id) }
+        else { groups[language]?.remove(id) }
+    }
+
+    mutating func formIntersection(_ other: Self) {
+        for language in AppLanguage.allCases {
+            groups[language]?.formIntersection(other.groups[language] ?? [])
+        }
+    }
+}
+
 extension DialogueStore {
+    static let catalogueVisible = "NOT EXISTS(SELECT 1 FROM catalogue_state c WHERE c.phrase=p.id AND c.visible=0)"
     func importedCharacterIDs() throws -> Set<String> {
         let db = try DialogueDatabase(file.path, readOnly: true)
         return try Set(db.query("""
@@ -22,10 +60,16 @@ extension DialogueStore {
         return id
     }
 
-    func catalog(search: String = "", characterID: String? = nil, limit: Int = 100, offset: Int = 0) throws -> [DialoguePhrase] {
-        let db = try DialogueDatabase(file.path, readOnly: true)
-        var filters = [String]()
+    private static func cataloguePredicate(search: String, characterID: String?, audio: DialogueAudioFilter) -> (String, [DialogueSQLValue]) {
+        var filters = [Self.catalogueVisible]
         var values = [DialogueSQLValue]()
+        if audio != .all {
+            // Begin with the much smaller audio index and use each phrase's unique language/text lookup.
+            filters.append("""
+                p.id \(audio == .withAudio ? "IN" : "NOT IN") (SELECT a.id FROM cached_tracks t CROSS JOIN phrases a
+                         WHERE a.language=t.language AND a.text=t.catalogue_text)
+                """)
+        }
         if let characterID {
             filters.append("p.id IN (SELECT phrase FROM speaker_links WHERE speaker=?)")
             values.append(.text(characterID))
@@ -35,7 +79,55 @@ extension DialogueStore {
             filters.append("(instr(p.norm,?)>0 OR EXISTS(SELECT 1 FROM source_rows s WHERE s.phrase=p.id AND instr(lower(s.row_id),?)>0))")
             values.append(contentsOf: [.text(search), .text(search)])
         }
-        let predicate = filters.isEmpty ? "" : "WHERE " + filters.joined(separator: " AND ")
+        return ("WHERE " + filters.joined(separator: " AND "), values)
+    }
+
+    /// Keep even a full imported catalogue selection lightweight. Resolve text and voices when a batch starts.
+    func catalogueSelection(search: String, characterID: String?, audio: DialogueAudioFilter) throws -> CatalogueLineSelection {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let (predicate, values) = Self.cataloguePredicate(search: search, characterID: characterID, audio: audio)
+        let statement = try db.prepare("SELECT p.id,p.language FROM phrases p " + predicate)
+        try statement.bind(values)
+        var result = CatalogueLineSelection()
+        var scanned = 0
+        while try statement.next() {
+            if scanned.isMultiple(of: 1024) { try Task.checkCancellation() }
+            result.set(true, id: statement.integer(0), language: try Self.readLanguage(statement, 1))
+            scanned += 1
+        }
+        return result
+    }
+
+    /// Fetch only visible selected lines, in ID order. A shared line uses the explicitly selected character.
+    func catalogueAudioPhrases(ids: ArraySlice<Int64>, characterID: String?) throws -> [DialoguePhrase] {
+        guard !ids.isEmpty else { return [] }
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let speaker = characterID == nil
+            ? "(SELECT CASE WHEN min(speaker)=max(speaker) THEN min(speaker) END FROM speaker_links WHERE phrase=p.id)"
+            : "?"
+        let link = characterID == nil ? "" : " AND EXISTS(SELECT 1 FROM speaker_links WHERE phrase=p.id AND speaker=?)"
+        return try db.transaction(write: false) {
+            var phrases: [DialoguePhrase] = []
+            for start in stride(from: ids.startIndex, to: ids.endIndex, by: 400) {
+                let batch = ids[start..<min(start + 400, ids.endIndex)]
+                let slots = Array(repeating: "?", count: batch.count).joined(separator: ",")
+                let character = characterID.map { [DialogueSQLValue.text($0)] } ?? []
+                let sql = "SELECT p.id,p.language,p.text, " + speaker + " FROM phrases p WHERE p.id IN (" + slots +
+                    ") AND " + Self.catalogueVisible + link + " ORDER BY p.id"
+                phrases += try db.query(sql, character + batch.map(DialogueSQLValue.integer) + character) { row in
+                    let cast = row.optional(3).map { [DialogueSpeakerCount(characterID: $0, count: 0, imported: false, manual: false)] } ?? []
+                    return DialoguePhrase(id: row.integer(0), language: try Self.readLanguage(row, 1), text: row.string(2),
+                                          speakers: cast, sources: [])
+                }
+            }
+            return phrases
+        }
+    }
+
+    func catalog(search: String = "", characterID: String? = nil, limit: Int = 100, offset: Int = 0,
+                 audio: DialogueAudioFilter = .all) throws -> [DialoguePhrase] {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let (predicate, values) = Self.cataloguePredicate(search: search, characterID: characterID, audio: audio)
         return try db.transaction(write: false) {
             let speakers = try db.prepare("""
                 SELECT speaker,sum(seen),max(imported),max(manual) FROM speaker_links
@@ -64,13 +156,17 @@ extension DialogueStore {
     func preparationPhrases(characterID: String) throws -> [(text: String, language: AppLanguage)] {
         let db = try DialogueDatabase(file.path, readOnly: true)
         return try db.query("""
-            SELECT text,language FROM phrases WHERE id IN (SELECT phrase FROM speaker_links WHERE speaker=?) ORDER BY id
+            SELECT text,language FROM phrases p WHERE id IN (SELECT phrase FROM speaker_links WHERE speaker=?)
+            AND \(Self.catalogueVisible) ORDER BY id
             """, [.text(characterID)]) { ($0.string(0), try Self.readLanguage($0, 1)) }
     }
 
     func characterCounts() throws -> [String: DialogueCharacterCount] {
         let db = try DialogueDatabase(file.path, readOnly: true)
-        let rows = try db.query("SELECT speaker,count(DISTINCT phrase),sum(seen) FROM speaker_links GROUP BY speaker") {
+        let rows = try db.query("""
+            SELECT l.speaker,count(DISTINCT CASE WHEN c.visible=0 THEN NULL ELSE l.phrase END),sum(l.seen)
+            FROM speaker_links l LEFT JOIN catalogue_state c ON c.phrase=l.phrase GROUP BY l.speaker
+            """) {
             ($0.string(0), DialogueCharacterCount(phrases: Int($0.integer(1)), occurrences: Int($0.integer(2))))
         }
         return Dictionary(uniqueKeysWithValues: rows)
@@ -84,13 +180,30 @@ extension DialogueStore {
         }
     }
 
-    func history(sessionID: UUID? = nil, search: String = "", limit: Int = 100, offset: Int = 0) throws -> [DialogueOccurrence] {
+    /// Includes history-only lines. One surviving event per text is enough to reconcile its shared recordings.
+    func sessionAudioPhrases(session: UUID, afterID: Int64, limit: Int) throws -> [DialoguePhrase] {
         let db = try DialogueDatabase(file.path, readOnly: true)
+        return try db.query("""
+            SELECT p.id,p.language,p.text,h.entry FROM (
+                SELECT phrase,min(id) AS entry FROM events WHERE session=? AND phrase>?
+                GROUP BY phrase ORDER BY phrase LIMIT ?
+            ) h JOIN phrases p ON p.id=h.phrase ORDER BY h.phrase
+            """, [.text(session.uuidString), .integer(afterID), .integer(Int64(limit))]) {
+                DialoguePhrase(id: $0.integer(0), language: try Self.readLanguage($0, 1), text: $0.string(2),
+                               speakers: [], sources: [], historyEntryID: try Self.readID($0, 3))
+            }
+    }
+
+    private static func historyPredicate(sessionID: UUID?, search: String, audio: DialogueAudioFilter) -> (String, [DialogueSQLValue]) {
         var filters: [String] = []
         var values: [DialogueSQLValue] = []
         if let sessionID {
             filters.append("e.session=?")
             values.append(.text(sessionID.uuidString))
+        }
+        if audio != .all {
+            let exists = "EXISTS(SELECT 1 FROM cached_tracks t WHERE t.language=p.language AND t.catalogue_text=p.text)"
+            filters.append(audio == .withAudio ? exists : "NOT " + exists)
         }
         let search = Self.phraseKey(search)
         if !search.isEmpty {
@@ -98,6 +211,25 @@ extension DialogueStore {
             values.append(.text(search))
         }
         let predicate = filters.isEmpty ? "" : "WHERE " + filters.joined(separator: " AND ")
+        return (predicate, values)
+    }
+
+    func historySelection(sessionID: UUID, search: String, audio: DialogueAudioFilter) throws -> [HistoryRecordingEntry] {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let (predicate, values) = Self.historyPredicate(sessionID: sessionID, search: search, audio: audio)
+        return try db.query("""
+            SELECT e.id,p.id,e.ordinal,p.text,p.language,e.speaker FROM events e JOIN phrases p ON p.id=e.phrase
+            \(predicate) ORDER BY e.ordinal
+            """, values) { row in
+                HistoryRecordingEntry(id: try Self.readID(row, 0), phraseID: row.integer(1), order: Int(row.integer(2)),
+                                      finalText: row.string(3), language: try Self.readLanguage(row, 4), characterID: row.optional(5))
+            }
+    }
+
+    func history(sessionID: UUID? = nil, search: String = "", audio: DialogueAudioFilter = .all,
+                 limit: Int = 100, offset: Int = 0) throws -> [DialogueOccurrence] {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let (predicate, values) = Self.historyPredicate(sessionID: sessionID, search: search, audio: audio)
         let order = sessionID == nil ? "e.time DESC,e.session DESC,e.ordinal DESC" : "e.ordinal"
         let sql = """
             SELECT e.id,e.session,e.time,e.ordinal,e.raw,p.text,p.language,e.speaker,e.raw_speaker,p.id,e.raw_caption
@@ -111,7 +243,7 @@ extension DialogueStore {
                     try candidates.bind([.integer(row.integer(9))])
                     while try candidates.next() { suggestions.append(candidates.string(0)) }
                 }
-                return DialogueOccurrence(id: try Self.readID(row, 0), sessionID: try Self.readID(row, 1),
+                return DialogueOccurrence(id: try Self.readID(row, 0), phraseID: row.integer(9), sessionID: try Self.readID(row, 1),
                                           date: Date(timeIntervalSince1970: row.double(2)), order: Int(row.integer(3)),
                                           rawText: row.string(4), rawCaption: row.optional(10), finalText: row.string(5), language: try Self.readLanguage(row, 6),
                                           characterID: row.optional(7), rawSpeaker: row.optional(8), suggestions: suggestions)

@@ -25,6 +25,7 @@ final class SubtitleVoice {
     private var converter: AVAudioConverter?
     private var phraseID: UUID?
     private(set) var activeBackend: VoiceBackend?
+    private(set) var activeTuning = VoiceTuning()
     private var naturalPlaybackRate = 1.0
     private var background = false
     private var recentCharacterBackend: VoiceBackend?
@@ -36,6 +37,10 @@ final class SubtitleVoice {
 
     var isSpeaking: Bool { phraseID != nil }
     var isSpeakingInBackground: Bool { isSpeaking && background }
+    var onCachedAudio: ((DialogueAudioRequest, URL) -> Void)? {
+        get { synthesis.onCachedAudio }
+        set { synthesis.onCachedAudio = newValue }
+    }
 
     func isSpeaking(using backend: VoiceBackend) -> Bool { activeBackend == backend }
 
@@ -101,7 +106,7 @@ final class SubtitleVoice {
 
     func setVolume(_ settings: VoiceSettings) {
         player.volume = settings.playbackVolume(background: background) == 0 ? 0 : 1
-        gain.globalGain = settings.gainDecibels(background: background)
+        gain.globalGain = settings.gainDecibels(background: background) + Float(activeTuning.gain)
     }
 
     func setBackground(_ enabled: Bool, settings: VoiceSettings) {
@@ -116,11 +121,36 @@ final class SubtitleVoice {
     }
 
     func speak(_ text: String, speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double,
+               tuning: VoiceTuning = VoiceTuning(),
                previousDialogue: String? = nil, compactPauses: Bool = false, background: Bool = false,
-               cacheDirectory: URL? = nil,
+               cacheDirectory: URL? = nil, catalogueText: String? = nil,
                onFirstBuffer: ((_ receivedAt: TimeInterval, _ scheduledAt: TimeInterval) -> Void)? = nil,
                completion: @escaping (BilingualText?) -> Void) {
+        let playback = startPlayback(speaker: speaker, settings: settings, speed: speed, tuning: tuning,
+                                     background: background, failure: DialogueAudioSynthesis.synthesisError(speaker.backend),
+                                     onFirstBuffer: onFirstBuffer, completion: completion)
+        let request = DialogueAudioRequest(text: text, speaker: speaker,
+                                           previousDialogue: previousDialogue, compactPauses: compactPauses,
+                                           voiceDirection: activeTuning.direction, catalogueText: catalogueText)
+        synthesis.speak(request, in: cacheDirectory, capacity: playback.capacity, receive: playback.receive)
+    }
+
+    func playCachedAudio(at url: URL, speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double,
+                         tuning: VoiceTuning, background: Bool = false, completion: @escaping (BilingualText?) -> Void) {
+        let error = BilingualText("The saved audio could not be played.", "Не удалось воспроизвести сохранённую озвучку.")
+        let playback = startPlayback(speaker: speaker, settings: settings, speed: speed, tuning: tuning,
+                                     background: background, failure: error, onFirstBuffer: nil, completion: completion)
+        synthesis.playCachedAudio(at: url, capacity: playback.capacity, receive: playback.receive)
+    }
+
+    private func startPlayback(speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double, tuning: VoiceTuning,
+                               background: Bool, failure: BilingualText,
+                               onFirstBuffer: ((TimeInterval, TimeInterval) -> Void)?,
+                               completion: @escaping (BilingualText?) -> Void)
+        -> (capacity: () -> Bool, receive: DialogueAudioSynthesis.Receive) {
         if isSpeaking { stop() }
+        activeTuning = tuning.isValid ? tuning : VoiceTuning()
+        pitch.pitch = activeTuning.pitchCents
         setBackground(background, settings: settings)
         scheduledSeconds = 0
         buffersInFlight = 0
@@ -139,18 +169,16 @@ final class SubtitleVoice {
         naturalPlaybackRate = speaker.naturalPlaybackRate
         self.completion = completion
         updatePlaybackSpeed(speed)
-        let request = DialogueAudioRequest(text: text, speaker: speaker,
-                                           previousDialogue: previousDialogue, compactPauses: compactPauses)
-        synthesis.speak(request, in: cacheDirectory, capacity: { [weak self] in
+        return ({ [weak self] in
             guard let self else { return false }
             return self.phraseID == id && self.buffersInFlight < 3
-        }) { [weak self] event in
+        }, { [weak self] event in
             guard let self, self.phraseID == id else { return }
             switch event {
             case .audio(let data, let sampleRate):
                 let firstPCM = self.scheduledSeconds == 0 ? ProcessInfo.processInfo.systemUptime : nil
                 guard let buffer = Self.decodePCM(data, sampleRate: sampleRate) else {
-                    self.fail(DialogueAudioSynthesis.synthesisError(speaker.backend))
+                    self.fail(failure)
                     return
                 }
                 self.play(buffer, id: id)
@@ -159,15 +187,28 @@ final class SubtitleVoice {
                 }
             case .finished:
                 guard self.scheduledSeconds > 0 else {
-                    self.fail(DialogueAudioSynthesis.synthesisError(speaker.backend))
+                    self.fail(failure)
                     return
                 }
                 self.synthesisFinished = true
                 self.finishIfPlayed()
             case .failed:
-                self.fail(DialogueAudioSynthesis.synthesisError(speaker.backend))
+                self.fail(failure)
             }
-        }
+        })
+    }
+
+    func naturalCacheKey(for request: DialogueAudioRequest) async throws -> String {
+        try await synthesis.naturalCacheKey(for: request)
+    }
+
+    func existingCachedKeys(for requests: [DialogueAudioRequest], in directory: URL,
+                            among candidateKeys: Set<String>? = nil) async throws -> [(DialogueAudioRequest, String)] {
+        try await synthesis.existingCachedKeys(for: requests, in: directory, among: candidateKeys)
+    }
+
+    func renderCachedAudio(_ request: DialogueAudioRequest, to url: URL) async throws {
+        try await synthesis.renderCachedAudio(request, to: url)
     }
 
     func prepareAudio(_ requests: [DialogueAudioRequest], in directory: URL,
@@ -198,6 +239,7 @@ final class SubtitleVoice {
         recentCharacterBackend = nil
         synthesis.endLive()
         activeBackend = nil
+        activeTuning = VoiceTuning()
         player.stop()
         engine.stop()
         unloadUnusedProcesses()
@@ -229,6 +271,7 @@ final class SubtitleVoice {
         phraseID = nil
         completion = nil
         activeBackend = nil
+        activeTuning = VoiceTuning()
         player.stop()
         synthesis.endLive()
         unloadUnusedProcesses()

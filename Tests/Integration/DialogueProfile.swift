@@ -15,6 +15,7 @@ struct DialogueProfileCheck {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(suite)
         defer { defaults.removePersistentDomain(forName: suite); try? fm.removeItem(at: root) }
+        try await checkGTAArchive(in: root)
         try await checkBundledCatalogue(in: root)
         let reader = Reader(defaults: defaults, warmVoices: false, libraryRoot: root)
         let gameID = reader.activeGame.id
@@ -73,6 +74,16 @@ struct DialogueProfileCheck {
         let slab = Data(repeating: 3, count: 1_048_576)
         for _ in 0..<17 { try audio.append(slab, rate: 24_000) }
         try audio.finish()
+        let editedKey = String(repeating: "b", count: 64)
+        let edited = DialogueCachedTrack(key: editedKey, routeKey: String(repeating: "c", count: 64),
+                                        catalogueText: sentence, spokenText: sentence, speaker: .voxFemale,
+                                        previousDialogue: nil, compactPauses: true, tuning: VoiceTuning(gain: 2),
+                                        originalSpeakerID: SubtitleSpeaker.qwenDesignEnglish.rawValue)
+        try store.saveTrack(edited)
+        let editedURL = reader.dialogueFiles.audio(for: gameID).appendingPathComponent(editedKey + ".pcm")
+        let editedAudio = try DialogueAudioFile.Writer(editedURL)
+        try editedAudio.append(Data(repeating: 7, count: 480), rate: 24_000)
+        try editedAudio.finish()
         let bundle = root.appendingPathComponent("Game.srprofile")
         try await reader.exportGamePackage(profileID: gameID, to: bundle)
         // Replacing an existing package must publish a complete snapshot.
@@ -91,6 +102,9 @@ struct DialogueProfileCheck {
         let copyID = reader.activeGame.id
         precondition(copyID != gameID)
         let restored = try reader.dialogueStore(for: copyID)
+        let restoredPhrase = try restored.catalog(search: sentence)[0]
+        let restoredTracks = try restored.tracks(for: restoredPhrase)
+        precondition(restoredTracks.contains(edited))
         let restoredEvents = try restored.history()
         precondition(Set(restoredEvents.map(\.id)) == Set(events.map(\.id)))
         let copiedCounts = try restored.characterCounts()
@@ -101,6 +115,19 @@ struct DialogueProfileCheck {
         precondition(partial.speechAfterCorrection(sentence) == "closed tonight.")
         try DialogueAudioFile.validate(reader.dialogueFiles.audio(for: copyID).appendingPathComponent(audioURL.lastPathComponent))
         let sourceAudio = bundle.appendingPathComponent("audio").appendingPathComponent(audioURL.lastPathComponent)
+        let packagedEdited = bundle.appendingPathComponent("audio").appendingPathComponent(editedURL.lastPathComponent)
+        try fm.removeItem(at: packagedEdited)
+        do {
+            try await reader.importGamePackage(from: bundle, transfer: manifest, roster: copy.roster, destination: copyID)
+            fatalError("A package missing an indexed audio track was accepted")
+        } catch { }
+        try fm.copyItem(at: editedURL, to: packagedEdited)
+        try fm.removeItem(at: editedURL)
+        do {
+            try GameProfilePackage.export(manifest, snapshot: stray, audio: reader.dialogueFiles.audio(for: gameID), to: bundle)
+            fatalError("Export accepted a missing indexed audio track")
+        } catch { }
+        try fm.copyItem(at: packagedEdited, to: editedURL)
         try Data([0, 0]).write(to: sourceAudio)
         let profileCount = reader.gameProfiles.count
         do {
@@ -125,6 +152,7 @@ struct DialogueProfileCheck {
         _ = try await reader.importDialogueTSV(url: file, source: "unsigned", mapping: DialogueTSVMapping(text: 0), profileID: otherID)
         let nothingToSync = try await reader.syncCharactersFromTSV(profileID: otherID)
         precondition(nothingToSync.found == 0 && nothingToSync.shown == 0)
+        try await checkActiveSessionRemoval(reader, store: other)
         reader.selectGame(gameID)
         let afterRestart = Reader(defaults: defaults, warmVoices: false, libraryRoot: root)
         let reopened = try afterRestart.dialogueStore(for: afterRestart.activeGame.id).history()
@@ -132,6 +160,82 @@ struct DialogueProfileCheck {
         try await checkImportedVoiceDefaults(afterRestart, file: file)
         try await checkRosterTools(afterRestart, defaults: defaults, root: root)
         print("PASS per-profile OCR, continuation, TSV correction, muted and unknown speakers, alias merge, >16 MiB transfer, corrupt recovery and restart")
+    }
+
+    @MainActor private static func checkActiveSessionRemoval(_ reader: Reader, store: DialogueStore) async throws {
+        let profile = reader.activeGame.id
+        let first = UUID(), second = UUID(), third = UUID()
+        func capture(_ id: UUID, _ text: String) {
+            var line = SubtitleLine(text: text)!
+            line.occurrenceID = id
+            reader.receive(SubtitleFrame(hasDialogue: true, subtitles: [line]), at: ProcessInfo.processInfo.systemUptime)
+        }
+        capture(first, "Come closer.")
+        capture(second, "I can see you.")
+        reader.dialogueFiles.writes.sync {}
+        let session = try store.sessions()[0].id
+        try await reader.removeHistory(.entries(session: session, ids: [first]), profileID: profile)
+        capture(first, "Come closer. Over here.")
+        reader.dialogueFiles.writes.sync {}
+        let kept = try store.history(sessionID: session)
+        precondition(kept.map(\.id) == [second])
+        try await reader.removeHistory(.session(session), profileID: profile)
+        capture(second, "I can see you now.")
+        capture(third, "We have arrived.")
+        reader.dialogueFiles.writes.sync {}
+        let rows = try store.history()
+        precondition(rows.map(\.id) == [third] && rows[0].sessionID != session)
+    }
+
+    @MainActor private static func checkGTAArchive(in root: URL) async throws {
+        let suite = "DialogueZIP-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = root.appending(path: "gta6-text-lang-main")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let english = folder.appending(path: "en-US.tsv")
+        let russian = folder.appending(path: "ru-RU.tsv")
+        let header = "id\tcategory\ttext\n"
+        let before = "See you soon."
+        try (header + "test\tdialogue\t~sl:0.0~\(before)~sl:0.8~Good luck.\nname\tspeaker_name\tAndy\n")
+            .write(to: english, atomically: true, encoding: .utf8)
+        try (header + "test\tdialogue\t~s~До встречи.\nname\tspeaker_name\tЭнди\nmenu\tui\tМеню\n")
+            .write(to: russian, atomically: true, encoding: .utf8)
+        let archive = root.appending(path: "user-selected.zip")
+        let zipper = Process()
+        zipper.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        zipper.arguments = ["-c", "-k", "--keepParent", folder.path, archive.path]
+        try zipper.run()
+        zipper.waitUntilExit()
+        precondition(zipper.terminationStatus == 0)
+        let reader = Reader(defaults: defaults, warmVoices: false, libraryRoot: root.appending(path: "archive-data"))
+        let game = reader.activeGame
+        let result = try await reader.importGTADialogue(at: archive, profileID: game.id)
+        let store = try reader.dialogueStore(for: game.id)
+        let catalogue = try store.catalog()
+        precondition(result.rows == [.english: 2, .russian: 1] && catalogue.count == 3)
+        precondition(catalogue.contains { $0.text == before && $0.sources.first?.rowID == "test" })
+        precondition(catalogue.contains { $0.text == "Good luck." && $0.sources.first?.rowID == "test#card-2" })
+        precondition(catalogue.contains { $0.text == "До встречи." && $0.language == .russian })
+        precondition(reader.characters.entry(named: "Andy", language: .english, in: game.rosterKey) != nil
+            && reader.characters.entry(named: "Энди", language: .russian, in: game.rosterKey) != nil)
+        try store.record(sessionID: UUID(), occurrenceID: UUID(), date: .now, rawText: before, finalText: before,
+                         language: .english, characterID: nil)
+        let phrasesBefore = try store.catalog().map(\.id)
+        _ = try await reader.importGTADialogue(at: folder, profileID: game.id)
+        let phrasesAfter = try store.catalog().map(\.id)
+        precondition(phrasesBefore == phrasesAfter)
+
+        try (header + "test\tdialogue\tWould replace the English phrase.\n").write(to: english, atomically: true, encoding: .utf8)
+        try "invalid\theader\n".write(to: russian, atomically: true, encoding: .utf8)
+        do {
+            _ = try await reader.importGTADialogue(at: folder, profileID: game.id)
+            fatalError("Imported a malformed bilingual source")
+        } catch { }
+        let existing = try store.catalog().map(\.id)
+        let history = try store.history()
+        precondition(existing == phrasesBefore && history.count == 1)
+        print("PASS GTA VI archive and folder import, both languages and names, safe repeat and rollback")
     }
 
     @MainActor private static func checkBundledCatalogue(in root: URL) async throws {

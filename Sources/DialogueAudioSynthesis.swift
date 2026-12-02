@@ -8,6 +8,7 @@ final class DialogueAudioSynthesis {
     typealias Receive = (Event) -> Void
 
     private final class Live {
+        let request: DialogueAudioRequest?
         let receive: Receive
         let capacity: () -> Bool
         var reader: DialogueAudioFile.Reader?
@@ -17,7 +18,8 @@ final class DialogueAudioSynthesis {
         // At most one unspooled packet if persistent storage is unavailable.
         var pending: (DialogueAudioFile.Packet, () -> Void)?
 
-        init(receive: @escaping Receive, capacity: @escaping () -> Bool) {
+        init(_ request: DialogueAudioRequest? = nil, receive: @escaping Receive, capacity: @escaping () -> Bool) {
+            self.request = request
             self.receive = receive
             self.capacity = capacity
         }
@@ -46,8 +48,9 @@ final class DialogueAudioSynthesis {
     }
 
     private final class Job {
-        let id = UUID()
+        let id: UUID
         let request: DialogueAudioRequest
+        let renderCompletion: ((Result<Void, Error>) -> Void)?
         let spool = Spool()
         var url: URL?
         var started = false
@@ -56,17 +59,23 @@ final class DialogueAudioSynthesis {
         weak var batch: Batch?
         var written: UInt64 = 0
 
-        init(_ request: DialogueAudioRequest) { self.request = request }
+        init(_ request: DialogueAudioRequest, id: UUID = UUID(), renderCompletion: ((Result<Void, Error>) -> Void)? = nil) {
+            self.request = request
+            self.id = id
+            self.renderCompletion = renderCompletion
+        }
     }
 
     private let processes: [VoiceBackend: VoiceProcess]
     private let disk = DispatchQueue(label: "SubtitleReader.DialogueAudio", qos: .userInitiated)
     private let keys = DialogueAudioKeys()
+    private let discovery = DialogueAudioDiscovery()
     private var openedDirectories = Set<URL>()
     private var live: Live?
     private var batch: Batch?
     private var job: Job?
     var onIdle: (() -> Void)?
+    var onCachedAudio: ((DialogueAudioRequest, URL) -> Void)?
 
     init(processes: [VoiceBackend: VoiceProcess]) { self.processes = processes }
 
@@ -77,6 +86,26 @@ final class DialogueAudioSynthesis {
             let result = Result { try work() }
             DispatchQueue.main.async { done(result) }
         }
+    }
+
+    func naturalCacheKey(for request: DialogueAudioRequest) async throws -> String {
+        let process = processes[request.speaker.backend]
+        let assets = process?.synthesisAssets(for: request.speaker) ?? []
+        let worker = request.previousDialogue == nil ? nil : process?.deliveryWorker
+        let keys = keys
+        return try await withCheckedThrowingContinuation { continuation in
+            onDisk({ try keys.key(for: request, assets: assets, worker: worker) }) { continuation.resume(with: $0) }
+        }
+    }
+
+    func existingCachedKeys(for requests: [DialogueAudioRequest], in directory: URL,
+                            among candidateKeys: Set<String>? = nil) async throws -> [(DialogueAudioRequest, String)] {
+        guard !requests.isEmpty, candidateKeys?.isEmpty != true else { return [] }
+        let speakers = Set(requests.map(\.speaker))
+        let files = Dictionary(uniqueKeysWithValues: speakers.map { speaker in
+            (speaker, processes[speaker.backend]?.synthesisAssets(for: speaker) ?? [])
+        })
+        return try await discovery.matches(for: requests, assets: files, in: directory, among: candidateKeys)
     }
 
     private func lookup(_ request: DialogueAudioRequest, in directory: URL,
@@ -96,7 +125,8 @@ final class DialogueAudioSynthesis {
 
     func speak(_ request: DialogueAudioRequest, in directory: URL?,
                capacity: @escaping () -> Bool, receive: @escaping Receive) {
-        let turn = Live(receive: receive, capacity: capacity)
+        if job?.renderCompletion != nil { interruptJob() }
+        let turn = Live(request, receive: receive, capacity: capacity)
         live = turn
         guard let directory else {
             startLive(request, url: nil, turn: turn)
@@ -110,6 +140,7 @@ final class DialogueAudioSynthesis {
                     if self.job?.url != url { self.interruptJob() }
                     turn.reader = reader
                     self.pump()
+                    self.onCachedAudio?(request, url)
                 } else if let job = self.job, job.url == url {
                     turn.following = job
                     self.pump()
@@ -119,6 +150,46 @@ final class DialogueAudioSynthesis {
             case .failure(let error):
                 Self.logCacheFailure(error)
                 self.startLive(request, url: nil, turn: turn)
+            }
+        }
+    }
+
+    func playCachedAudio(at url: URL, capacity: @escaping () -> Bool, receive: @escaping Receive) {
+        interruptJob()
+        let turn = Live(receive: receive, capacity: capacity)
+        live = turn
+        onDisk({ try DialogueAudioFile.Reader(url) }) { [weak self, weak turn] result in
+            guard let self, let turn, self.live === turn else { return }
+            switch result {
+            case .success(let reader):
+                turn.reader = reader
+                self.pump()
+            case .failure: turn.receive(.failed)
+            }
+        }
+    }
+
+    func renderCachedAudio(_ request: DialogueAudioRequest, to url: URL) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
+                guard live == nil, batch == nil, job == nil else {
+                    continuation.resume(throwing: BilingualText("Wait for the current audio to finish.",
+                                                               "Дождись окончания текущей озвучки."))
+                    return
+                }
+                let next = Job(request, id: id) { continuation.resume(with: $0) }
+                next.url = url
+                job = next
+                synthesize(next)
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard self.job?.id == id else { return }
+                self.interruptJob()
+                self.runBatch()
+                if self.job == nil { self.onIdle?() }
             }
         }
     }
@@ -175,6 +246,7 @@ final class DialogueAudioSynthesis {
             case .success(let (url, reader)):
                 next.url = url
                 if reader != nil {
+                    self.onCachedAudio?(next.request, url)
                     self.complete(next, error: nil)
                 } else {
                     self.synthesize(next)
@@ -193,7 +265,8 @@ final class DialogueAudioSynthesis {
         }
         current.started = true
         process.request(id: current.id, text: request.text, speaker: request.speaker,
-                        previousDialogue: request.previousDialogue, compactPauses: request.compactPauses) { [weak self, weak current] event, consumed in
+                        previousDialogue: request.previousDialogue, compactPauses: request.compactPauses,
+                        voiceDirection: request.voiceDirection) { [weak self, weak current] event, consumed in
             guard let self, let current, self.job === current else { consumed(); return }
             self.handle(event, from: current, consumed: consumed)
         }
@@ -234,13 +307,22 @@ final class DialogueAudioSynthesis {
                 complete(current, error: Self.synthesisError(current.request.speaker.backend))
                 return
             }
-            guard current.url != nil else { complete(current, error: nil); return }
+            guard let url = current.url else { complete(current, error: nil); return }
+            let exclusive = current.renderCompletion != nil
+            let request = current.request
             onDisk({
-                guard !spool.cancelled.withLock({ $0 }) else { return }
+                guard !spool.cancelled.withLock({ $0 }) else { throw CancellationError() }
                 guard let writer = spool.writer else { throw CocoaError(.fileWriteUnknown) }
-                try writer.finish()
+                try writer.finish(exclusive: exclusive)
+                if exclusive { try DialogueAudioFile.validate(url) }
             }) { [weak self, weak current] result in
-                guard let self, let current, self.job === current else { return }
+                guard let self else { return }
+                if case .success = result, !exclusive {
+                    self.onCachedAudio?(request, url)
+                    if let current, self.live?.following === current, let joined = self.live?.request,
+                       joined != request { self.onCachedAudio?(joined, url) }
+                }
+                guard let current, self.job === current else { return }
                 if case .failure(let error) = result { self.reportStorageFailure(error, from: current) }
                 self.complete(current, error: nil)
             }
@@ -270,7 +352,8 @@ final class DialogueAudioSynthesis {
         guard job === current else { return }
         job = nil
         current.finished = true
-        if error != nil { cancel(current) }
+        if let error { cancel(current, with: error) }
+        else { current.renderCompletion?(.success(())) }
         if let batch = current.batch, self.batch === batch {
             if let error {
                 self.batch = nil
@@ -293,11 +376,18 @@ final class DialogueAudioSynthesis {
         cancel(current)
     }
 
-    private func cancel(_ current: Job) {
+    private func cancel(_ current: Job, with error: Error = CancellationError()) {
         let spool = current.spool
+        let renderCompletion = current.renderCompletion
         spool.cancelled.withLock { $0 = true }
-        disk.async { spool.writer = nil }
-        if current.started { processes[current.request.speaker.backend]?.cancel(interruptImmediately: current.batch != nil) }
+        disk.async {
+            if renderCompletion != nil { spool.writer?.discardPublication() }
+            spool.writer = nil
+            if let renderCompletion { DispatchQueue.main.async { renderCompletion(.failure(error)) } }
+        }
+        if current.started {
+            processes[current.request.speaker.backend]?.cancel(interruptImmediately: current.batch != nil || renderCompletion != nil)
+        }
     }
 
     /// Read at most three player buffers ahead. For a growing file, either a write or the next
