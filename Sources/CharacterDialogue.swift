@@ -223,6 +223,11 @@ enum CharacterNames {
     ]
     private static let gtaMen = Set("jason джейсон cal кэл кэлл boobie буби dre'quan дре'куан камаль raul рауль brian брайан".split(separator: " ").map(String.init))
     private static let gtaWomen = Set("lucia лусия люсия луисия roxy рокси bae-luxe бэйлюкс джеки".split(separator: " ").map(String.init))
+    static func isGTACastMember(_ label: String) -> Bool {
+        let key = CharacterDialogue.key(canonicalLabel(label, profile: "GTA VI"))
+        guard let first = key.split(separator: " ").first.map(String.init) else { return false }
+        return gtaWomen.contains(first) || gtaMen.contains(first) || key == "брат гуардиа" || key == "братья гуардиа"
+    }
     // Only collapse spellings observed for the same character in this game.
     static func canonicalLabel(_ label: String, profile: String) -> String {
         guard profile == "GTA VI" else { return label }

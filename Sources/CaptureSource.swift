@@ -62,7 +62,10 @@ struct CaptureSource {
         let matches = content.windows.filter {
             $0.windowLayer == 0 && saved.matches(bundle: $0.owningApplication?.bundleIdentifier, title: $0.title)
         }
-        guard matches.count == 1, let window = matches.first, saved.fits(window.frame.size) else {
+        // Remote Play keeps hidden windows with the same title as the live game.
+        let visible = matches.filter(\.isOnScreen)
+        let compatible = (visible.isEmpty ? matches : visible).filter { saved.fits($0.frame.size) }
+        guard compatible.count == 1, let window = compatible.first else {
             throw BilingualText("Choose the game window again to confirm the subtitle region.",
                                 "Выбери игровое окно заново и проверь область субтитров.")
         }

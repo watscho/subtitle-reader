@@ -65,13 +65,13 @@ To free up space, hover over an installed pack and click **×**. To import your 
 | **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
 | **Subtitle region** | In Game mode, include the full height of overlapping subtitles. The reader groups wrapped lines by speaker and tracks a highlighted mission objective separately as it fades. |
 | **Character voices** | Open **Characters…** to choose the profile and set its male and female defaults. **EN / RU** in either window changes the interface and the character roster together. In Game mode, enable speaker names in the game and include the labels in the capture region. Names are collected locally in the selected game profile. Approve an entry, give it an installed voice, or choose **Ignore name** for an incorrect label. Unrecognized, ambiguous, and ignored names use the regular reader voice. |
-| **Character playback** | In **Characters…**, each speaker can use automatic, foreground, background, or muted playback. Background voices use softened treble and a separate volume slider from 0% to 100% of the main voice level. The default is 25%. At 0%, background lines are left out of the speech queue. Automatic mode treats unassigned, unapproved GTA VI crowd roles as background. |
+| **Character playback** | In **Characters…**, each speaker can use automatic, foreground, background, or muted playback. Background voices use softened treble and a separate volume slider from 0% to 100% of the main voice level. The default is 25%. At 0%, background lines are left out of the speech queue. Auto uses normal volume. In the GTA VI window preview you can enable the L2 name area to bring the current NPC’s reply to the foreground and mix other passersby into the background. |
 | **Merge duplicate names** | In **Characters…**, open **Merge with…** on the duplicate and select the name to keep. The selected character keeps their settings and recognizes the duplicate spelling on future subtitles. |
-| **Prioritize character dialogue** | Enabled by default for GTA VI. When the queue falls behind, waiting foreground dialogue takes priority over background lines. You can turn this off in **Characters…**. |
+| **Prioritize character dialogue** | Enabled by default for GTA VI. During a backlog, the reader finishes the current line and can skip waiting chatter to make time for GTA cast members or characters explicitly set to Foreground. You can turn this off in **Characters…**. |
 | **Game mode** | If dialogue falls three seconds behind, the reader finishes the current line and keeps a recent stretch of dialogue. It drops more older lines from longer queues. After two seconds without visible dialogue, it keeps the last waiting line. Highlighted objectives and manual repeats stay in the queue. |
 | **Movie mode** | Reads all recognized lines in order, including after a scene ends. |
 | **Playback speed** | Qwen and VoiceDesign share a Game-mode setting starting at 1.25×. VoxCPM2 starts at 1.15× relative to its tuned voice tempo, and Fish S2 Pro starts at 1.00×. The app saves these settings separately. Voices using the standard setting can speed up by up to 50% during overlaps, capped at 2×. |
-| **Dialogue delivery** | Game mode shortens silence in Qwen and VoiceDesign audio. Russian VoiceDesign uses recent subtitle context to choose the delivery and includes pronunciation fixes for common words. |
+| **Dialogue delivery** | Game mode shortens silence in Qwen and VoiceDesign audio. Russian VoiceDesign uses recent subtitle context to choose the delivery and includes pronunciation fixes for common words. The Russian female VoxCPM2 voice uses a warm conversational delivery with clearer articulation. |
 | **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |
 
 Choose **Game** or **Movie** in the main window, even while reading. The app remembers the choice per profile. Hover over or click **ⓘ** for an explanation of both modes. Click the reset arrow by any slider to restore its default.
@@ -81,6 +81,8 @@ To diagnose a delayed line on your Mac, run the following command while reading.
 ```sh
 log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND category == "SpeechTiming"'
 ```
+
+**PS Remote Play OCR** samples the selected window at 8 Hz during reading. See the [Game mode guide](docs/game-mode.md) for the GTA VI L2 box and the [benchmark reports](docs/README.md) for measurements and verification.
 
 ## Build from source
 

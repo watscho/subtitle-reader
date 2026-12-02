@@ -319,28 +319,37 @@ struct CharacterLibrary: Codable {
         return options.first { $0.rawValue == stored } ?? options.first { $0.characterGender == gender }
     }
 
-    private static let crowdLabels: Set<String> = [
-        "тусовщик", "тусовщица", "местный житель", "местная жительница", "местные жители", "работники",
-        "прохожий", "прохожая", "прохожие", "partygoer", "partygoers", "local resident", "local residents",
-        "local", "locals", "passerby", "passersby", "pedestrian", "pedestrians", "workers"
-    ]
-
     func playback(for line: SubtitleLine) -> GameCharacter.Playback {
         guard !line.isObjective, let label = line.speakerLabel else { return .foreground }
         let entry = entry(for: line)
-        return playback(for: entry?.label ?? label, in: line.characterProfile ?? profile, entry: entry)
+        return playback(for: entry?.label ?? label, in: line.characterProfile ?? profile,
+                        entry: entry, isNPCInteraction: line.isNPCInteraction)
     }
 
     func playback(for entry: GameCharacter) -> GameCharacter.Playback {
         playback(for: entry.label, in: profile, entry: entry)
     }
 
-    private func playback(for label: String, in game: String, entry: GameCharacter?) -> GameCharacter.Playback {
+    private func playback(for label: String, in game: String, entry: GameCharacter?,
+                          isNPCInteraction: Bool? = nil) -> GameCharacter.Playback {
         if entry?.status == .blocked { return .foreground }
+        if isNPCInteraction == true && entry?.playback != .muted { return .foreground }
         if let playback = entry?.playback, playback != .automatic { return playback }
-        let isCrowd = recognitionPreset(for: game) == "GTA VI" && Self.crowdLabels.contains(CharacterDialogue.key(label))
-        let usesDefaultPriority = entry?.voiceID == nil && (entry == nil || entry?.status == .pending)
-        return isCrowd && usesDefaultPriority ? .background : .foreground
+        if isNPCInteraction == false {
+            let isGTA = recognitionPreset(for: game) == "GTA VI"
+            return isGTA && CharacterNames.isGTACastMember(label) ? .foreground : .background
+        }
+        return .foreground
+    }
+
+    func isPriorityReply(_ line: SubtitleLine) -> Bool {
+        guard !line.isObjective, let label = line.speakerLabel else { return false }
+        let game = line.characterProfile ?? profile
+        let entry = entry(for: line)
+        let name = entry?.label ?? label
+        guard entry?.status != .blocked,
+              playback(for: name, in: game, entry: entry, isNPCInteraction: line.isNPCInteraction) == .foreground else { return false }
+        return entry?.playback == .foreground || (recognitionPreset(for: game) == "GTA VI" && CharacterNames.isGTACastMember(name))
     }
 
     func isBackgroundRole(_ line: SubtitleLine) -> Bool {

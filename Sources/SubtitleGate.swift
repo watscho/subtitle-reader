@@ -22,6 +22,7 @@ struct SubtitleGate {
         let language: AppLanguage
         let initial: String
         let visibleParts: [String]
+        let isNPCInteraction: Bool?
         var latest: String
         var missedFrames = 0
 
@@ -29,6 +30,7 @@ struct SubtitleGate {
             speakerKey = row.speakerKey
             detectedLabel = row.line.detectedSpeakerLabel
             language = row.line.language
+            isNPCInteraction = row.line.isNPCInteraction
             initial = SubtitleGate.normalized(row.line.text[...])
             latest = row.key
             visibleParts = speakerKey == nil ? [] : row.line.text.split(whereSeparator: \.isNewline).map(SubtitleGate.normalized)
@@ -50,7 +52,20 @@ struct SubtitleGate {
             guard speakerKey != nil, !candidate.isObjective else { return false }
             if candidate.speakerKey == nil { return visibleParts.contains(candidate.key) }
             // A signed row keeps its own first row. A new signed reply may quote the tail.
-            return speakerKey == candidate.speakerKey && visibleParts.count > 1 && visibleParts.first == candidate.key
+            guard speakerKey == candidate.speakerKey, visibleParts.count > 1 else { return false }
+            if visibleParts.first == candidate.key { return true }
+
+            // Vision can omit an interior row while both ends of a wrapped subtitle remain visible.
+            guard visibleParts.count >= 3, candidate.key.count < initial.count else { return false }
+            let parts = candidate.line.text.split(whereSeparator: \.isNewline).map(SubtitleGate.normalized)
+            guard parts.count >= 2, parts.count < visibleParts.count,
+                  parts.first == visibleParts.first, parts.last == visibleParts.last else { return false }
+            var interior = visibleParts.dropFirst().dropLast()
+            for part in parts.dropFirst().dropLast() {
+                guard let index = interior.firstIndex(of: part) else { return false }
+                interior = interior.suffix(from: index + 1)
+            }
+            return true
         }
 
         func matches(_ candidate: Candidate) -> Bool {
@@ -98,6 +113,17 @@ struct SubtitleGate {
         return characterAliases[language]?[CharacterDialogue.key(canonical)] ?? canonical
     }
 
+    // The circular L2 icon can read as "(", "(С", or "(L2)" attached to the name.
+    static func npcLabel(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let ring = trimmed.lastIndex(where: { $0 == "(" || $0 == "[" }),
+           trimmed.distance(from: ring, to: trimmed.endIndex) <= 6 {
+            return trimmed[..<ring].trimmingCharacters(in: .whitespaces)
+        }
+        return trimmed.replacingOccurrences(of: #"(?i)(?:^|\s+)L\s*[2₂][)\]]?$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     private var previousRows: [Candidate] = []
     private var spokenRows: [SpokenRow] = []
     private var lastLanguage: AppLanguage?
@@ -106,7 +132,8 @@ struct SubtitleGate {
 
     mutating func readFrame(_ text: String, confidence: Float = 1, isFresh: Bool = true,
                             highlightedObjective: String? = nil, detectSpeakers: Bool = false,
-                            speakerRule: SpeakerRule = SpeakerRule(), remotePlay: Bool = false) -> SubtitleFrame {
+                            speakerRule: SpeakerRule = SpeakerRule(), remotePlay: Bool = false,
+                            readNPCName: (() -> String?)? = nil) -> SubtitleFrame {
         guard isFresh else { return SubtitleFrame(hasDialogue: nil) }
         var objective = highlightedObjective
         if detectSpeakers, objective == nil, let bottom = text.split(whereSeparator: \.isNewline).last {
@@ -121,6 +148,8 @@ struct SubtitleGate {
         let recentLabels = detectSpeakers ? previousRows.compactMap { $0.line.detectedSpeakerLabel } + knownAliasLabels : []
         let lines = CharacterDialogue.rows(text, highlighted: objective, detectSpeakers: detectSpeakers,
                                            recentLabels: recentLabels, speakerRule: speakerRule)
+        // All new speakers in this frame share one observation of the selected HUD region.
+        lazy var npcName = readNPCName?().map(Self.npcLabel)
         let rows = lines.map { captured -> Candidate in
             var line = captured
             if let label = line.speakerLabel {
@@ -144,7 +173,25 @@ struct SubtitleGate {
             let better = earlier.flatMap { $0.confidence > confidence ? $0 : nil }
             var reading = better?.line ?? line
             reading.isObjective = highlighted || earlier?.isObjective == true
-            return Candidate(key: key, line: reading, confidence: better?.confidence ?? confidence, frames: frames, speakerKey: speakerKey)
+            var row = Candidate(key: key, line: reading, confidence: better?.confidence ?? confidence,
+                                frames: frames, speakerKey: speakerKey)
+            guard readNPCName != nil else { return row }
+            row.line.isNPCInteraction = false
+            guard let speakerKey, !reading.isObjective else { return row }
+            if let initial = earlier?.line.isNPCInteraction {
+                row.line.isNPCInteraction = initial
+            } else if let pending = previousRows.first(where: {
+                $0.speakerKey == speakerKey && $0.line.language == line.language &&
+                    (line.text.hasPrefix($0.line.text + "\n") || $0.line.text.hasPrefix(line.text + "\n"))
+            }) {
+                // A wrapped lower row may become legible before the subtitle is confirmed.
+                row.line.isNPCInteraction = pending.line.isNPCInteraction
+            } else if let spoken = spokenRows.first(where: { $0.matches(row) || $0.continuation(in: row) != nil }) {
+                row.line.isNPCInteraction = spoken.isNPCInteraction
+            } else if let npcName, !npcName.isEmpty {
+                row.line.isNPCInteraction = CharacterDialogue.key(speakerLabel(npcName, language: line.language)) == speakerKey
+            }
+            return row
         }
         previousRows = rows
         let hasDialogue = rows.contains { row in
@@ -189,6 +236,7 @@ struct SubtitleGate {
                 addition.speakerLabel = row.line.speakerLabel
                 addition.detectedSpeakerLabel = row.line.detectedSpeakerLabel
                 addition.originalCaption = row.line.caption
+                addition.isNPCInteraction = spokenRows[index].isNPCInteraction
                 spokenRows[index] = SpokenRow(row)
                 newRows.append(addition)
                 continue
@@ -200,7 +248,8 @@ struct SubtitleGate {
         if let first = newRows.first { lastLanguage = first.language }
         // Two dialogue rows can be one wrapped sentence. An objective is spoken separately.
         if newRows.count > 1, newRows.allSatisfy({ !$0.isObjective && $0.speakerLabel == nil }),
-           let wrapped = SubtitleLine(text: newRows.map(\.text).joined(separator: "\n")) {
+           var wrapped = SubtitleLine(text: newRows.map(\.text).joined(separator: "\n")) {
+            wrapped.isNPCInteraction = newRows.first?.isNPCInteraction
             newRows = [wrapped]
         }
         return SubtitleFrame(hasDialogue: hasDialogue, subtitles: newRows)

@@ -11,7 +11,63 @@ private extension SubtitleGate {
 
 @main
 struct SubtitleGateTests {
+    static func checkNPCInteractions() {
+        let tourist = "Туристка: Мы с тобой знакомы?"
+        let lucia = "Лусия: Ага, может..."
+        var gate = SubtitleGate()
+        var reads = 0
+        let first = gate.readFrame(tourist + "\n" + lucia, confidence: 0.4,
+                                   detectSpeakers: true, remotePlay: true, readNPCName: {
+            reads += 1
+            return "ТУРИСТКА (L2)"
+        })
+        precondition(first.subtitles.isEmpty && reads == 1)
+        func gone() -> String? { preconditionFailure("An existing row must retain its first HUD observation") }
+        _ = gate.readFrame(tourist + "\n" + lucia, confidence: 0.4, detectSpeakers: true,
+                           remotePlay: true, readNPCName: gone)
+        let confirmed = gate.readFrame(tourist + "\n" + lucia, confidence: 0.4, detectSpeakers: true,
+                                       remotePlay: true, readNPCName: gone).subtitles
+        precondition(confirmed.map(\.isNPCInteraction) == [true, false])
+        let another = "Туристка: Куда идём?"
+        _ = gate.readFrame(another, detectSpeakers: true, readNPCName: { nil })
+        precondition(gate.readFrame(another, detectSpeakers: true, readNPCName: gone).subtitles.first?.isNPCInteraction == false)
+
+        var wrapped = SubtitleGate()
+        _ = wrapped.readFrame(tourist, detectSpeakers: true, readNPCName: { "ТУРИСТКА (" })
+        let longer = tourist + "\nТолько честно."
+        _ = wrapped.readFrame(longer, detectSpeakers: true, readNPCName: gone)
+        precondition(wrapped.readFrame(longer, detectSpeakers: true, readNPCName: gone).subtitles.first?.isNPCInteraction == true)
+        let full = longer + "\nГовори."
+        _ = wrapped.readFrame(full, detectSpeakers: true, readNPCName: gone)
+        let addition = wrapped.readFrame(full, detectSpeakers: true, readNPCName: gone).subtitles
+        precondition(addition.first?.text == "Говори." && addition.first?.isNPCInteraction == true)
+
+        var aliases = SubtitleGate(characterAliases: [.english: ["tourist": "Visitor"]])
+        let english = "Tourist: Hello!"
+        _ = aliases.readFrame(english, detectSpeakers: true, readNPCName: { "TOURIST L2" })
+        let alias = aliases.readFrame(english, detectSpeakers: true, readNPCName: gone).subtitles.first
+        precondition(alias?.speakerLabel == "Visitor" && alias?.isNPCInteraction == true)
+        let plural = "Tourists: Hello there!"
+        _ = aliases.readFrame(plural, detectSpeakers: true, readNPCName: { "TOURIST" })
+        precondition(aliases.readFrame(plural, detectSpeakers: true, readNPCName: gone).subtitles.first?.isNPCInteraction == false)
+
+        var unsigned = SubtitleGate()
+        let plain = "Это я.\nМне пора."
+        _ = unsigned.readFrame(plain, detectSpeakers: true, readNPCName: gone)
+        precondition(unsigned.readFrame(plain, detectSpeakers: true, readNPCName: gone).subtitles.first?.isNPCInteraction == false)
+        var disabled = SubtitleGate()
+        _ = disabled.readFrame(tourist, detectSpeakers: true)
+        let ordinary = disabled.readFrame(tourist, detectSpeakers: true).subtitles
+        precondition(ordinary.count == 1 && ordinary[0].isNPCInteraction == nil)
+
+        var residents = SubtitleGate()
+        let residentsLine = "Местные жители: Мы с тобой знакомы?"
+        _ = residents.readFrame(residentsLine, detectSpeakers: true, readNPCName: { "МЕСТНЫЕ ЖИТЕЛИ (С" })
+        precondition(residents.readFrame(residentsLine, detectSpeakers: true, readNPCName: gone).subtitles.first?.isNPCInteraction == true)
+    }
+
     static func main() {
+        checkNPCInteractions()
         var gate = SubtitleGate()
         precondition(gate.accept("Нам пора") == nil)
         precondition(gate.accept("Нам пора уходить.") == nil)

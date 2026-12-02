@@ -2,11 +2,25 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
-## Unreleased
+## Unreleased · planned 1.5.0
 
-- Characters can now share a playback setting. Select several names in the active profile and apply Auto, Foreground, Background, or Muted. Each character keeps their assigned voice.
-- Hover over or click the info button beside **Set playback** for an explanation of all four modes.
-- Characters opens in a taller window that can be resized by dragging its edges. The character list expands with the window.
+### Game profiles and playback
+
+- Select several visible names in **Characters…** and set them to **Auto**, **Foreground**, **Background**, or **Muted** together. Each character keeps their assigned voice. The window opens taller, can be resized, and explains the playback choices beside the selection menu.
+- Choose the optional **Use L2 name** area beside **Start reading** in the GTA VI window preview. Enable it and adjust the suggested region. A matching speaker uses the main volume for that line, even if the prompt disappears before playback. Other passersby on Auto use the background mix. Muted characters stay silent. A new window selection starts with the option off, and **Start** reuses the saved choice.
+- Saved PS Remote Play capture prefers the visible game window when hidden windows share its title. Switching profiles can reopen source selection from the Characters window.
+- **Prioritize character dialogue** estimates how much queued speech is ahead of GTA cast or explicitly foreground characters. When the queue falls behind, it can skip older waiting lines. The current line finishes, and mission objectives keep their place.
+
+### Recognition and voices
+
+- **PS Remote Play OCR** samples the selected window at 8 Hz while reading. On a five-line replay, every line reached the player in both trials at each rate. Median latency to the first audio buffer was 427–433 ms at 8 Hz and 516–665 ms at 5 Hz. [Capture timings](docs/remote-play-audio.md#захват-окна-с-озвучкой-при-5-и-8-гц)
+- A visible multiline subtitle stays recognized when OCR temporarily loses an interior row. Restoring that row no longer queues a duplicate ahead of the next reply.
+- The Russian female VoxCPM2 voice uses a Russian prompt for warm, clearly articulated conversation. At matched playback levels, local transcription matched 18 of 23 complete phrases, up from 13. [Voice comparison](docs/npc-dialogue-audio.md#дикция-туристки-в-сборке-38)
+
+### Verification
+
+- Recorded GTA replays covered name matching, duplicate suppression, queue delay, and speech levels. The final queue replay played all five Lucia lines. The first buffer for the delayed reply reached the player after 2.60 s with the saved regions. Three queued tourist lines were skipped. [Replay setup and results](docs/npc-dialogue-audio.md)
+- [Local checks and reproduction notes](docs/README.md#сборка-и-проверки)
 
 ## [1.4.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.4.0) · 2026-12-02
 
