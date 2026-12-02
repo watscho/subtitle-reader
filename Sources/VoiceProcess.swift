@@ -18,10 +18,11 @@ final class VoiceProcess {
     }
 
     private struct Response: Decodable {
-        let id: UUID
+        let id: UUID?
         let pcm: Data?
         let finished: Bool?
         let sampleRate: Double?
+        let ready: Bool?
     }
 
     private let backend: VoiceBackend
@@ -54,6 +55,7 @@ final class VoiceProcess {
     private var received = Data()
     private var pending: (id: UUID, receive: (Event) -> Void)?
     private var timeout: DispatchWorkItem?
+    private var ready = false
 
     static var installedModelsDirectory: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -119,6 +121,9 @@ final class VoiceProcess {
             ["runtime-ready"]
         }
     }
+
+    var isWarming: Bool { process?.isRunning == true && !ready }
+    var isReady: Bool { process?.isRunning == true && ready }
 
     func prewarm() {
         let runtime = runtime
@@ -215,8 +220,9 @@ final class VoiceProcess {
         while let newline = received.firstIndex(of: 0x0A) {
             let line = Data(received[..<newline])
             received.removeSubrange(...newline)
-            guard let response = try? JSONDecoder().decode(Response.self, from: line),
-                  let pending, response.id == pending.id else { continue }
+            guard let response = try? JSONDecoder().decode(Response.self, from: line) else { continue }
+            if response.ready == true { ready = true }
+            guard let pending, response.id == pending.id else { continue }
             let isFinal = response.finished != false
             if isFinal {
                 self.pending = nil
@@ -242,6 +248,7 @@ final class VoiceProcess {
         if let process, process.isRunning { process.terminate() }
         process = nil
         processRuntime = nil
+        ready = false
         input = nil
         output = nil
         received.removeAll()

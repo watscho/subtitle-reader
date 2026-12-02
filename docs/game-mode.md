@@ -2,9 +2,33 @@
 
 1. Enable subtitles and speaker names in the game. Choose **Game** mode in Subtitle Reader.
 2. With PS Remote Play, select its window and wait for dialogue in the preview. Draw a capture region that includes speaker names and all rows of overlapping subtitles.
-3. Open **Characters…**, select your game profile, then choose the subtitle language. Set the default male and female voices from the installed packs.
+3. Open **Characters…**, select your profile, and set the default male and female voices. **EN / RU** in either window changes the interface and the character roster together.
 
-Subtitle Reader adds confirmed speaker names to **New**. Approve a character to keep the entry in **Approved**, or select an installed voice in that row. **Block** removes an incorrect OCR label from character routing. Use **Muted** to skip every line of a recognized character.
+Subtitle Reader adds confirmed speaker names to **New**. Approve a character to keep the entry in **Approved**, or select an installed voice in that row. **Ignore name** moves an incorrect OCR label to **Ignored names** and reads its lines with the regular reader voice. **Restore name** returns it to **New**. Use **Muted** to skip a character’s lines.
+
+## Switch games
+
+Use the profile picker or **+** in **Characters…** to select or create a profile. Open **Characters… → Settings** to rename a profile, preview its speaker format, and turn on **PS Remote Play OCR**. Each profile remembers the capture region, reading mode, RU and EN voices, speed, volume, background mix, character settings and OCR options. Interface language and installed voice packs apply across games. When you upgrade from 1.3.0, your active profile inherits its saved display region.
+
+During reading, selecting another profile clears the previous game's audio and resumes from the saved source. A window is matched by its application and title. If the matching window is missing or ambiguous, or the crop no longer fits, choose the source and confirm the subtitle box. When reading is stopped, choose a profile and press **Start** when ready.
+
+In Game mode, **Warming up…** appears when the app opens. **Ready** means recognition and the selected voice backends have finished preparing. Press **Start** to capture subtitles. If you press it early, the reader finishes preparation automatically. **Stop** cancels the pending start. [Startup measurements](remote-play-audio.md#индикатор-готовности)
+
+## GTA VI starter cast
+
+The built-in GTA VI profile includes nine characters in Russian and English. Open **Characters…** and choose **Approved** to see them. Short subtitle labels such as “Jason” and “Roxy” and their full names route to the same character within each language. Each uses the default male or female voice until you assign a personal voice. Updating an existing profile keeps your voice choices, approval decisions and muted characters. The reader continues to collect new names during play. [Rockstar character profiles](https://www.rockstargames.com/VI/only-in-leonida/jason) · [Rockstar credits](https://www.rockstargames.com/VI/credits)
+
+## Speaker labels and routing
+
+In **Characters… → Settings**, choose a format and type a sample line to check which part is the speaker and which part will be spoken. Built-in formats include `Jason: Go!`, `[Jason] Go!` and `Jason — Go!`. A custom expression matches a whole line with named groups `speaker` and `text`, for example `(?<speaker>[^|]+)\s*\|\s*(?<text>.+)`.
+
+In **Characters**, the automatic gender estimate uses the local name dictionary. An unknown name uses the reader voice for its subtitle language. You can override the estimate or assign a specific voice. Search includes aliases, and the gender, voice assignment and playback filters work together with status and language.
+
+## Share a character pack or a profile
+
+Open **Characters… → Transfer** to export or import a JSON file. A character pack includes names, aliases, routing decisions, voice references and the speaker format. It omits sample dialogue and capture settings. Import it into an existing profile, review new names, and resolve any conflicting aliases. Existing local decisions take precedence. You can choose whether to adopt the pack’s speaker format.
+
+A full profile includes game settings, capture and the roster. Import creates a separate copy. Confirm its source on this Mac before reading. Missing voice references remain saved, and an installed voice of the same language can read until you pick a replacement or install the desired voice.
 
 ## Combine duplicate names
 
@@ -14,7 +38,7 @@ Open **Merge with…** on the duplicate and select the name you want to keep. Th
 
 The **Playback** menu controls each character. **Auto** puts known, unapproved and unassigned GTA VI crowd roles in the background. **Foreground** uses the main voice level, and **Background** uses softened treble and the background slider. **Muted** skips the character's lines.
 
-**Background voice volume** is relative to the main voice level and starts at **25%**. At **0%**, Subtitle Reader skips new background lines, removes waiting background lines, and stops a background line already playing. The app remembers the slider value.
+**Background voice volume** is relative to the main voice level and starts at **25%**. At **0%**, Subtitle Reader skips new background lines, removes waiting background lines, and stops a background line already playing. The reset arrow restores **25%** for the selected profile.
 
 **Prioritize character dialogue** is on by default for GTA VI. When the queue falls behind, waiting foreground dialogue takes priority. At normal pace the reader can still play background chatter between main lines.
 
@@ -27,3 +51,5 @@ log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND c
 ```
 
 During development, a standalone replay of one crowded GTA VI scene reached audio scheduling for a foreground line in **0.55 s** with priority enabled and **3.83 s** with priority disabled. Both runs used warm VoiceDesign at 1.25×. The priority run skipped one waiting crowd line. These timings start when a subtitle has been confirmed and end when the first buffer is scheduled. [Warm synthesis results for all built-in voices](../CHANGELOG.md#voice-latency)
+
+The Remote Play tests also measure time from the first visible subtitle to OCR confirmation and playback. The window-capture test runs recognition and synthesis together on a timed replay of GTA dialogue. [OCR quality and timing](remote-play-ocr.md) · [Queue and playback timing](remote-play-audio.md)

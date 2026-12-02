@@ -6,6 +6,7 @@ struct SubtitleLine: Equatable, Sendable {
     var isObjective: Bool
     var previousDialogue: String?
     var speakerLabel: String?
+    var detectedSpeakerLabel: String?
     var originalCaption: String?
     var characterProfile: String?
     var caption: String { originalCaption ?? text }

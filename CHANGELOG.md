@@ -2,6 +2,28 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
+## [1.4.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.4.0) · 2026-12-02
+
+### Game profiles and characters
+
+- Each game profile saves its capture source and region, reading mode, voices, speeds, volume, character settings, and OCR options. Switching profiles during reading resumes from the saved source when it matches.
+- **Characters… → Transfer** exports character packs and full profiles as JSON. Character packs merge into the selected profile and prompt for conflicting aliases. Full profiles import as separate copies.
+- Added nine starter characters for GTA VI in Russian and English. Installations with existing profiles keep their saved character decisions and voice assignments. Search finds aliases, and the roster filters by status, gender, voice assignment, and playback.
+- Choose from three speaker formats or use a custom regular expression. **Characters… → Settings** previews the name and spoken text before saving.
+- **Ignore name** routes subtitles with an incorrect speaker label to the regular reader voice. **Restore name** moves the entry back to **New**. Choose **Muted** in the character’s playback menu to skip their lines.
+
+### Remote Play and startup
+
+- Added optional **PS Remote Play OCR** per profile. The reader checks frame quality and recent subtitle history before trying a second recognition pass on difficult crops. [OCR comparison and methodology](docs/remote-play-ocr.md)
+- In Game mode, the reader prepares recognition and the selected voice backends on launch. **Warming up…** changes to **Ready** after preparation. Pressing **Start** during warm-up waits for preparation before capturing.
+- In two cold-start window replays of one seven-line GTA VI scene, all seven lines reached playback after both an early start and a start after **Ready**. After **Ready**, capture began about 0.13 seconds after clicking **Start** in the test. [Startup and playback measurements](docs/remote-play-audio.md)
+
+### Interface
+
+- Moved profile management and transfer into **Characters…**. The English and Russian selectors in both windows stay in sync.
+- Aligned the voice and playback menus and the speaker-format fields. Added reading-mode help on hover and click.
+- Added individual reset buttons for speed, volume, and background volume. Volume resets to 100%, background volume to 25%, and speed to the default for the current voice and reading mode.
+
 ## [1.3.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.3.0) · 2026-12-01
 
 ### Characters and dialogue

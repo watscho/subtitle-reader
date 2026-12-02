@@ -1,12 +1,12 @@
 import Foundation
 
-enum ReadingMode: String {
+enum ReadingMode: String, Codable {
     case game, movie
 
     private static let preferenceKey = "subtitleReaderMode"
 
-    static func load(from defaults: UserDefaults = .standard) -> Self {
-        defaults.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? .movie
+    static func load(from defaults: UserDefaults = .standard, fallback: Self = .movie) -> Self {
+        defaults.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? fallback
     }
 
     func save(to defaults: UserDefaults = .standard) {

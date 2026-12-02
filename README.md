@@ -17,6 +17,8 @@ Use it with **GTA VI through PS Remote Play** or another game visible on your Ma
 
 PS Remote Play video can look blurry or heavily compressed, especially when the connection is unstable. Small letters may be misread or missed entirely. **If the game has a subtitle size setting, choose a larger size.** Then check the preview in Subtitle Reader and redraw the capture region if the larger text extends outside it.
 
+In **Characters… → Settings**, enable **PS Remote Play OCR** to let the reader try an extra recognition pass on difficult subtitle crops. The setting is saved with the game’s profile. [OCR comparison](docs/remote-play-ocr.md)
+
 ## Watch movies without a Russian dub
 
 If a movie or series has Russian subtitles and plays with its original audio, turn on the Russian subtitles in your player and select the subtitle area in Subtitle Reader. The app reads each line aloud in your chosen Russian voice over the original audio. Use the preview to check that macOS can capture the subtitles in your player.
@@ -30,9 +32,11 @@ If a movie or series has Russian subtitles and plays with its original audio, tu
 3. Install a pack under **Offline voice packs**. **Download Silero** gives you voices for both languages. Choose a voice for each language and click a speaker button to hear a sample. Click **EN** or **RU** in the upper-right corner to change the interface language.
 4. Click **Window…** and choose the game, player, or browser window. When a subtitle appears in the live window preview, draw a box around it. Check the recognized text, then press **Enter** or click **Start reading**. Use **Screen region** to draw directly on a display.
 
+In Game mode, let **Warming up…** change to **Ready** before a fast scene begins. You can also click **Start** during warm-up and let the reader begin capture when prepared.
+
 Window capture continues when another window covers the selected one. Keep the video playing and the source window unminimized. To use other browser tabs while watching, keep the video in a separate browser window. Switching tabs in the captured window changes its contents.
 
-The preview and live reading automatically correct horizontally mirrored text in camera windows. **Start** reuses the selected window while Subtitle Reader is open. Screen regions are saved across relaunches. Draw a new region if the video layout changes. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
+The preview and live reading automatically correct horizontally mirrored text in camera windows. **Start** reuses the active profile’s saved capture source and region when they match. Choose the window and draw the region again if the layout changes. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
 
 To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, character profiles, settings, and installed voice packs carry over.
 
@@ -57,9 +61,10 @@ To free up space, hover over an installed pack and click **×**. To import your 
 
 | Feature | What it does |
 | --- | --- |
+| **Game profiles** | Select or create a profile in **Characters…** to restore its capture region, voices, and reading settings. **Transfer** shares a character pack or a complete profile. |
 | **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
 | **Subtitle region** | In Game mode, include the full height of overlapping subtitles. The reader groups wrapped lines by speaker and tracks a highlighted mission objective separately as it fades. |
-| **Character voices** | In Game mode, open **Characters…** to set a male and female default per subtitle language. Enable speaker names in the game and include the labels in the capture region. Names are collected locally in the selected game profile. Approve an entry, give it an installed voice, or block an incorrect label. An unrecognized or ambiguous name uses the regular reader voice until assigned. |
+| **Character voices** | Open **Characters…** to choose the profile and set its male and female defaults. **EN / RU** in either window changes the interface and the character roster together. In Game mode, enable speaker names in the game and include the labels in the capture region. Names are collected locally in the selected game profile. Approve an entry, give it an installed voice, or choose **Ignore name** for an incorrect label. Unrecognized, ambiguous, and ignored names use the regular reader voice. |
 | **Character playback** | In **Characters…**, each speaker can use automatic, foreground, background, or muted playback. Background voices use softened treble and a separate volume slider from 0% to 100% of the main voice level. The default is 25%. At 0%, background lines are left out of the speech queue. Automatic mode treats unassigned, unapproved GTA VI crowd roles as background. |
 | **Merge duplicate names** | In **Characters…**, open **Merge with…** on the duplicate and select the name to keep. The selected character keeps their settings and recognizes the duplicate spelling on future subtitles. |
 | **Prioritize character dialogue** | Enabled by default for GTA VI. When the queue falls behind, waiting foreground dialogue takes priority over background lines. You can turn this off in **Characters…**. |
@@ -69,7 +74,7 @@ To free up space, hover over an installed pack and click **×**. To import your 
 | **Dialogue delivery** | Game mode shortens silence in Qwen and VoiceDesign audio. Russian VoiceDesign uses recent subtitle context to choose the delivery and includes pronunciation fixes for common words. |
 | **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |
 
-Choose **Game** or **Movie** in the main window, even while reading. The app starts in **Movie** mode and remembers your choice.
+Choose **Game** or **Movie** in the main window, even while reading. The app remembers the choice per profile. Hover over or click **ⓘ** for an explanation of both modes. Click the reset arrow by any slider to restore its default.
 
 To diagnose a delayed line on your Mac, run the following command while reading. Each entry gives milliseconds from sampling the confirmed frame to enqueue, time waiting for the voice, time from the synthesis request to the first PCM buffer, and time to schedule that buffer for playback. The log contains the voice ID and timings.
 

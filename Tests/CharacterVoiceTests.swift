@@ -75,6 +75,9 @@ struct CharacterVoiceTests {
         library.setStatus(.blocked, id: id)
         precondition(!library.discover(line))
         precondition(library.voice(for: line, available: voices, fallback: fallback) == fallback)
+        library.setPlayback(.muted, id: id)
+        precondition(library.canSpeak(line))
+        precondition(library.voice(for: line, available: voices, fallback: fallback) == fallback)
 
         let suite = "CharacterVoiceTests-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -83,6 +86,8 @@ struct CharacterVoiceTests {
         library = CharacterLibrary.load(from: defaults)
         precondition(library.entry(for: line)?.status == .blocked)
         library.setStatus(.pending, id: id)
+        precondition(!library.canSpeak(line))
+        library.setPlayback(.automatic, id: id)
         precondition(library.voice(for: line, available: voices, fallback: nil) == .fishMaleRU)
         library.selectProfile("Other")
         precondition(library.games["Other"]?.isEmpty == true)

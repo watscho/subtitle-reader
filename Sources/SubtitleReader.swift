@@ -11,31 +11,15 @@ struct SubtitleReaderApp: App {
     @State private var hoveredVoicePack: VoiceBackend?
     @State private var showsCharacters = false
     @State private var showsWindowPicker = false
+    @State private var showsReadingModeInfo = false
+    @State private var keepsReadingModeInfoOpen = false
     @FocusState private var focusedVoicePack: VoiceBackend?
 
     var body: some Scene {
         let language = reader.interfaceLanguage
-        let interfaceLanguageTitle = language.text("Interface language", "Язык интерфейса")
         WindowGroup("Subtitle Reader") {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(language.text("Subtitle Reader", "Озвучка субтитров")).font(.title2).fontWeight(.semibold)
-                    Spacer()
-                    Picker(interfaceLanguageTitle,
-                           selection: Binding(get: { reader.interfaceLanguage }, set: reader.setInterfaceLanguage)) {
-                        ForEach(AppLanguage.allCases, id: \.self) { option in
-                            Text(option.rawValue.uppercased()).tag(option)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help(interfaceLanguageTitle)
-                    .accessibilityLabel(interfaceLanguageTitle)
-                    .accessibilityValue(language.title)
-                    .disabled(reader.isBusy)
-                }
+                header(language)
                 Text(language.text(
                     "Turn on subtitles in a game, movie, or other video. Use PS Remote Play to stream PlayStation games to your Mac.",
                     "Включи субтитры в игре, фильме или другом видео. Игры с PlayStation можно транслировать на Mac через PS Remote Play."
@@ -51,12 +35,12 @@ struct SubtitleReaderApp: App {
                     }
                     .pickerStyle(.segmented)
                     .fixedSize()
+                    readingModeInfo(language)
                     Spacer()
-                    if reader.queue.mode == .game {
-                        Button { showsCharacters = true } label: {
-                            Label(language.text("Characters…", "Персонажи…"), systemImage: "person.2")
-                        }
+                    Button { showsCharacters = true } label: {
+                        Label(language.text("Characters…", "Персонажи…"), systemImage: "person.2")
                     }
+                    .disabled(reader.isPickingSource)
                 }
 
                 HStack {
@@ -73,49 +57,15 @@ struct SubtitleReaderApp: App {
                     .help(language.text("Choose an application window", "Выбрать окно приложения"))
                     .disabled(!reader.hasVoices || reader.isBusy)
                     Button(language.text("Stop", "Стоп")) { reader.stop() }
-                        .disabled(!reader.isRunning)
+                        .disabled(!reader.isRunning && !reader.isPreparingCapture)
                     Button(reader.replayButtonTitle) { reader.repeatLastSubtitle() }
                         .disabled(reader.isBusy || !reader.canReplaySubtitle)
                         .help(reader.replayButtonHelp)
                 }
 
-                ForEach([AppLanguage.russian, .english], id: \.self) { voiceLanguage in
-                    let title = voiceLanguage == .russian
-                        ? language.text("Russian voice", "Русский голос")
-                        : language.text("English voice", "Английский голос")
-                    let testTitle = voiceLanguage == .russian
-                        ? language.text("Test Russian voice", "Проверить русский голос")
-                        : language.text("Test English voice", "Проверить английский голос")
-                    let importTitle = voiceLanguage == .russian
-                        ? language.text("Import Russian voice", "Добавить русский голос")
-                        : language.text("Import English voice", "Добавить английский голос")
-                    let speakers = reader.availableSpeakers(for: voiceLanguage)
-                    HStack {
-                        if let selectedSpeaker = reader.selectedSpeaker(for: voiceLanguage) {
-                            Picker(title, selection: Binding(get: { reader.selectedSpeaker(for: voiceLanguage) ?? selectedSpeaker },
-                                                            set: reader.setSpeaker)) {
-                                ForEach(speakers, id: \.self) { speaker in
-                                    Text(speaker.title).tag(speaker)
-                                }
-                            }
-                            .disabled(reader.isBusy)
-                            Button { reader.previewVoice(voiceLanguage) } label: {
-                                Label(testTitle, systemImage: "speaker.wave.2")
-                                    .labelStyle(.iconOnly)
-                            }
-                            .help(testTitle)
-                            .disabled(reader.isBusy || reader.isRunning)
-                        } else {
-                            Text(title)
-                            Text(language.text("Unavailable", "Недоступен")).foregroundStyle(.secondary)
-                        }
-                        Button { reader.importVoice(voiceLanguage) } label: {
-                            Label(importTitle, systemImage: "plus")
-                                .labelStyle(.iconOnly)
-                        }
-                        .help(importTitle + " · Piper .onnx + .onnx.json")
-                        .disabled(reader.isBusy || reader.isChangingVoicePacks)
-                    }
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 12) {
+                    voiceRow(.russian, language: language)
+                    voiceRow(.english, language: language)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -160,30 +110,49 @@ struct SubtitleReaderApp: App {
                     }
                 }
 
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
                     GridRow {
+                        let speed = Binding(get: { reader.sliderSpeed }, set: reader.setSpeed)
                         Text(language.text("Speed", "Скорость")).accessibilityHidden(true)
-                        Slider(value: Binding(get: { reader.sliderSpeed }, set: reader.setSpeed),
-                               in: VoiceSettings.speedRange, step: 0.01) {
+                        Slider(value: speed, in: VoiceSettings.speedRange, step: 0.01) {
                             Text(language.text("Speed", "Скорость"))
                         }
                         .labelsHidden()
                         Text(reader.sliderSpeed.formatted(.number.precision(.fractionLength(2)).locale(language.locale)) + "×")
                             .monospacedDigit()
+                        SliderResetButton(title: language.text("Reset speed", "Сбросить скорость"), value: speed,
+                                          defaultValue: reader.defaultSliderSpeed)
                     }
                     GridRow {
+                        let volume = Binding(get: { reader.voiceSettings.volume }, set: reader.setVolume)
                         Text(language.text("Volume", "Громкость")).accessibilityHidden(true)
-                        Slider(value: Binding(get: { reader.voiceSettings.volume }, set: reader.setVolume),
-                               in: VoiceSettings.volumeRange, step: 0.01) {
+                        Slider(value: volume, in: VoiceSettings.volumeRange, step: 0.01) {
                             Text(language.text("Volume", "Громкость"))
                         }
                         .labelsHidden()
                         Text(reader.voiceSettings.volume.formatted(.percent.precision(.fractionLength(0)).locale(language.locale)))
                             .monospacedDigit()
+                        SliderResetButton(title: language.text("Reset volume", "Сбросить громкость"), value: volume,
+                                          defaultValue: VoiceSettings.defaultVolume)
                     }
                 }
 
                 if reader.hasVoices || reader.isRunning || reader.isBusy {
+                    if !reader.isRunning && !reader.isBusy && reader.hasVoices {
+                        HStack(spacing: 6) {
+                            switch reader.warmupState {
+                            case .idle: EmptyView()
+                            case .warming:
+                                ProgressView().controlSize(.small)
+                                Text(language.text("Warming up…", "Идёт прогрев…"))
+                            case .ready:
+                                Label(language.text("Ready", "Готово"), systemImage: "checkmark.circle")
+                            case .unavailable:
+                                Label(language.text("Warm-up incomplete", "Прогрев не завершён"), systemImage: "exclamationmark.circle")
+                            }
+                        }
+                        .font(.callout)
+                    }
                     HStack(alignment: .firstTextBaseline) {
                         Text(reader.status.localized(in: language)).textSelection(.enabled)
                         Spacer(minLength: 0)
@@ -206,14 +175,111 @@ struct SubtitleReaderApp: App {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             }
             .padding(24)
-            .frame(minWidth: 505)
+            .frame(minWidth: 545)
+            .confirmationDialog(language.text("Choose the capture source for this profile", "Выбери источник для этого профиля"),
+                                isPresented: Binding(
+                                    get: { reader.needsSource && !showsCharacters },
+                                    set: { reader.needsSource = $0 }
+                                ), titleVisibility: .visible) {
+                Button(language.text("Screen region", "Область экрана")) { reader.selectRegion() }
+                Button(language.text("Window…", "Окно…")) { showsWindowPicker = reader.requestCaptureAccess() }
+            }
+            .onChange(of: reader.needsSource) { _, needsSource in
+                if needsSource { showsCharacters = false }
+            }
             .sheet(isPresented: $showsCharacters) { CharacterSettingsView(reader: reader) }
             .sheet(isPresented: $showsWindowPicker) {
                 WindowPicker(language: language, onSelect: reader.selectWindow)
             }
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 525, height: 405)
+        .defaultSize(width: 545, height: 405)
+    }
+
+    private func header(_ language: AppLanguage) -> some View {
+        HStack {
+            Text(language.text("Subtitle Reader", "Озвучка субтитров"))
+                .font(.title2.weight(.semibold))
+            Spacer()
+            ReaderLanguagePicker(reader: reader)
+        }
+    }
+
+    private func readingModeInfo(_ language: AppLanguage) -> some View {
+        let title = language.text("About reading modes", "О режимах чтения")
+        let game = language.text(
+            "Game uses character voices and can skip older lines to keep up.",
+            "«Игра» озвучивает персонажей разными голосами и может пропускать устаревшие реплики, чтобы не отставать."
+        )
+        let movie = language.text("Movie reads all recognized lines in order.",
+                                  "«Кино» читает все распознанные реплики по порядку.")
+        return Button {
+            keepsReadingModeInfoOpen.toggle()
+            showsReadingModeInfo = keepsReadingModeInfoOpen
+        } label: {
+            Image(systemName: "info.circle")
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint(game + " " + movie)
+        .onHover { inside in
+            if !keepsReadingModeInfoOpen { showsReadingModeInfo = inside }
+        }
+        .popover(isPresented: $showsReadingModeInfo, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(game)
+                Text(movie)
+            }
+            .padding(14)
+            .frame(width: 280, alignment: .leading)
+        }
+        .onChange(of: showsReadingModeInfo) { _, shown in
+            if !shown { keepsReadingModeInfoOpen = false }
+        }
+    }
+
+    private func voiceRow(_ voiceLanguage: AppLanguage, language: AppLanguage) -> some View {
+        let russian = voiceLanguage == .russian
+        let title = russian ? language.text("Russian voice", "Русский голос") : language.text("English voice", "Английский голос")
+        let testTitle = russian ? language.text("Test Russian voice", "Проверить русский голос")
+                                : language.text("Test English voice", "Проверить английский голос")
+        let importTitle = russian ? language.text("Import Russian voice", "Добавить русский голос")
+                                  : language.text("Import English voice", "Добавить английский голос")
+        let speakers = reader.availableSpeakers(for: voiceLanguage)
+        let selected = reader.selectedSpeaker(for: voiceLanguage)
+        let desired = russian ? reader.activeGame.settings.russianVoiceID : reader.activeGame.settings.englishVoiceID
+        let savedVoiceAvailable = speakers.contains { $0.rawValue == desired }
+        let selectedTitle = selected.map {
+            savedVoiceAvailable ? $0.title : language.text("Fallback", "Временный голос") + " · " + $0.title
+        } ?? language.text("Unavailable", "Недоступен")
+        return GridRow {
+            Text(title)
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityHidden(true)
+            VoiceSelectionMenu(title: title, selectedTitle: selectedTitle,
+                               selection: Binding(get: { desired }, set: { id in
+                    if let speaker = speakers.first(where: { $0.rawValue == id }) { reader.setSpeaker(speaker) }
+                })) {
+                if !savedVoiceAvailable {
+                    Text(selectedTitle).tag(desired)
+                }
+                ForEach(speakers, id: \.self) { Text($0.title).tag($0.rawValue) }
+            }
+            .disabled(selected == nil || reader.isBusy)
+            Button { reader.previewVoice(voiceLanguage) } label: {
+                Label(testTitle, systemImage: "speaker.wave.2").labelStyle(.iconOnly)
+            }
+            .help(testTitle)
+            .disabled(selected == nil || reader.isBusy || reader.isRunning)
+            Button { reader.importVoice(voiceLanguage) } label: {
+                Label(importTitle, systemImage: "plus").labelStyle(.iconOnly)
+            }
+            .help(importTitle + " · Piper .onnx + .onnx.json")
+            .disabled(reader.isBusy || reader.isChangingVoicePacks)
+        }
     }
 
     @ViewBuilder
@@ -275,10 +341,20 @@ final class Reader: ObservableObject {
     @Published private(set) var subtitle = ""
     @Published private(set) var isBusy = false
     @Published private(set) var isRunning = false
-    @Published private var selection = SavedRegion.load().map(Selection.display)
-    @Published private(set) var characters = CharacterLibrary.load()
-    @Published var prioritizeCast = UserDefaults.standard.object(forKey: "subtitleReaderPrioritizeGTACast") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(prioritizeCast, forKey: "subtitleReaderPrioritizeGTACast") }
+    @Published private(set) var isPreparingCapture = false
+    @Published private var workspace: GameWorkspace
+    @Published var needsSource = false
+    @Published private(set) var isPickingSource = false
+    private var restartingCapture = false
+    private(set) var characters: CharacterLibrary {
+        get { workspace.characters }
+        set { workspace.characters = newValue }
+    }
+    var gameProfiles: [GameProfile] { workspace.profiles }
+    var activeGame: GameProfile { workspace.active }
+    var prioritizeCast: Bool {
+        get { workspace.active.prioritizeCast }
+        set { workspace.active.prioritizeCast = newValue; workspace.save(to: defaults) }
     }
     @Published private(set) var voiceSettings = VoiceSettings()
     @Published private(set) var acceleratedRate: Double?
@@ -288,10 +364,16 @@ final class Reader: ObservableObject {
     @Published private(set) var voicePackRemoval: VoiceBackend?
     @Published private(set) var voicePackStatus: BilingualText?
 
+    private let defaults: UserDefaults
+    private let warmVoices: Bool
     private let selector = RegionSelector()
     private let voice = SubtitleVoice()
     private var stream: SCStream?
     private var capture: SubtitleCapture?
+    private var preparedRecognition: Task<SubtitleCapture.PreparedRecognition?, Never>?
+    enum WarmupState { case idle, warming, ready, unavailable }
+    @Published private(set) var warmupState = WarmupState.idle
+    private var warmupMonitor: Task<Void, Never>?
     private var sessionID = UUID()
     private var scene = SubtitleScene()
     private var previewID = UUID()
@@ -313,7 +395,7 @@ final class Reader: ObservableObject {
 
     var hasVoices: Bool { voice.availableSpeakers.contains { $0.backend != voicePackRemoval } }
 
-    var hasCaptureSelection: Bool { selection != nil }
+    var hasCaptureSelection: Bool { activeGame.capture != nil }
 
     var isChangingVoicePacks: Bool { voicePackDownload != nil || voicePackRemoval != nil }
 
@@ -373,6 +455,7 @@ final class Reader: ObservableObject {
                     }
                 }
                 guard isVoicePackInstalled(backend) else { throw VoicePackInstaller.Failure.installationFailed }
+                reloadProfileVoices()
                 prewarmVoices()
                 voicePackStatus = BilingualText("\(title) is ready. Select a voice above.",
                                                 "\(title) готов. Выбери голос в списке выше.")
@@ -407,16 +490,7 @@ final class Reader: ObservableObject {
                     try await Task.sleep(for: .milliseconds(100))
                 }
                 try await VoicePackInstaller.remove(backend, in: root, script: script)
-                var updatedSettings = voiceSettings
-                for language in AppLanguage.allCases where voiceSettings.speaker(for: language).backend == backend {
-                    if let fallback = selectedSpeaker(for: language) {
-                        updatedSettings.select(fallback)
-                    }
-                }
-                if updatedSettings != voiceSettings {
-                    voiceSettings = updatedSettings
-                    voiceSettings.save()
-                }
+                reloadProfileVoices()
                 voicePackStatus = BilingualText("\(title) removed.", "\(title) удалён.")
             } catch VoicePackInstaller.Failure.alreadyInstalling {
                 voicePackStatus = BilingualText("\(title) is being updated. Try again when it finishes.",
@@ -468,6 +542,7 @@ final class Reader: ObservableObject {
                 }
                 voicePackStatus = BilingualText("Checking \\(source.voice.name)…", "Проверяю \\(source.voice.name)…")
                 try await store.add(source, worker: worker)
+                reloadProfileVoices()
                 voicePackStatus = BilingualText("\\(source.voice.name) was added. Select it above to hear a sample.",
                                                 "Голос \\(source.voice.name) добавлен. Выбери его в списке выше и нажми на динамик.")
             } catch VoicePackInstaller.Failure.alreadyInstalling {
@@ -486,6 +561,7 @@ final class Reader: ObservableObject {
                                                         "Не удалось импортировать голос. Проверь файлы и попробуй ещё раз.")
 
     private func prewarmVoices() {
+        guard warmVoices else { return }
         var speakers: [SubtitleSpeaker] = []
         for language in AppLanguage.allCases {
             let installed = availableSpeakers(for: language)
@@ -497,77 +573,224 @@ final class Reader: ObservableObject {
             }
         }
         voice.prewarm(speakers)
+        observeWarmup()
     }
 
-    func selectCharacterProfile(_ name: String) {
-        guard !isRunning, !isBusy else { return }
-        characters.selectProfile(name)
-        characters.save()
+    private func observeWarmup() {
+        warmupMonitor?.cancel()
+        guard warmVoices, !isRunning, !isBusy, hasVoices else {
+            warmupState = .idle
+            return
+        }
+        prewarmRecognition()
+        let recognition = (queue.mode == .game || activeGame.remotePlay) ? preparedRecognition : nil
+        warmupState = .warming
+        warmupMonitor = Task { [weak self] in
+            let ocrReady = await recognition?.value != nil || recognition == nil
+            while !Task.isCancelled, self?.voice.isWarmingSelectedVoices == true {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.warmupState = ocrReady && self.voice.selectedVoicesAreReady ? .ready : .unavailable
+        }
+    }
+
+    private func prewarmRecognition() {
+        guard warmVoices, !isRunning, preparedRecognition == nil,
+              queue.mode == .game || activeGame.remotePlay else { return }
+        let saved = activeGame.requiresSourceConfirmation || activeGame.capture?.isValid != true ? nil : activeGame.capture
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let fallbackSize: CGSize
+        switch saved {
+        case .display(let display) where display.frame.width <= 10_000 && display.frame.height <= 10_000:
+            fallbackSize = CaptureSource.pixelSize(display.frame.size, scale: scale)
+        case .window(let window) where window.size.width <= 10_000 && window.size.height <= 10_000:
+            fallbackSize = CaptureSource.subtitleSize(surface: CaptureSource.pixelSize(window.size, scale: scale),
+                                                      region: window.region)
+        default:
+            fallbackSize = CGSize(width: 1920, height: 320)
+        }
+        preparedRecognition = Task {
+            if let saved, CGPreflightScreenCaptureAccess(), let source = try? await Self.savedCapture(saved).1 {
+                return await SubtitleCapture.prepareRecognition(size: source.subtitleSize)
+            }
+            return await SubtitleCapture.prepareRecognition(size: fallbackSize)
+        }
+    }
+
+    private static func savedCapture(_ selection: GameCapture) async throws -> (Selection, CaptureSource) {
+        switch selection {
+        case .display(let saved):
+            let (region, source) = try await CaptureSource.display(region: saved.frame, expectedSize: saved.displaySize) {
+                CaptureSource.displayID($0.displayID) == saved.displayID
+            }
+            return (.display(region), source)
+        case .window(let saved):
+            let current = try await CaptureSource.resolve(saved)
+            return (.window(current, saved.region), CaptureSource.window(current, region: saved.region))
+        }
+    }
+
+    private func reloadProfileVoices() {
+        voiceSettings = activeGame.settings.resolve(with: voice.availableSpeakers)
+    }
+
+    private func persistVoiceSettings() {
+        var settings = ProfileVoiceSettings(voiceSettings)
+        settings.russianVoiceID = activeGame.settings.russianVoiceID
+        settings.englishVoiceID = activeGame.settings.englishVoiceID
+        workspace.active.settings = settings
+        workspace.save(to: defaults)
+    }
+
+    func createGame(_ name: String) {
+        let name = GameWorkspace.name(name)
+        guard !isPickingSource, !name.isEmpty else { return }
+        let game = workspace.add(GameProfile(name: name, rosterKey: "", recognitionPreset: "Generic",
+                                            settings: activeGame.settings, mode: .game, prioritizeCast: true))
+        selectGame(game.id)
+    }
+
+    func renameGame(_ name: String) {
+        workspace.rename(name)
+        workspace.save(to: defaults)
+    }
+
+    func selectGame(_ id: UUID) {
+        guard id != activeGame.id, !isPickingSource, gameProfiles.contains(where: { $0.id == id }) else { return }
+        let resume = isRunning || restartingCapture
+        stop(prepareForNextStart: false)
+        preparedRecognition?.cancel()
+        preparedRecognition = nil
+        stopRegionPreview()
+        isBusy = false
+        needsSource = false
+        workspace.select(id)
+        workspace.save(to: defaults)
+        queue = SubtitleQueue(mode: activeGame.mode)
+        subtitle = ""
+        scene = SubtitleScene()
+        reloadProfileVoices()
+        voice.setVolume(voiceSettings)
+        prewarmVoices()
+        status = BilingualText("Profile ready.", "Профиль загружен.")
+        if resume { resumeProfileCapture() }
+    }
+
+    private func resumeProfileCapture() {
+        guard hasCaptureSelection, !activeGame.requiresSourceConfirmation else {
+            promptForSource()
+            return
+        }
+        startSelectedCapture()
+    }
+
+    private func promptForSource() {
+        status = BilingualText("Choose a capture source for this profile.", "Выбери источник захвата для этого профиля.")
+        needsSource = true
+    }
+
+    func setCaptureOptions(rule: SpeakerRule, remotePlay: Bool) {
+        guard rule.isValid, !isPickingSource,
+              rule != activeGame.rule || remotePlay != activeGame.remotePlay else { return }
+        let resume = isRunning || restartingCapture
+        workspace.active.rule = rule
+        workspace.active.remotePlay = remotePlay
+        workspace.save(to: defaults)
+        if resume {
+            stop()
+            isBusy = false
+            resumeProfileCapture()
+        }
+        observeWarmup()
+    }
+
+    func setCharacterGender(_ gender: CharacterGender?, id: String) {
+        characters.setGender(gender, id: id)
+        workspace.save(to: defaults)
+    }
+
+    func commitCharacterImport(_ library: CharacterLibrary, rule: SpeakerRule) {
+        guard library.profile == activeGame.rosterKey, rule.isValid else { return }
+        characters = library
+        setCaptureOptions(rule: rule, remotePlay: activeGame.remotePlay)
+        workspace.save(to: defaults)
+        capture?.updateCharacterAliases(characters.speakerAliases())
+        refreshCharacterPlayback()
+        prewarmVoices()
+    }
+
+    func importGameCopy(_ template: GameProfile, roster: CharacterRoster) {
+        guard !isPickingSource, template.isValid, template.rule.isValid else { return }
+        var copy = template
+        copy.requiresSourceConfirmation = copy.capture != nil
+        let game = workspace.add(copy)
+        characters.installRoster(roster, for: game.rosterKey)
+        selectGame(game.id)
     }
 
     func setCharacterStatus(_ status: GameCharacter.Status, id: String) {
         characters.setStatus(status, id: id)
-        characters.save()
-        if !backgroundSpeechEnabled { refreshCharacterPlayback() }
+        workspace.save(to: defaults)
+        refreshCharacterPlayback()
     }
 
     func setCharacterPlayback(_ playback: GameCharacter.Playback, id: String) {
         characters.setPlayback(playback, id: id)
-        characters.save()
+        workspace.save(to: defaults)
         refreshCharacterPlayback()
     }
 
     func mergeCharacter(_ sourceID: String, into targetID: String) {
         guard characters.merge(sourceID, into: targetID) else { return }
-        characters.save()
+        workspace.save(to: defaults)
         capture?.updateCharacterAliases(characters.speakerAliases())
         refreshCharacterPlayback()
     }
 
     func assignCharacterVoice(_ speaker: SubtitleSpeaker?, id: String) {
         characters.assign(speaker, id: id)
-        characters.save()
+        workspace.save(to: defaults)
         if !backgroundSpeechEnabled { refreshCharacterPlayback() }
     }
 
     func setCharacterDefault(_ speaker: SubtitleSpeaker?, language: AppLanguage, gender: CharacterGender) {
         characters.setDefault(speaker, language: language, gender: gender)
-        characters.save()
+        workspace.save(to: defaults)
         prewarmVoices()
     }
 
-    init() {
-        voiceSettings = VoiceSettings.load(importedSpeakers: voice.availableSpeakers.filter { $0.backend == .piper })
-        replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() }
+    init(defaults: UserDefaults = .standard, warmVoices: Bool = true) {
+        self.defaults = defaults
+        self.warmVoices = warmVoices
+        workspace = GameWorkspace.load(from: defaults, importedSpeakers: voice.availableSpeakers.filter { $0.backend == .piper })
+        queue = SubtitleQueue(mode: activeGame.mode)
+        reloadProfileVoices()
+        if warmVoices { replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() } }
         prewarmVoices()
-        if let root = VoiceProcess.installedModelsDirectory,
+        if warmVoices, let root = VoiceProcess.installedModelsDirectory,
            let active = VoiceBackend.downloadablePacks.first(where: {
                !isVoicePackInstalled($0) && VoicePackInstaller.packIsLocked($0, in: root)
            }) {
             beginVoicePackInstall(active, observeExisting: true)
         }
-        if selection != nil {
-            status = BilingualText("Region saved. Open the game in the same spot and press Start.", "Область сохранена. Открой игру на прежнем месте и нажми «Старт».")
+        if hasCaptureSelection {
+            status = BilingualText("Capture saved. Open the game and press Start.", "Захват сохранён. Открой игру и нажми «Старт».")
         }
     }
 
     func startSelectedCapture() {
-        guard hasVoices, let selection, !isBusy, !isRunning else { return }
+        guard hasVoices, let selection = activeGame.capture, !isBusy, !isRunning else { return }
+        guard !activeGame.requiresSourceConfirmation else { promptForSource(); return }
+        restartingCapture = true
+        let token = sessionID
         isBusy = true
         subtitle = ""
         status = BilingualText("Starting screen capture…", "Запускаю захват…")
         Task {
-            await start {
-                switch selection {
-                case .display(let saved):
-                    let (region, source) = try await CaptureSource.display(region: saved.frame, expectedSize: saved.displaySize) {
-                        CaptureSource.displayID($0.displayID) == saved.displayID
-                    }
-                    return (.display(region), source)
-                case .window(let window, let region):
-                    let current = try await CaptureSource.currentWindow(matching: window)
-                    return (.window(current, region), CaptureSource.window(current, region: region))
-                }
+            guard sessionID == token else { return }
+            await start(usingSavedSource: true) {
+                try await Self.savedCapture(selection)
             }
         }
     }
@@ -575,7 +798,10 @@ final class Reader: ObservableObject {
     func selectRegion() {
         guard hasVoices, !isBusy, requestCaptureAccess() else { return }
         beginSelection(BilingualText("Draw a box around the subtitles.", "Выдели полосу субтитров на экране."))
-        selector.show(language: interfaceLanguage, onRedraw: { [weak self] in
+        let previousRegion: SavedRegion?
+        if case .display(let saved) = activeGame.capture { previousRegion = saved }
+        else { previousRegion = nil }
+        selector.show(initialRegion: previousRegion, language: interfaceLanguage, onRedraw: { [weak self] in
             self?.stopRegionPreview()
         }, preview: { [weak self] displayID, region in
             guard let self else { return }
@@ -606,7 +832,10 @@ final class Reader: ObservableObject {
                 let window = try await CaptureSource.currentWindow(matching: window)
                 status = BilingualText("Draw a box around the subtitles in the window preview.",
                                        "Обведи полосу субтитров на изображении окна.")
-                selector.showWindow(window, language: interfaceLanguage, onRedraw: { [weak self] in
+                let previousRegion: WindowRegion?
+                if case .window(let saved) = activeGame.capture { previousRegion = saved.region }
+                else { previousRegion = nil }
+                selector.showWindow(window, initialRegion: previousRegion, language: interfaceLanguage, onRedraw: { [weak self] in
                     self?.stopRegionPreview()
                 }, preview: { [weak self] region in
                     guard let self else { return }
@@ -628,6 +857,7 @@ final class Reader: ObservableObject {
                     self?.status = message
                 })
             } catch {
+                isPickingSource = false
                 isBusy = false
                 status = BilingualText("Couldn't preview this window. Open it and try again. \(error.localizedDescription)",
                                        "Не удалось показать окно. Открой его и попробуй ещё раз. \(error.localizedDescription)")
@@ -636,21 +866,27 @@ final class Reader: ObservableObject {
     }
 
     private func beginSelection(_ message: BilingualText) {
-        isBusy = true
         if isRunning || voice.isSpeaking { stop() }
+        isPickingSource = true
+        isBusy = true
         subtitle = ""
         status = message
     }
 
     private func cancelSelection() {
+        isPickingSource = false
         stopRegionPreview()
         isBusy = false
         status = BilingualText("Selection canceled.", "Выбор отменён.")
     }
 
-    func stop() {
+    func stop(prepareForNextStart: Bool = true) {
+        restartingCapture = false
+        isBusy = false
+        isPickingSource = false
         sessionID = UUID()
         isRunning = false
+        isPreparingCapture = false
         queue.clearPending()
         resetPace()
         currentSubtitle = nil
@@ -660,6 +896,7 @@ final class Reader: ObservableObject {
         capture = nil
         if let oldStream { Task { try? await oldStream.stopCapture() } }
         status = BilingualText("Stopped.", "Остановлено.")
+        if prepareForNextStart { prewarmVoices() }
     }
 
     func previewVoice(_ language: AppLanguage) { previewVoice(language, speaker: nil, sample: nil) }
@@ -670,9 +907,10 @@ final class Reader: ObservableObject {
         queue.clearPending()
         resetPace()
         voice.stop()
-        speak(sample.map { CharacterDialogue.speechText(SubtitleLine.correctingOCR($0)) } ?? language.text("Wait. Did you see that? Come on, let's go!",
-                            "Подожди. Ты видишь? Давай, поехали!"), language: language, override: speaker,
-              previewInBackground: background)
+        let text = sample.map { CharacterDialogue.speechText(SubtitleLine.correctingOCR($0)) }
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        speak(text ?? language.text("Wait. Did you see that? Come on, let's go!", "Подожди. Ты видишь? Давай, поехали!"),
+              language: language, override: speaker, previewInBackground: background)
     }
 
     func setInterfaceLanguage(_ language: AppLanguage) {
@@ -685,7 +923,8 @@ final class Reader: ObservableObject {
         queue.mode = mode
         capture?.setSpeakerDetection(mode == .game)
         prewarmVoices()
-        mode.save()
+        workspace.active.mode = mode
+        workspace.save(to: defaults)
         resetPace()
         queue.expireSilentDialogue(at: ProcessInfo.processInfo.systemUptime, backgroundRole: backgroundPriority)
         voice.updatePlaybackSpeed(currentPlaybackSpeed())
@@ -695,7 +934,9 @@ final class Reader: ObservableObject {
     func setSpeaker(_ speaker: SubtitleSpeaker) {
         guard !isBusy, availableSpeakers(for: speaker.language).contains(speaker) else { return }
         voiceSettings.select(speaker)
-        voiceSettings.save()
+        if speaker.language == .russian { workspace.active.settings.russianVoiceID = speaker.rawValue }
+        else { workspace.active.settings.englishVoiceID = speaker.rawValue }
+        persistVoiceSettings()
         prewarmVoices()
     }
 
@@ -711,23 +952,24 @@ final class Reader: ObservableObject {
     }
 
     var sliderSpeed: Double { voiceSettings.speed(for: sliderProfile) }
+    var defaultSliderSpeed: Double { sliderProfile.defaultSpeed }
 
     func setSpeed(_ speed: Double) {
         let profile = sliderProfile
         voiceSettings.setSpeed(speed, for: profile)
-        voiceSettings.save()
+        persistVoiceSettings()
         voice.updatePlaybackSpeed(currentPlaybackSpeed())
     }
 
     func setVolume(_ volume: Double) {
         voiceSettings.setVolume(volume)
-        voiceSettings.save()
+        persistVoiceSettings()
         voice.setVolume(voiceSettings)
     }
 
     func setBackgroundVolume(_ volume: Double) {
         voiceSettings.setBackgroundVolume(volume)
-        voiceSettings.save()
+        persistVoiceSettings()
         voice.setVolume(voiceSettings)
         if !backgroundSpeechEnabled { refreshCharacterPlayback() }
     }
@@ -750,19 +992,45 @@ final class Reader: ObservableObject {
         playNext()
     }
 
-    private func start(source prepare: () async throws -> (Selection, CaptureSource)) async {
-        defer { isBusy = false }
+    private func start(usingSavedSource: Bool = false, source prepare: () async throws -> (Selection, CaptureSource)) async {
+        let id = UUID()
+        sessionID = id
+        defer {
+            if sessionID == id {
+                isPreparingCapture = false
+                isBusy = false
+                isPickingSource = false
+                restartingCapture = false
+            }
+        }
         guard requestCaptureAccess() else { return }
         prewarmVoices()
 
-        let id = UUID()
-        sessionID = id
         scene = SubtitleScene()
         do {
             let (selection, source) = try await prepare()
             guard sessionID == id else { return }
+            var recognition: SubtitleCapture.PreparedRecognition?
+            if queue.mode == .game || activeGame.remotePlay {
+                isPreparingCapture = true
+                status = BilingualText("Preparing recognition and voices…", "Готовлю распознавание и голоса…")
+                let voiceDeadline = ContinuousClock.now.advanced(by: .seconds(12))
+                recognition = await preparedRecognition?.value
+                guard sessionID == id else { return }
+                preparedRecognition = nil
+                if recognition?.size != source.subtitleSize {
+                    recognition = await SubtitleCapture.prepareRecognition(size: source.subtitleSize)
+                }
+                while sessionID == id, voice.isWarmingSelectedVoices, ContinuousClock.now < voiceDeadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard sessionID == id else { return }
+            }
             let capture = try SubtitleCapture(windowRegion: source.windowRegion, detectSpeakers: queue.mode == .game,
-                                              characterProfile: characters.profile, characterAliases: characters.speakerAliases()) { [weak self] frame, time in
+                                              characterProfile: characters.profile, characterAliases: characters.speakerAliases(),
+                                              remotePlay: activeGame.remotePlay, speakerRule: activeGame.rule,
+                                              recognitionPreset: activeGame.recognitionPreset,
+                                              preparedRecognition: recognition) { [weak self] frame, time in
                 DispatchQueue.main.async {
                     guard let self, self.sessionID == id else { return }
                     self.receive(frame, at: time)
@@ -783,21 +1051,27 @@ final class Reader: ObservableObject {
                 try? await stream.stopCapture()
                 return
             }
-            self.selection = selection
             isRunning = true
             switch selection {
             case .display(let saved):
-                saved.save()
+                workspace.active.recordCapture(.display(saved), explicitlySelected: !usingSavedSource)
                 status = BilingualText("Reading subtitles. Keep them visible in the selected screen region.",
                                        "Озвучиваю субтитры. Оставь их видимыми в выбранной области экрана.")
-            case .window(let window, _):
+            case .window(let window, let region):
+                let saved = SavedGameWindow(bundleID: window.owningApplication?.bundleIdentifier ?? "",
+                                            title: window.title ?? "", size: window.frame.size, region: region)
+                workspace.active.recordCapture(.window(saved), explicitlySelected: !usingSavedSource)
                 let name = window.owningApplication?.applicationName ?? ""
                 status = BilingualText("Reading subtitles from \(name).",
                                        "Озвучиваю субтитры из окна \(name).")
             }
+            if !usingSavedSource { workspace.save(to: defaults) }
         } catch {
             guard sessionID == id else { return }
             stop()
+            isBusy = false
+            isPickingSource = false
+            if usingSavedSource { needsSource = true }
             status = (error as? BilingualText) ?? BilingualText(error.localizedDescription, error.localizedDescription)
         }
     }
@@ -814,6 +1088,8 @@ final class Reader: ObservableObject {
             let source = try await prepare()
             guard previewID == id else { return }
             let capture = try SubtitleCapture(windowRegion: source.windowRegion, detectSpeakers: queue.mode == .game, characterProfile: characters.profile,
+                                              characterAliases: characters.speakerAliases(), remotePlay: activeGame.remotePlay,
+                                              speakerRule: activeGame.rule, recognitionPreset: activeGame.recognitionPreset,
                                               onFrame: { _, _ in }, onFailure: { [weak self] message in
                 Task { @MainActor in
                     guard let self, self.previewID == id else { return }
@@ -862,7 +1138,7 @@ final class Reader: ObservableObject {
                     if let character = characters.entry(for: dialogue) {
                         dialogue.speakerLabel = character.label
                     } else if characters.discover(dialogue) {
-                        characters.save()
+                        workspace.save(to: defaults)
                     }
                     guard canSpeak(dialogue) else { continue }
                 }
@@ -892,7 +1168,7 @@ final class Reader: ObservableObject {
     }
 
     private var backgroundPriority: ((SubtitleLine) -> Bool)? {
-        guard prioritizeCast || characters.profile != "GTA VI" else { return nil }
+        guard prioritizeCast else { return nil }
         return characters.isBackgroundRole
     }
 
@@ -965,6 +1241,7 @@ final class Reader: ObservableObject {
             pace = SubtitlePace()
         }
         let requestedAt = ProcessInfo.processInfo.systemUptime
+        let session = sessionID
         voice.speak(line, speaker: speaker, settings: voiceSettings,
                     speed: currentPlaybackSpeed(for: speaker.backend), previousDialogue: item?.subtitle.previousDialogue,
                     compactPauses: queue.mode == .game,
@@ -977,7 +1254,7 @@ final class Reader: ObservableObject {
             let scheduleMS = Int((scheduledAt - receivedAt) * 1000)
             Self.speechTiming.info("voice=\(speaker.rawValue, privacy: .public) capture_ms=\(captureMS) queue_ms=\(queueMS) first_pcm_ms=\(firstPCM) schedule_ms=\(scheduleMS)")
         }) { [weak self] error in
-            guard let self else { return }
+            guard let self, self.sessionID == session else { return }
             self.currentSubtitle = nil
             if let error {
                 self.status = error

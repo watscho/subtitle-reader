@@ -1,9 +1,14 @@
+import CoreGraphics
+
 struct SubtitleRecognition {
     let line: SubtitleLine
     let confidence: Float
     let highlightedObjective: String?
 
-    init(line: SubtitleLine, confidence: Float, highlightedObjective: String? = nil) {
+    let bounds: CGRect?
+
+    init(line: SubtitleLine, confidence: Float, highlightedObjective: String? = nil, bounds: CGRect? = nil) {
+        self.bounds = bounds
         self.line = line
         self.confidence = confidence
         self.highlightedObjective = highlightedObjective
@@ -16,7 +21,7 @@ struct SubtitleRecognition {
 
 struct SubtitleOrientation {
     private(set) var mirrored = false
-    private var hasReliableDirection = false
+    private(set) var hasReliableDirection = false
     private var checkNextBlank = true
     private var pendingOpposite: SubtitleLine?
 

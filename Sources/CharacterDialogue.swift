@@ -6,6 +6,76 @@ enum CharacterGender: String, CaseIterable, Codable {
     case male, female
 }
 
+struct SpeakerRule: Equatable, Codable, Sendable {
+    enum Format: String, CaseIterable, Codable, Sendable {
+        case colon, brackets, dash, custom
+    }
+
+    static let defaultPattern = #"(?<speaker>[^|]+)\s*\|\s*(?<text>.+)"#
+    static let patternLimit = 256
+    static let rowLimit = 512
+
+    var format: Format
+    var pattern: String {
+        didSet {
+            if pattern != oldValue { expression = Self.compile(pattern) }
+        }
+    }
+    private var expression: NSRegularExpression?
+    private enum CodingKeys: String, CodingKey { case format, pattern }
+
+    init(format: Format = .colon, pattern: String = Self.defaultPattern) {
+        self.format = format
+        self.pattern = pattern
+        expression = Self.compile(pattern)
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(format: try values.decode(Format.self, forKey: .format),
+                  pattern: try values.decodeIfPresent(String.self, forKey: .pattern) ?? Self.defaultPattern)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.format == rhs.format && lhs.pattern == rhs.pattern
+    }
+
+    var isValid: Bool { pattern.utf16.count <= Self.patternLimit && (format != .custom || expression != nil) }
+
+    private static let defaultExpression = compilePattern(defaultPattern)
+
+    private static func compile(_ pattern: String) -> NSRegularExpression? {
+        pattern == defaultPattern ? defaultExpression : compilePattern(pattern)
+    }
+
+    private static func compilePattern(_ pattern: String) -> NSRegularExpression? {
+        guard pattern.utf16.count <= patternLimit, pattern.contains("(?<speaker>"),
+              pattern.contains("(?<text>") else { return nil }
+        // ICU checks named backreferences at compile time. The unreachable alternative
+        // verifies both groups even when their names also occur in escaped literal text.
+        return try? NSRegularExpression(pattern: #"\A(?:"# + pattern + #")\z|(?!)\k<speaker>\k<text>"#)
+    }
+
+    fileprivate func customFields(_ row: String) -> (String, String)? {
+        guard let expression, row.utf16.count <= Self.rowLimit else { return nil }
+        let range = NSRange(row.startIndex..., in: row)
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(5))
+        var fields: (String, String)?
+        expression.enumerateMatches(in: row, options: [.anchored, .reportProgress], range: range) { match, _, stop in
+            if ContinuousClock.now >= deadline {
+                stop.pointee = true
+                return
+            }
+            guard let match, match.range == range,
+                  let label = Range(match.range(withName: "speaker"), in: row),
+                  let speech = Range(match.range(withName: "text"), in: row) else { return }
+            fields = (String(row[label]), String(row[speech]))
+            stop.pointee = true
+        }
+        return fields
+    }
+}
+
 enum CharacterDialogue {
     private static let separators = CharacterSet(charactersIn: ":：")
     private static let quotes = CharacterSet(charactersIn: "«»“”\"")
@@ -13,6 +83,10 @@ enum CharacterDialogue {
         "цель", "задание", "миссия", "задача", "совет", "подсказка", "внимание", "награда", "время", "счёт", "счет",
         "примечание", "помни", "слушай", "смотри", "objective", "mission", "tip", "hint", "warning", "time",
         "score", "reward", "note", "remember", "listen", "look", "new objective", "новая цель"
+    ]
+    private static let soundCues: Set<String> = [
+        "music", "applause", "laughter", "sighs", "sighing", "whispers", "screams",
+        "музыка", "аплодисменты", "смех", "вздох", "шепот", "крик"
     ]
     private static let sentenceOpeners: Set<String> = [
         "я", "ты", "мы", "они", "он", "она", "вы", "это", "вот", "если", "когда",
@@ -61,11 +135,11 @@ enum CharacterDialogue {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    static func parse(_ row: String) -> SubtitleLine? {
-        signedRow(row, recentLabels: []).flatMap(cleanForSpeech)
+    static func parse(_ row: String, speakerRule: SpeakerRule = SpeakerRule()) -> SubtitleLine? {
+        signedRow(row, recentLabels: [], speakerRule: speakerRule).flatMap(cleanForSpeech)
     }
 
-    private static func signedRow(_ row: String, recentLabels: [String]) -> SubtitleLine? {
+    private static func colonFields(_ row: String) -> (String, String)? {
         let separator: Range<String.Index>
         if row.first == "«", let close = row.firstIndex(of: "»") {
             let end = row.index(after: close)
@@ -78,7 +152,28 @@ enum CharacterDialogue {
         } else if let colon = row.rangeOfCharacter(from: separators) {
             separator = colon
         } else { return nil }
-        var label = row[..<separator.lowerBound].trimmingCharacters(in: .whitespaces)
+        return (String(row[..<separator.lowerBound]), String(row[separator.upperBound...]))
+    }
+
+    private static func signedRow(_ row: String, recentLabels: [String], speakerRule: SpeakerRule) -> SubtitleLine? {
+        let trimmed = row.trimmingCharacters(in: .whitespaces)
+        let fields: (String, String)?
+        switch speakerRule.format {
+        case .colon:
+            fields = colonFields(trimmed)
+        case .brackets:
+            guard trimmed.first == "[", let end = trimmed.firstIndex(of: "]") else { return nil }
+            let label = String(trimmed[trimmed.index(after: trimmed.startIndex)..<end])
+            guard !soundCues.contains(key(label)), !speechText(String(trimmed[...end])).isEmpty else { return nil }
+            fields = (label, String(trimmed[trimmed.index(after: end)...]))
+        case .dash:
+            guard let separator = trimmed.range(of: #"\h+[—–-]\h+"#, options: .regularExpression) else { return nil }
+            fields = (String(trimmed[..<separator.lowerBound]), String(trimmed[separator.upperBound...]))
+        case .custom:
+            fields = speakerRule.customFields(trimmed)
+        }
+        guard let (rawLabel, rawSpeech) = fields else { return nil }
+        var label = rawLabel.trimmingCharacters(in: .whitespaces)
         for suffix in [" (on radio)", " (по рации)"] where label.lowercased().hasSuffix(suffix) {
             label.removeLast(suffix.count)
         }
@@ -92,7 +187,7 @@ enum CharacterDialogue {
               name.allSatisfy({ $0.isLetter || $0.isNumber || $0.isWhitespace || "-‑'’.".contains($0) }),
               !nonSpeakers.contains(key(name)) else { return nil }
         if let first = key(name).split(separator: " ").first, sentenceOpeners.contains(String(first)) { return nil }
-        let speech = row[separator.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        let speech = rawSpeech.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var result = SubtitleLine(text: speech) else { return nil }
         result.speakerLabel = label
         result.originalCaption = row
@@ -101,10 +196,10 @@ enum CharacterDialogue {
 
     // Only join continuations visible beneath their signed row in the same frame.
     static func rows(_ text: String, highlighted: String?, detectSpeakers: Bool,
-                     recentLabels: [String] = []) -> [SubtitleLine] {
+                     recentLabels: [String] = [], speakerRule: SpeakerRule = SpeakerRule()) -> [SubtitleLine] {
         var lines: [SubtitleLine] = []
         for raw in text.split(whereSeparator: \.isNewline).map(String.init) {
-            if detectSpeakers, let signed = signedRow(raw, recentLabels: recentLabels) {
+            if detectSpeakers, let signed = signedRow(raw, recentLabels: recentLabels, speakerRule: speakerRule) {
                 lines.append(signed)
             } else if detectSpeakers, raw != highlighted, let previous = lines.last, let label = previous.speakerLabel,
                       var wrapped = SubtitleLine(text: previous.text + "\n" + raw) {

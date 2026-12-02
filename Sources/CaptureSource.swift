@@ -8,6 +8,15 @@ struct CaptureSource {
     let configuration: SCStreamConfiguration
     let windowRegion: WindowRegion?
 
+    var subtitleSize: CGSize {
+        Self.subtitleSize(surface: CGSize(width: configuration.width, height: configuration.height), region: windowRegion)
+    }
+
+    static func subtitleSize(surface: CGSize, region: WindowRegion?) -> CGSize {
+        let bounds = CGRect(origin: .zero, size: surface)
+        return region.map { $0.pixelRect(in: bounds).intersection(bounds).size } ?? surface
+    }
+
     static func display(region: CGRect, expectedSize: CGSize? = nil,
                         matching matches: (SCDisplay) -> Bool) async throws -> (SavedRegion, Self) {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
@@ -48,6 +57,18 @@ struct CaptureSource {
         }
     }
 
+    static func resolve(_ saved: SavedGameWindow) async throws -> SCWindow {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+        let matches = content.windows.filter {
+            $0.windowLayer == 0 && saved.matches(bundle: $0.owningApplication?.bundleIdentifier, title: $0.title)
+        }
+        guard matches.count == 1, let window = matches.first, saved.fits(window.frame.size) else {
+            throw BilingualText("Choose the game window again to confirm the subtitle region.",
+                                "Выбери игровое окно заново и проверь область субтитров.")
+        }
+        return window
+    }
+
     static func currentWindow(matching window: SCWindow) async throws -> SCWindow {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         guard let current = content.windows.first(where: {
@@ -66,14 +87,20 @@ struct CaptureSource {
 
     private static func configuration(size: CGSize, scale: Float) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
-        let scale = min(max(CGFloat(scale), 1), 2)
-        configuration.width = max(2, Int(size.width * scale) / 2 * 2)
-        configuration.height = max(2, Int(size.height * scale) / 2 * 2)
+        let pixels = pixelSize(size, scale: CGFloat(scale))
+        configuration.width = Int(pixels.width)
+        configuration.height = Int(pixels.height)
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 5)
         configuration.queueDepth = 3
         configuration.showsCursor = false
         configuration.capturesAudio = false
         return configuration
+    }
+
+    static func pixelSize(_ points: CGSize, scale: CGFloat) -> CGSize {
+        let scale = min(max(scale, 1), 2)
+        return CGSize(width: max(2, Int(points.width * scale) / 2 * 2),
+                      height: max(2, Int(points.height * scale) / 2 * 2))
     }
 }

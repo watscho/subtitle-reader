@@ -18,6 +18,7 @@ struct SubtitleGate {
 
     private struct SpokenRow {
         var speakerKey: String?
+        let detectedLabel: String?
         let language: AppLanguage
         let initial: String
         let visibleParts: [String]
@@ -26,6 +27,7 @@ struct SubtitleGate {
 
         init(_ row: Candidate) {
             speakerKey = row.speakerKey
+            detectedLabel = row.line.detectedSpeakerLabel
             language = row.line.language
             initial = SubtitleGate.normalized(row.line.text[...])
             latest = row.key
@@ -74,17 +76,21 @@ struct SubtitleGate {
         characterAliases = aliases
         knownAliasLabels = aliases.values.flatMap { $0.keys.map(\.capitalized) }
         for index in previousRows.indices {
-            guard let label = previousRows[index].line.speakerLabel else { continue }
+            guard let label = previousRows[index].line.detectedSpeakerLabel else { continue }
             let resolved = speakerLabel(label, language: previousRows[index].line.language)
             previousRows[index].line.speakerLabel = resolved
             previousRows[index].speakerKey = CharacterDialogue.key(resolved)
         }
         for index in spokenRows.indices {
             let row = spokenRows[index]
-            if let key = row.speakerKey, let label = aliases[row.language]?[key] {
-                spokenRows[index].speakerKey = CharacterDialogue.key(label)
+            if let label = row.detectedLabel {
+                spokenRows[index].speakerKey = CharacterDialogue.key(speakerLabel(label, language: row.language))
             }
         }
+    }
+
+    mutating func discardPendingObservations() {
+        previousRows.removeAll()
     }
 
     private func speakerLabel(_ label: String, language: AppLanguage) -> String {
@@ -99,7 +105,8 @@ struct SubtitleGate {
     private static let leadingInterjection = #"^([аеёиоуыэюяaeiou])(?:[-‑]\p{L}){1,3}[-‑]\1[.!?,…\s]+(?=\p{L})"#
 
     mutating func readFrame(_ text: String, confidence: Float = 1, isFresh: Bool = true,
-                            highlightedObjective: String? = nil, detectSpeakers: Bool = false) -> SubtitleFrame {
+                            highlightedObjective: String? = nil, detectSpeakers: Bool = false,
+                            speakerRule: SpeakerRule = SpeakerRule(), remotePlay: Bool = false) -> SubtitleFrame {
         guard isFresh else { return SubtitleFrame(hasDialogue: nil) }
         var objective = highlightedObjective
         if detectSpeakers, objective == nil, let bottom = text.split(whereSeparator: \.isNewline).last {
@@ -111,23 +118,27 @@ struct SubtitleGate {
                 objective = String(bottom)
             }
         }
-        let recentLabels = detectSpeakers ? previousRows.compactMap { $0.line.speakerLabel } + knownAliasLabels : []
+        let recentLabels = detectSpeakers ? previousRows.compactMap { $0.line.detectedSpeakerLabel } + knownAliasLabels : []
         let lines = CharacterDialogue.rows(text, highlighted: objective, detectSpeakers: detectSpeakers,
-                                           recentLabels: recentLabels)
+                                           recentLabels: recentLabels, speakerRule: speakerRule)
         let rows = lines.map { captured -> Candidate in
             var line = captured
             if let label = line.speakerLabel {
+                line.detectedSpeakerLabel = label
                 line.speakerLabel = speakerLabel(label, language: line.language)
             }
             let key = Self.normalized(line.text[...])
             let highlighted = line.isObjective
             let speakerKey = line.speakerLabel.map(CharacterDialogue.key)
+            // Fading objectives can produce two different, confidently recognized word prefixes.
+            let exactWord = remotePlay && speakerKey == nil && line.text.count < 16
+                && line.text.allSatisfy(\.isLetter)
             let earlier = previousRows.filter { candidate in
                 guard candidate.line.language == line.language, candidate.speakerKey == speakerKey else { return false }
                 if highlighted || candidate.isObjective {
                     return Self.sameNumbers(candidate.key, key) && Self.similar(candidate.key, key, maximumEdits: 2)
                 }
-                return Self.similar(candidate.key, key)
+                return exactWord ? candidate.key == key : Self.similar(candidate.key, key)
             }.max { $0.frames < $1.frames }
             let frames = min(4, (earlier?.frames ?? 0) + 1)
             let better = earlier.flatMap { $0.confidence > confidence ? $0 : nil }
@@ -141,7 +152,9 @@ struct SubtitleGate {
         }
         let confirmed = rows.filter { row in
             let switchingLanguage = lastLanguage.map { $0 != row.line.language } ?? false
-            let requiredFrames = switchingLanguage ? (row.confidence < 0.8 ? 4 : 3) : 2
+            // The candidate carries the best confidence from its consecutive fresh observations.
+            let minimumFrames = remotePlay && row.confidence < 0.5 ? 3 : 2
+            let requiredFrames = switchingLanguage ? (row.confidence < 0.8 ? 4 : 3) : minimumFrames
             return row.frames >= requiredFrames
         }
 
@@ -174,6 +187,7 @@ struct SubtitleGate {
             if let index = spokenRows.firstIndex(where: { $0.continuation(in: row) != nil }),
                let tail = spokenRows[index].continuation(in: row), var addition = SubtitleLine(text: String(tail)) {
                 addition.speakerLabel = row.line.speakerLabel
+                addition.detectedSpeakerLabel = row.line.detectedSpeakerLabel
                 addition.originalCaption = row.line.caption
                 spokenRows[index] = SpokenRow(row)
                 newRows.append(addition)

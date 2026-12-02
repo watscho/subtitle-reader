@@ -27,22 +27,32 @@ enum SubtitleTextSelector {
     private static let inkCoverage = 0.055...0.72
 
     static func recognize(from observations: [Observation], frameSize: CGSize,
-                          rowSeparator: String = " ", detectSpeakers: Bool = false) -> SubtitleRecognition? {
+                          rowSeparator: String = " ", detectSpeakers: Bool = false,
+                          speakerRule: SpeakerRule = SpeakerRule()) -> SubtitleRecognition? {
         let minHeight = max(8, min(12, frameSize.width * 0.006))
+        // Several selection passes consult the same row, including custom regular expressions.
+        var signedRows: [String: Bool] = [:]
+        func isSigned(_ text: String) -> Bool {
+            guard detectSpeakers else { return false }
+            if let cached = signedRows[text] { return cached }
+            let signed = CharacterDialogue.parse(text, speakerRule: speakerRule) != nil
+            signedRows[text] = signed
+            return signed
+        }
         let candidates = observations.filter { line in
             let width = line.bounds.width * frameSize.width
             let height = line.bounds.height * frameSize.height
             return height >= minHeight && (width >= height || line.text.filter(\.isLetter).count <= 2)
                 && line.text.contains(where: \.isLetter)
                 && !isPlate(line.text)
-                && hasSubtitleInk(line, width: width, height: height, detectSpeakers: detectSpeakers)
+                && hasSubtitleInk(line, width: width, height: height, isSigned: isSigned(line.text))
         }
         let anchors = candidates.filter { line in
             // A line filling most of the crop vertically should be near its center horizontally.
             let centerTolerance = line.bounds.height > 0.5 ? 0.10 : 0.28
             return abs(line.bounds.midX - 0.5) <= centerTolerance
                 && (line.bounds.midY <= 0.58 || line.bounds.height >= 0.17
-                    || (detectSpeakers && CharacterDialogue.parse(line.text) != nil))
+                    || isSigned(line.text))
         }
         guard let primary = anchors.min(by: { anchorScore($0) < anchorScore($1) }) else { return nil }
 
@@ -61,7 +71,7 @@ enum SubtitleTextSelector {
         }
         var selected = [primary, companion].compactMap { $0 }
         var hasNamedColumn = false
-        if detectSpeakers, candidates.contains(where: { CharacterDialogue.parse($0.text) != nil }) {
+        if detectSpeakers, candidates.contains(where: { isSigned($0.text) }) {
             // Follow the subtitle column in both directions. A speaker and their wrapped text
             // can move several rows upward as another speaker or an objective appears.
             var column = [primary]
@@ -75,7 +85,7 @@ enum SubtitleTextSelector {
                     current = next
                 }
             }
-            hasNamedColumn = column.contains(where: { CharacterDialogue.parse($0.text) != nil })
+            hasNamedColumn = column.contains(where: { isSigned($0.text) })
             if hasNamedColumn { selected = column }
         }
         var rows = selected.sorted { $0.bounds.midY > $1.bounds.midY }
@@ -99,10 +109,11 @@ enum SubtitleTextSelector {
         let readings = rows.flatMap { $0 }
         let confidence = readings.reduce(0.0 as Float) { $0 + $1.confidence } / Float(readings.count)
         let objective = rows.lastIndex { $0.contains(where: \.hasObjectiveHighlight) }.map { texts[$0] }
-        return SubtitleRecognition(line: line, confidence: confidence, highlightedObjective: objective)
+        let bounds = readings.reduce(CGRect.null) { $0.union($1.bounds) }
+        return SubtitleRecognition(line: line, confidence: confidence, highlightedObjective: objective, bounds: bounds)
     }
 
-    private static func hasSubtitleInk(_ line: Observation, width: CGFloat, height: CGFloat, detectSpeakers: Bool) -> Bool {
+    private static func hasSubtitleInk(_ line: Observation, width: CGFloat, height: CGFloat, isSigned: @autoclosure () -> Bool) -> Bool {
         guard let ink = line.inkFraction else { return true }
         if inkCoverage.contains(ink) { return true }
         // Bright or compressed backgrounds leave much less white ink in otherwise legible subtitles.
@@ -110,7 +121,7 @@ enum SubtitleTextSelector {
             && line.confidence >= 0.5 && width >= height * 3
             && line.text.filter(\.isLetter).count >= 8
             && abs(line.bounds.midX - 0.5) <= 0.15
-            && (line.bounds.midY <= 0.58 || (detectSpeakers && CharacterDialogue.parse(line.text) != nil))
+            && (line.bounds.midY <= 0.58 || isSigned())
     }
 
     static func textAppearance(in rect: CGRect, bytes: UnsafePointer<UInt8>, width: Int,
