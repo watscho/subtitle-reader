@@ -5,7 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download for Mac</a> · <a href="https://github.com/watscho/subtitle-reader/releases/latest">Release notes</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Inspired by the launch of GTA VI
 
