@@ -92,6 +92,8 @@ Install the Xcode Command Line Tools and build the app:
 
 The development app is built at `build/Subtitle Reader.app`. Run `./package.sh` to make the disk image.
 
+For project status, source locations, and verification commands, see the [development documentation](docs/README.md).
+
 Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `silero`, `kokoro`, `qwen`, `qwen-design`, `voxcpm2`, or `fish-s2-pro` to use the same installer as the app.
 
 ## License
