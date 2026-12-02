@@ -2,8 +2,13 @@ import CoreGraphics
 import CoreVideo
 import ScreenCaptureKit
 
-struct WindowRegion {
+struct WindowRegion: Codable, Equatable {
     private let fractions: CGRect
+
+    var isValid: Bool {
+        fractions.width > 0 && fractions.height > 0 && fractions.minX >= 0 && fractions.minY >= 0
+            && fractions.maxX <= 1.0000001 && fractions.maxY <= 1.0000001
+    }
 
     /// Both input frames use Quartz's global, top-left coordinates in points.
     static func previewBounds(for window: CGRect, on display: CGRect) -> CGRect {

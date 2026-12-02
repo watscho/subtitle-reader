@@ -175,6 +175,28 @@ struct SubtitleGateTests {
         precondition(overlap.accept(recoveredPair) == nil)
         precondition(overlap.accept(recoveredPair) == nil)
 
+        var remote = SubtitleGate()
+        let weak = "Постой минуту."
+        precondition(remote.readFrame(weak, confidence: 0.45, remotePlay: true).subtitles.isEmpty)
+        precondition(remote.readFrame(weak, confidence: 0.45, remotePlay: true).subtitles.isEmpty)
+        precondition(remote.readFrame(weak, confidence: 1, isFresh: false, remotePlay: true).subtitles.isEmpty)
+        precondition(remote.readFrame(weak, confidence: 0.48, remotePlay: true).subtitles.first?.text == weak)
+        var suspendedConfirmation = SubtitleGate()
+        for _ in 0..<2 { precondition(suspendedConfirmation.readFrame(weak, confidence: 0.4, remotePlay: true).subtitles.isEmpty) }
+        suspendedConfirmation.discardPendingObservations()
+        for _ in 0..<2 { precondition(suspendedConfirmation.readFrame(weak, confidence: 0.4, remotePlay: true).subtitles.isEmpty) }
+        precondition(suspendedConfirmation.readFrame(weak, confidence: 0.4, remotePlay: true).subtitles.first?.text == weak)
+        suspendedConfirmation.discardPendingObservations()
+        for _ in 0..<3 { precondition(suspendedConfirmation.readFrame(weak, confidence: 0.4, remotePlay: true).subtitles.isEmpty) }
+        for readings: [Float] in [[0.45, 0.5], [0.8, 0.4]] {
+            var mixed = SubtitleGate()
+            precondition(mixed.readFrame(weak, confidence: readings[0], remotePlay: true).subtitles.isEmpty)
+            precondition(mixed.readFrame(weak, confidence: readings[1], remotePlay: true).subtitles.first?.text == weak)
+        }
+        let english = "Wait a minute."
+        for _ in 0..<3 { precondition(remote.readFrame(english, confidence: 0.4, remotePlay: true).subtitles.isEmpty) }
+        precondition(remote.readFrame(english, confidence: 0.4, remotePlay: true).subtitles.first?.text == english)
+
         var uncertain = SubtitleGate()
         let uncertainReads = ["Че. ланке в рука не дать?", "Че. ланке в рухи не дать?",
                               "Че, даже в руки не депль?", "Че, лаке в руки не даль?", "Че, лаже в руки не даль?"]

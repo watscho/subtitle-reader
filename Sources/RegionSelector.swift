@@ -8,7 +8,7 @@ final class RegionSelector {
     private weak var activeView: SelectionView?
     private var windowPreview: (stream: SCStream, output: WindowPreview)?
 
-    func show(language: AppLanguage, onRedraw: @escaping () -> Void,
+    func show(initialRegion: SavedRegion? = nil, language: AppLanguage, onRedraw: @escaping () -> Void,
               preview: @escaping (CGDirectDisplayID, CGRect) -> Void,
               completion: @escaping (CGDirectDisplayID, CGRect) -> Void, cancel: @escaping () -> Void) {
         NSApp.activate(ignoringOtherApps: true)
@@ -20,12 +20,19 @@ final class RegionSelector {
             show(view, on: screen.frame, onRedraw: onRedraw,
                  preview: { preview(id.uint32Value, $0) }, completion: { completion(id.uint32Value, $0) },
                  cancel: cancel)
+            if let initialRegion, initialRegion.displayID == CaptureSource.displayID(id.uint32Value)
+                || NSScreen.screens.count == 1, initialRegion.fits(displaySize: initialRegion.displaySize) {
+                let scale = CGAffineTransform(scaleX: screen.frame.width / initialRegion.displaySize.width,
+                                              y: screen.frame.height / initialRegion.displaySize.height)
+                let rect = initialRegion.frame.applying(scale).integral.intersection(view.bounds)
+                if rect.width >= 80, rect.height >= 25 { view.restoreSelection(rect) }
+            }
         }
         if windows.isEmpty { cancel() }
-        windows.first?.makeKey()
+        (activeView?.window ?? windows.first)?.makeKey()
     }
 
-    func showWindow(_ window: SCWindow, language: AppLanguage, onRedraw: @escaping () -> Void,
+    func showWindow(_ window: SCWindow, initialRegion: WindowRegion? = nil, language: AppLanguage, onRedraw: @escaping () -> Void,
                     preview: @escaping (WindowRegion) -> Void,
                     completion: @escaping (WindowRegion) -> Void, cancel: @escaping () -> Void,
                     failure: @escaping (BilingualText) -> Void) {
@@ -53,6 +60,10 @@ final class RegionSelector {
             completion(region)
         }, cancel: cancel)
         windows.last?.makeKey()
+        if let initialRegion {
+            let rect = initialRegion.pixelRect(in: bounds).intersection(bounds)
+            view.restoreSelection(rect)
+        }
 
         let fail: @MainActor (BilingualText) -> Void = { [weak self, weak view] message in
             guard let self, let view, self.windows.contains(where: { $0.contentView === view }) else { return }
@@ -282,6 +293,18 @@ private final class SelectionView: NSView {
             clearSelection()
             return
         }
+        displaySelection()
+    }
+
+    func restoreSelection(_ rect: CGRect) {
+        guard rect.width >= 32, rect.height >= 12 else { return }
+        region = rect
+        didBegin?()
+        displaySelection()
+    }
+
+    private func displaySelection() {
+        needsDisplay = true
         hint.stringValue = language.text("Preview · Draw again or press Enter", "Предпросмотр · Выдели заново или нажми Enter")
         preview.stringValue = language.text("Recognizing subtitles…", "Распознаю субтитры…")
         preview.isHidden = false

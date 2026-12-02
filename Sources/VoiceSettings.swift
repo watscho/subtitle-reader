@@ -112,7 +112,8 @@ struct VoiceSettings: Equatable {
     static let speedRange = 0.75...1.75
     static let volumeRange = 0.0...2.0
     static let backgroundVolumeRange = 0.0...1.0
-    private static let defaultBackgroundVolume = 0.25
+    static let defaultVolume = 1.0
+    static let defaultBackgroundVolume = 0.25
     private static let speedKey = "subtitleVoiceSpeed"
     private static let gameQwenSpeedKey = "subtitleGameQwenSpeed"
     private static let voxSpeedKey = "subtitleVoxCPM2Speed"
@@ -127,13 +128,13 @@ struct VoiceSettings: Equatable {
     private var gameQwenSpeed = VoiceSpeedProfile.gameQwen.defaultSpeed
     private var voxSpeed = VoiceSpeedProfile.voxcpm2.defaultSpeed
     private var fishSpeed = VoiceSpeedProfile.fish.defaultSpeed
-    private(set) var volume = 1.0
+    private(set) var volume = Self.defaultVolume
     private(set) var backgroundVolume = Self.defaultBackgroundVolume
     private(set) var russianSpeaker: SubtitleSpeaker = .kseniya
     private(set) var englishSpeaker: SubtitleSpeaker = .alex
 
-    init(speed: Double = 1.12, volume: Double = 1, russianSpeaker: SubtitleSpeaker = .kseniya,
-         englishSpeaker: SubtitleSpeaker = .alex) {
+    init(speed: Double = VoiceSpeedProfile.standard.defaultSpeed, volume: Double = VoiceSettings.defaultVolume,
+         russianSpeaker: SubtitleSpeaker = .kseniya, englishSpeaker: SubtitleSpeaker = .alex) {
         setSpeed(speed)
         setVolume(volume)
         if russianSpeaker.language == .russian { select(russianSpeaker) }
@@ -180,7 +181,7 @@ struct VoiceSettings: Equatable {
     }
 
     mutating func setVolume(_ volume: Double) {
-        self.volume = volume.isFinite ? min(max(volume, Self.volumeRange.lowerBound), Self.volumeRange.upperBound) : 1
+        self.volume = volume.isFinite ? min(max(volume, Self.volumeRange.lowerBound), Self.volumeRange.upperBound) : Self.defaultVolume
     }
 
     mutating func setBackgroundVolume(_ volume: Double) {
@@ -208,7 +209,7 @@ struct VoiceSettings: Equatable {
             return [selected, legacy].compactMap { $0 }.first { $0.language == language } ?? defaultSpeaker
         }
         var settings = VoiceSettings(speed: (defaults.object(forKey: speedKey) as? NSNumber)?.doubleValue ?? VoiceSpeedProfile.standard.defaultSpeed,
-                                     volume: (defaults.object(forKey: volumeKey) as? NSNumber)?.doubleValue ?? 1,
+                                     volume: (defaults.object(forKey: volumeKey) as? NSNumber)?.doubleValue ?? Self.defaultVolume,
                                      russianSpeaker: storedSpeaker(russianSpeakerKey, language: .russian, defaultSpeaker: .kseniya),
                                      englishSpeaker: storedSpeaker(englishSpeakerKey, language: .english, defaultSpeaker: .alex))
         if let saved = defaults.object(forKey: gameQwenSpeedKey) as? NSNumber {

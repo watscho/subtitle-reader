@@ -58,6 +58,14 @@ final class SubtitleVoice {
         for backend in selectedBackends { processes[backend]?.prewarm() }
     }
 
+    var isWarmingSelectedVoices: Bool {
+        selectedBackends.contains { processes[$0]?.isWarming == true }
+    }
+
+    var selectedVoicesAreReady: Bool {
+        !selectedBackends.isEmpty && selectedBackends.allSatisfy { processes[$0]?.isReady == true }
+    }
+
     private func unloadUnusedProcesses() {
         for (backend, process) in processes where backend != activeBackend && backend != recentCharacterBackend && !selectedBackends.contains(backend) {
             process.unload()
