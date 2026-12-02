@@ -321,7 +321,7 @@ final class Reader: ObservableObject {
     private static let speechTiming = Logger(subsystem: "local.subtitlesreader.reader", category: "SpeechTiming")
     private enum Selection {
         case display(SavedRegion)
-        case window(SCWindow, WindowRegion)
+        case window(SCWindow, SavedGameWindow)
     }
 
     @Published private(set) var status = BilingualText("Draw a box around the subtitles.", "Выдели на экране только полосу субтитров.")
@@ -615,7 +615,7 @@ final class Reader: ObservableObject {
             return (.display(region), source)
         case .window(let saved):
             let current = try await CaptureSource.resolve(saved)
-            return (.window(current, saved.region), CaptureSource.window(current, region: saved.region))
+            return (.window(current, saved), CaptureSource.window(current, region: saved.region))
         }
     }
 
@@ -826,10 +826,16 @@ final class Reader: ObservableObject {
                 let window = try await CaptureSource.currentWindow(matching: window)
                 status = BilingualText("Draw a box around the subtitles in the window preview.",
                                        "Обведи полосу субтитров на изображении окна.")
-                let previousRegion: WindowRegion?
-                if case .window(let saved) = activeGame.capture { previousRegion = saved.region }
-                else { previousRegion = nil }
-                selector.showWindow(window, initialRegion: previousRegion, language: interfaceLanguage, onRedraw: { [weak self] in
+                var previous: SavedGameWindow?
+                if case .window(let saved) = activeGame.capture,
+                   saved.matches(bundle: window.owningApplication?.bundleIdentifier, title: window.title),
+                   let resolved = try? await CaptureSource.resolve(saved), resolved.windowID == window.windowID {
+                    previous = saved
+                }
+                let supportsNPC = queue.mode == .game && activeGame.recognitionPreset == "GTA VI"
+                let nameArea = supportsNPC ? (previous?.npcRegion ?? WindowRegion.gtaNPCName) : nil
+                selector.showWindow(window, initialRegion: previous?.region, npcRegion: nameArea,
+                                    language: interfaceLanguage, onRedraw: { [weak self] in
                     self?.stopRegionPreview()
                 }, preview: { [weak self] region in
                     guard let self else { return }
@@ -837,11 +843,15 @@ final class Reader: ObservableObject {
                     Task { @MainActor [weak self] in
                         await self?.previewRegion(id: id) { CaptureSource.window(window, region: region) }
                     }
-                }, completion: { [weak self] region in
+                }, completion: { [weak self] region, npcRegion, enabled in
                     self?.stopRegionPreview()
                     Task { @MainActor in
                         await self?.start {
-                            (.window(window, region), CaptureSource.window(window, region: region))
+                            let saved = SavedGameWindow(bundleID: window.owningApplication?.bundleIdentifier ?? "",
+                                                        title: window.title ?? "", size: window.frame.size, region: region,
+                                                        npcRegion: npcRegion ?? previous?.npcRegion,
+                                                        npcFocusEnabled: enabled)
+                            return (.window(window, saved), CaptureSource.window(window, region: region))
                         }
                     }
                 }, cancel: { [weak self] in
@@ -1020,7 +1030,14 @@ final class Reader: ObservableObject {
                 }
                 guard sessionID == id else { return }
             }
-            let capture = try SubtitleCapture(windowRegion: source.windowRegion, detectSpeakers: queue.mode == .game,
+            let npcRegion: WindowRegion?
+            if case .window(_, let saved) = selection, queue.mode == .game {
+                npcRegion = saved.activeNPCRegion
+            } else {
+                npcRegion = nil
+            }
+            let capture = try SubtitleCapture(windowRegion: source.windowRegion, npcRegion: npcRegion,
+                                              detectSpeakers: queue.mode == .game,
                                               characterProfile: characters.profile, characterAliases: characters.speakerAliases(),
                                               remotePlay: activeGame.remotePlay, speakerRule: activeGame.rule,
                                               recognitionPreset: activeGame.recognitionPreset,
@@ -1035,6 +1052,9 @@ final class Reader: ObservableObject {
                     self.stop()
                     self.status = message
                 }
+            }
+            if activeGame.remotePlay {
+                source.configuration.minimumFrameInterval = CMTime(value: 1, timescale: 8)
             }
             let stream = SCStream(filter: source.filter, configuration: source.configuration, delegate: capture)
             try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: capture.queue)
@@ -1051,9 +1071,7 @@ final class Reader: ObservableObject {
                 workspace.active.recordCapture(.display(saved), explicitlySelected: !usingSavedSource)
                 status = BilingualText("Reading subtitles. Keep them visible in the selected screen region.",
                                        "Озвучиваю субтитры. Оставь их видимыми в выбранной области экрана.")
-            case .window(let window, let region):
-                let saved = SavedGameWindow(bundleID: window.owningApplication?.bundleIdentifier ?? "",
-                                            title: window.title ?? "", size: window.frame.size, region: region)
+            case .window(let window, let saved):
                 workspace.active.recordCapture(.window(saved), explicitlySelected: !usingSavedSource)
                 let name = window.owningApplication?.applicationName ?? ""
                 status = BilingualText("Reading subtitles from \(name).",
@@ -1175,7 +1193,8 @@ final class Reader: ObservableObject {
         guard !voice.isSpeaking else { return }
         let languages = AppLanguage.allCases.filter { selectedSpeaker(for: $0) != nil }
         let base = sliderSpeed
-        guard let item = queue.next(baseSpeed: base, backgroundRole: backgroundPriority, where: {
+        guard let item = queue.next(baseSpeed: base, backgroundRole: backgroundPriority,
+                                    priorityReply: prioritizeCast ? characters.isPriorityReply : nil, where: {
             languages.contains($0.language) && canSpeak($0)
         }) else {
             resetPace()

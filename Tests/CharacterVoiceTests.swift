@@ -2,7 +2,31 @@ import Foundation
 
 @main
 struct CharacterVoiceTests {
+    private static func checkPriorityReplies() {
+        var roster = CharacterLibrary()
+        let lucia = CharacterDialogue.parse("Лусия: Пора!")!
+        var tourists = CharacterDialogue.parse("Туристы: Пора!")!
+        tourists.isNPCInteraction = true
+        _ = roster.discover(lucia)
+        _ = roster.discover(tourists)
+        precondition(roster.isPriorityReply(lucia))
+        precondition(roster.playback(for: tourists) == .foreground && !roster.isPriorityReply(tourists))
+        let group = roster.entry(for: tourists)!.id
+        roster.setPlayback(.foreground, id: group)
+        precondition(roster.isPriorityReply(tourists))
+        roster.setStatus(.blocked, id: group)
+        precondition(!roster.isPriorityReply(tourists))
+        roster.setStatus(.approved, id: group)
+        roster.setPlayback(.muted, id: group)
+        precondition(!roster.isPriorityReply(tourists))
+        roster.setPlayback(.background, id: roster.entry(for: lucia)!.id)
+        precondition(!roster.isPriorityReply(lucia))
+        roster.selectProfile("Generic")
+        precondition(!roster.isPriorityReply(lucia))
+    }
+
     static func main() {
+        checkPriorityReplies()
         var gate = SubtitleGate()
         let jason = "Джейсон: Испугался."
         let locals = "Местные жители: Привет. Чего надо?"
@@ -83,6 +107,7 @@ struct CharacterVoiceTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         testBulkPlayback(defaults: defaults)
+        testNPCInteraction()
         library.save(to: defaults)
         library = CharacterLibrary.load(from: defaults)
         precondition(library.entry(for: line)?.status == .blocked)
@@ -136,7 +161,8 @@ struct CharacterVoiceTests {
             return output
         }
         let allLines = ["Давай!", "Следуйте за Рокси.", "Пойдём."]
-        precondition(queued(.game, 4, prioritize: true) == Array(allLines.dropFirst()))
+        precondition(queued(.game, 4, prioritize: true) == allLines,
+                     "With NPC mode off, automatic crowd lines keep foreground priority")
         precondition(queued(.game, 2, prioritize: true) == allLines)
         precondition(queued(.game, 4, prioritize: false) == allLines)
         precondition(queued(.movie, 4, prioritize: true) == allLines)
@@ -200,8 +226,9 @@ struct CharacterVoiceTests {
         for line in [local, crowd, missionObjective] where canSpeak(line) {
             silentBackground.append(line, at: 2)
         }
-        precondition(silentBackground.count == 2)
+        precondition(silentBackground.count == 3)
         precondition(silentBackground.next(at: 2)?.subtitle == lead)
+        precondition(silentBackground.next(at: 2)?.subtitle == local)
         precondition(silentBackground.next(at: 2)?.subtitle == missionObjective)
         precondition(!silentBackground.hasPending && silentBackground.pendingSeconds == 0)
         settings.setBackgroundVolume(0.01)
@@ -250,6 +277,39 @@ struct CharacterVoiceTests {
         precondition(merged.entry(for: short)?.label == "Джейсо")
 
         print("GTA labels, voice routing, game profiles, persistence and replay passed.")
+    }
+
+    static func testNPCInteraction() {
+        var cast = CharacterLibrary()
+        var resident = CharacterDialogue.parse("Местные жители: Мы с тобой знакомы?")!
+        _ = cast.discover(resident)
+        let id = cast.entry(for: resident)!.id
+        cast.assign(.aidar, id: id)
+        precondition(!cast.isBackgroundRole(resident)) // Profile without a target region.
+        resident.isNPCInteraction = false
+        precondition(cast.isBackgroundRole(resident))
+        precondition(!cast.canSpeak(resident, backgroundEnabled: false))
+        var reply = resident
+        reply.isNPCInteraction = true
+        var queue = SubtitleQueue(mode: .game)
+        queue.append(reply, at: 0)
+        let queued = queue.next(at: 1)!.subtitle
+        precondition(cast.canSpeak(queued, backgroundEnabled: false))
+        precondition(!cast.isBackgroundRole(queued) && cast.isBackgroundRole(resident))
+        precondition(cast.voice(for: queued, available: [.aidar], fallback: nil) == .aidar)
+        cast.setPlayback(.background, id: id)
+        precondition(!cast.isBackgroundRole(reply) && cast.isBackgroundRole(resident))
+        cast.setPlayback(.muted, id: id)
+        precondition(!cast.canSpeak(reply))
+        var lucia = CharacterDialogue.parse("Лусия: Привет!")!
+        lucia.isNPCInteraction = false
+        precondition(!cast.isBackgroundRole(lucia))
+        var vendor = CharacterDialogue.parse("Продавец: Сувениры!")!
+        vendor.isNPCInteraction = false
+        precondition(cast.isBackgroundRole(vendor))
+        _ = cast.discover(vendor)
+        cast.setPlayback(.foreground, id: cast.entry(for: vendor)!.id)
+        precondition(!cast.isBackgroundRole(vendor))
     }
 
     static func testBulkPlayback(defaults: UserDefaults) {

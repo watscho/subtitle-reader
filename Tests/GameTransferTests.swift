@@ -143,7 +143,9 @@ struct GameTransferTests {
         workspace.select(newGame.id)
         precondition(workspace.characters.defaultVoiceID(.female, language: .russian) == "kseniya")
         precondition(workspace.characters.entry(for: short)?.voiceID == missingID)
-        let crowd = CharacterDialogue.parse("Тусовщик: Давай!")!
+        var crowd = CharacterDialogue.parse("Тусовщик: Давай!")!
+        precondition(workspace.characters.canSpeak(crowd, backgroundEnabled: false))
+        crowd.isNPCInteraction = false
         precondition(workspace.characters.isBackgroundRole(crowd))
         let legacyAlias = CharacterDialogue.parse("Дрейкуан: Стой.")!
         workspace.characters.discover(legacyAlias)

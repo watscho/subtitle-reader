@@ -85,6 +85,26 @@ struct GameDialogueReplayTests {
         let answer = read([(question, nil), ("Настоящий рэпер?", nil), ("Даунплей: Настоящий рэпер.", nil)])
         check(answer.count == 2 && answer.last?.text == "Настоящий рэпер.",
               "A newly signed answer can repeat the words of the previous unsigned tail")
+        let resident = "Местные жители: Ты как со мной разговариваешь?"
+        let middle = "У тебя ни грамма мускулов! Ты хоть сколько жмешь?"
+        let last = "Килограмм?"
+        let full = [resident, middle, last].joined(separator: "\n")
+        let partial = [resident, last].joined(separator: "\n")
+        let lucia = "Лусия: Ладно. Значит... я была права."
+        let residentExchange = read([
+            (full, nil), (partial, nil), (full, nil), (partial, nil), (full + "\n" + lucia, nil)
+        ])
+        check(residentExchange.map(\.speakerLabel) == ["Местные жители", "Лусия"] &&
+              residentExchange.first?.text.contains(middle) == true,
+              "Losing and recovering a middle row must keep the original speech and the next reply")
+        let changed = [resident, "А сколько поднимаешь ты?", last].joined(separator: "\n")
+        check(read([(full, nil), (changed, nil)]).count == 2,
+              "Matching first and last rows must still allow a new middle row")
+        let fourRows = [resident, "У тебя ни грамма мускулов!", "Ты хоть сколько жмешь?", last]
+        let shortened = [fourRows[0], fourRows[2], last].joined(separator: "\n")
+        let sequence = read([(fourRows.joined(separator: "\n"), nil), (shortened, nil), (changed, nil)])
+        check(sequence.count == 2 && sequence.last?.text.contains("А сколько поднимаешь ты?") == true,
+              "Only suppress retained rows from the same subtitle in their original order")
         let growing = "Тусовщик: О-о, секси!"
         let extensionFrames = read([(growing, nil), (growing + "\nЛадно.", nil), (growing, nil),
                                     (growing + "\nЛадно.", nil)])

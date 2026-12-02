@@ -49,6 +49,10 @@ struct SavedGameWindow: Codable {
     var title: String
     var size: CGSize
     var region: WindowRegion
+    var npcRegion: WindowRegion?
+    // Older profiles enabled the feature by saving a name region.
+    var npcFocusEnabled: Bool?
+    var activeNPCRegion: WindowRegion? { npcFocusEnabled == false ? nil : npcRegion }
 
     func fits(_ currentSize: CGSize) -> Bool {
         guard size.width > 0, size.height > 0, currentSize.width > 0, currentSize.height > 0,
@@ -70,7 +74,9 @@ enum GameCapture: Codable {
     var isValid: Bool {
         switch self {
         case .display(let display): return display.fits(displaySize: display.displaySize) && !display.displayID.isEmpty
-        case .window(let window): return window.region.isValid && window.size.width > 0 && window.size.height > 0
+        case .window(let window):
+            return window.region.isValid && (window.npcRegion?.isValid ?? true)
+                && window.size.width > 0 && window.size.height > 0
         }
     }
 }

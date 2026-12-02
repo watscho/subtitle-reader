@@ -117,6 +117,7 @@ struct SubtitleQueue {
 
     mutating func next(at time: TimeInterval = ProcessInfo.processInfo.systemUptime,
                        baseSpeed: Double = 1, backgroundRole: ((SubtitleLine) -> Bool)? = nil,
+                       priorityReply: ((SubtitleLine) -> Bool)? = nil,
                        where canRead: (SubtitleLine) -> Bool = { _ in true }) -> Item? {
         expireSilentDialogue(at: time, backgroundRole: backgroundRole)
         if let requestedReplay {
@@ -129,11 +130,17 @@ struct SubtitleQueue {
             if let backgroundRole {
                 discardBackgroundIfForegroundIsWaiting(backgroundRole, canRead: canRead)
             }
-            if dialogueAddedSinceTrim,
-               let oldestRemaining = lines.first(where: { !$0.subtitle.isObjective && canRead($0.subtitle) }),
-               time - oldestRemaining.observedAt >= 3 {
-                trimLateDialogue(baseSpeed: baseSpeed, canRead: canRead)
-            }
+        }
+        let replyReserved: Bool
+        if mode == .game, let priorityReply {
+            replyReserved = reserveReplyTime(at: time, baseSpeed: baseSpeed, isReply: priorityReply, canRead: canRead)
+        } else {
+            replyReserved = false
+        }
+        if mode == .game, !replyReserved, dialogueAddedSinceTrim,
+           let oldest = lines.first(where: { !$0.subtitle.isObjective && canRead($0.subtitle) }),
+           time - oldest.observedAt >= 3 {
+            trimLateDialogue(baseSpeed: baseSpeed, canRead: canRead)
         }
         while !lines.isEmpty {
             let item = lines.removeFirst()
@@ -141,6 +148,31 @@ struct SubtitleQueue {
             if canRead(item.subtitle) { return item }
         }
         return nil
+    }
+
+    private mutating func reserveReplyTime(at time: TimeInterval, baseSpeed: Double,
+                                           isReply: (SubtitleLine) -> Bool, canRead: (SubtitleLine) -> Bool) -> Bool {
+        guard let reply = lines.firstIndex(where: {
+            !$0.subtitle.isObjective && canRead($0.subtitle) && isReply($0.subtitle) && time - $0.observedAt <= 6
+        }) else { return false }
+        // A warm VoiceDesign request needs about 130 ms before its first playable buffer.
+        let startup = 0.13
+        var remaining = 3 - (time - lines[reply].observedAt) - startup
+        for item in lines[..<reply] where item.subtitle.isObjective && canRead(item.subtitle) {
+            remaining -= item.estimatedSeconds / baseSpeed + startup
+        }
+        // Fit the most recent exchanges before the reply without reordering them.
+        for index in lines[..<reply].indices.reversed() {
+            let item = lines[index]
+            guard !item.subtitle.isObjective, canRead(item.subtitle) else { continue }
+            let cost = item.estimatedSeconds / baseSpeed + startup
+            if cost <= remaining {
+                remaining -= cost
+            } else {
+                pendingSeconds = max(0, pendingSeconds - lines.remove(at: index).estimatedSeconds)
+            }
+        }
+        return true
     }
 
     private mutating func trimLateDialogue(baseSpeed: Double, canRead: (SubtitleLine) -> Bool) {

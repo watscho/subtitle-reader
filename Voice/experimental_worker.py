@@ -390,8 +390,8 @@ def setup_voxcpm2(runtime):
     resources = Path(__file__).resolve().parent
     russian_directions = {
         "voxcpm2_female_ru": (
-            "Native Russian woman in her thirties, warm low middle register, "
-            "speaking quietly and intimately to a friend, natural contemporary dialogue."
+            "Женщина около тридцати лет, тёплый голос среднего регистра. "
+            "Тёплая, живая разговорная речь. Произносит слова разборчиво, в умеренном темпе."
         ),
         "voxcpm2_male_ru": (
             "Native Russian man in his thirties, warm lightly rough baritone, "

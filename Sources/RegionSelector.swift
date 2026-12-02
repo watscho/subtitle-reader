@@ -18,7 +18,7 @@ final class RegionSelector {
             }
             let view = SelectionView(frame: CGRect(origin: .zero, size: screen.frame.size), language: language)
             show(view, on: screen.frame, onRedraw: onRedraw,
-                 preview: { preview(id.uint32Value, $0) }, completion: { completion(id.uint32Value, $0) },
+                 preview: { preview(id.uint32Value, $0) }, completion: { rect, _, _ in completion(id.uint32Value, rect) },
                  cancel: cancel)
             if let initialRegion, initialRegion.displayID == CaptureSource.displayID(id.uint32Value)
                 || NSScreen.screens.count == 1, initialRegion.fits(displaySize: initialRegion.displaySize) {
@@ -32,9 +32,10 @@ final class RegionSelector {
         (activeView?.window ?? windows.first)?.makeKey()
     }
 
-    func showWindow(_ window: SCWindow, initialRegion: WindowRegion? = nil, language: AppLanguage, onRedraw: @escaping () -> Void,
+    func showWindow(_ window: SCWindow, initialRegion: WindowRegion? = nil, npcRegion: WindowRegion? = nil,
+                    language: AppLanguage, onRedraw: @escaping () -> Void,
                     preview: @escaping (WindowRegion) -> Void,
-                    completion: @escaping (WindowRegion) -> Void, cancel: @escaping () -> Void,
+                    completion: @escaping (WindowRegion, WindowRegion?, Bool) -> Void, cancel: @escaping () -> Void,
                     failure: @escaping (BilingualText) -> Void) {
         let displays = NSScreen.screens.compactMap { screen -> (NSScreen, CGRect)? in
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
@@ -51,13 +52,16 @@ final class RegionSelector {
         NSApp.activate(ignoringOtherApps: true)
         let frame = screen.frame
         let bounds = WindowRegion.previewBounds(for: window.frame, on: display)
-        let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), language: language, windowBounds: bounds)
+        let initialNPC = npcRegion?.pixelRect(in: bounds).intersection(bounds)
+        let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), language: language,
+                                 windowBounds: bounds, npcRect: initialNPC)
         show(view, on: frame, onRedraw: onRedraw, preview: { rect in
             guard let region = WindowRegion(selection: rect, in: bounds) else { return }
             preview(region)
-        }, completion: { rect in
+        }, completion: { rect, npcRect, enabled in
             guard let region = WindowRegion(selection: rect, in: bounds) else { cancel(); return }
-            completion(region)
+            let nameRegion = npcRect == initialNPC ? npcRegion : npcRect.flatMap { WindowRegion(selection: $0, in: bounds) }
+            completion(region, nameRegion, enabled)
         }, cancel: cancel)
         windows.last?.makeKey()
         if let initialRegion {
@@ -95,7 +99,7 @@ final class RegionSelector {
     }
 
     private func show(_ view: SelectionView, on frame: CGRect, onRedraw: @escaping () -> Void,
-                      preview: @escaping (CGRect) -> Void, completion: @escaping (CGRect) -> Void,
+                      preview: @escaping (CGRect) -> Void, completion: @escaping (CGRect, CGRect?, Bool) -> Void,
                       cancel: @escaping () -> Void) {
         let window = SelectionWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.backgroundColor = .clear
@@ -112,9 +116,9 @@ final class RegionSelector {
             onRedraw()
         }
         view.didDrawRegion = preview
-        view.didSelect = { [weak self] rect in
+        view.didSelect = { [weak self] rect, npcRect, enabled in
             self?.dismiss()
-            completion(rect)
+            completion(rect, npcRect, enabled)
         }
         view.didCancel = { [weak self] in
             self?.dismiss()
@@ -141,21 +145,34 @@ private final class SelectionWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
-private final class SelectionView: NSView {
+final class SelectionView: NSView {
     var didBegin: (() -> Void)?
     var didDrawRegion: ((CGRect) -> Void)?
-    var didSelect: ((CGRect) -> Void)?
+    var didSelect: ((CGRect, CGRect?, Bool) -> Void)?
     var didCancel: (() -> Void)?
     private var start: CGPoint?
     private var region = CGRect.zero
     private let language: AppLanguage
     private let windowBounds: CGRect?
+    private var npcRect: CGRect?
+    private enum NPCDrag {
+        case move(origin: CGPoint, start: CGPoint)
+        case resize(anchor: CGPoint, offset: CGSize, left: Bool, top: Bool)
+    }
+    private var npcDrag: NPCDrag?
     private var image: NSImage?
     private let panel = NSVisualEffectView()
     private let hint = NSTextField(wrappingLabelWithString: "")
     private let preview = NSTextField(wrappingLabelWithString: "")
     private lazy var confirm = NSButton(title: language.text("Start reading", "Озвучивать"),
                                        target: self, action: #selector(confirmRegion))
+    private lazy var npcToggle = NSButton(checkboxWithTitle: language.text("Use L2 name", "Учитывать имя у L2"),
+                                          target: self, action: #selector(toggleNPC))
+    private var npcHelp: String {
+        language.text("In GTA VI, a speaker whose subtitle name matches the name beside L2 plays at normal volume. Other incidental speakers play at background volume. With L2 off, automatic voices play at normal volume and manually assigned roles apply. Muted characters stay silent in both modes.",
+                      "В GTA VI, если имя в субтитрах совпало с именем у L2, собеседник звучит на обычной громкости, а другие прохожие — на фоновой. При выключенном L2 действует громкость, назначенная вручную, а персонажи в режиме «Авто» звучат на обычной громкости. «Не озвучивать» действует в обоих режимах.")
+    }
+    private let helpText = NSTextField(wrappingLabelWithString: "")
     private lazy var panelTop = panel.topAnchor.constraint(equalTo: topAnchor, constant: 20)
     private lazy var panelBottom = panel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20)
 
@@ -163,9 +180,11 @@ private final class SelectionView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    init(frame frameRect: NSRect, language: AppLanguage, windowBounds: CGRect? = nil) {
+    init(frame frameRect: NSRect, language: AppLanguage, windowBounds: CGRect? = nil,
+         npcRect: CGRect? = nil) {
         self.language = language
         self.windowBounds = windowBounds
+        self.npcRect = npcRect
         super.init(frame: frameRect)
         panel.material = .hudWindow
         panel.state = .active
@@ -181,8 +200,31 @@ private final class SelectionView: NSView {
         let cancel = NSButton(title: language.text("Cancel", "Отмена"), target: self, action: #selector(cancelSelection))
         cancel.keyEquivalent = "\u{1b}"
         confirm.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [cancel, confirm])
-        let content = NSStackView(views: [hint, preview, buttons])
+        let buttons = NSStackView(views: [cancel])
+        let content = NSStackView(views: [hint, preview])
+        if npcRect != nil {
+            let adjustment = NSTextField(wrappingLabelWithString: language.text(
+                "Turn on L2 to adjust the dashed box. Drag it over the name or drag a corner to resize.",
+                "Включи L2, чтобы поправить пунктирную рамку. Перетащи её на имя или потяни за угол, чтобы изменить размер."))
+            adjustment.font = .systemFont(ofSize: 13)
+            adjustment.textColor = .secondaryLabelColor
+            content.addArrangedSubview(adjustment)
+            adjustment.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+            helpText.stringValue = npcHelp
+            helpText.isHidden = true
+            content.addArrangedSubview(helpText)
+            helpText.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+            npcToggle.state = .off
+            buttons.addArrangedSubview(npcToggle)
+            let info = NSButton(image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)!,
+                                target: self, action: #selector(toggleHelp))
+            info.isBordered = false
+            info.toolTip = npcHelp
+            info.setAccessibilityLabel(language.text("About the L2 name", "Об имени у L2"))
+            buttons.addArrangedSubview(info)
+        }
+        buttons.addArrangedSubview(confirm)
+        content.addArrangedSubview(buttons)
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 10
@@ -227,6 +269,12 @@ private final class SelectionView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(selectionBounds, cursor: .crosshair)
+        if let npcRect, npcToggle.state == .on {
+            addCursorRect(npcRect, cursor: .openHand)
+            for corner in corners(of: npcRect) {
+                addCursorRect(handle(at: corner).intersection(selectionBounds), cursor: .crosshair)
+            }
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -252,6 +300,20 @@ private final class SelectionView: NSView {
             border.lineWidth = 2
             border.stroke()
         }
+        if let npcRect {
+            let color = NSColor.systemTeal.withAlphaComponent(npcToggle.state == .on ? 1 : 0.65)
+            color.setStroke()
+            color.setFill()
+            let border = NSBezierPath(rect: npcRect)
+            border.setLineDash([6, 4], count: 2, phase: 0)
+            border.lineWidth = 2
+            border.stroke()
+            if npcToggle.state == .on {
+                for corner in corners(of: npcRect) {
+                    NSBezierPath(rect: CGRect(x: corner.x - 2, y: corner.y - 2, width: 4, height: 4)).fill()
+                }
+            }
+        }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -264,20 +326,68 @@ private final class SelectionView: NSView {
 
     @objc private func confirmRegion() {
         guard confirm.isEnabled else { return }
-        didSelect?(region)
+        didSelect?(region, npcRect, npcRect != nil && npcToggle.state == .on)
+    }
+
+    @objc private func toggleNPC() {
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    @objc private func toggleHelp() {
+        helpText.isHidden.toggle()
+    }
+
+    private func corners(of rect: CGRect) -> [CGPoint] {
+        [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+         CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]
+    }
+
+    private func handle(at corner: CGPoint) -> CGRect {
+        CGRect(x: corner.x - 6, y: corner.y - 6, width: 12, height: 12)
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard selectionBounds.contains(point), windowBounds == nil || image != nil else { return }
+        if let rect = npcRect, npcToggle.state == .on {
+            if let corner = corners(of: rect).first(where: { handle(at: $0).contains(point) }) {
+                let left = corner.x == rect.minX, top = corner.y == rect.minY
+                let anchor = CGPoint(x: left ? rect.maxX : rect.minX, y: top ? rect.maxY : rect.minY)
+                let offset = CGSize(width: corner.x - point.x, height: corner.y - point.y)
+                npcDrag = .resize(anchor: anchor, offset: offset, left: left, top: top)
+                return
+            }
+            if rect.contains(point) {
+                npcDrag = .move(origin: rect.origin, start: point)
+                return
+            }
+        }
         clearSelection()
         didBegin?()
         start = point
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start else { return }
         let end = convert(event.locationInWindow, from: nil)
+        if let npcDrag, let rect = npcRect {
+            let area = selectionBounds
+            switch npcDrag {
+            case let .move(origin, start):
+                let x = min(max(origin.x + end.x - start.x, area.minX), area.maxX - rect.width)
+                let y = min(max(origin.y + end.y - start.y, area.minY), area.maxY - rect.height)
+                npcRect = CGRect(origin: CGPoint(x: x, y: y), size: rect.size)
+            case let .resize(anchor, offset, left, top):
+                let corner = CGPoint(x: end.x + offset.width, y: end.y + offset.height)
+                let x = left ? max(area.minX, min(corner.x, anchor.x - 12)) : min(area.maxX, max(corner.x, anchor.x + 12))
+                let y = top ? max(area.minY, min(corner.y, anchor.y - 6)) : min(area.maxY, max(corner.y, anchor.y + 6))
+                npcRect = CGRect(x: min(anchor.x, x), y: min(anchor.y, y),
+                                 width: abs(anchor.x - x), height: abs(anchor.y - y))
+            }
+            needsDisplay = true
+            return
+        }
+        guard let start else { return }
         region = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
                         width: abs(start.x - end.x), height: abs(start.y - end.y))
             .integral.intersection(selectionBounds)
@@ -285,19 +395,28 @@ private final class SelectionView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if npcDrag != nil {
+            mouseDragged(with: event)
+            npcDrag = nil
+            window?.invalidateCursorRects(for: self)
+            return
+        }
         guard start != nil else { return }
         mouseDragged(with: event)
         start = nil
-        let minimum = windowBounds == nil ? CGSize(width: 80, height: 25) : CGSize(width: 32, height: 12)
-        guard region.width >= minimum.width, region.height >= minimum.height else {
+        guard region.width >= minimumSize.width, region.height >= minimumSize.height else {
             clearSelection()
             return
         }
         displaySelection()
     }
 
+    private var minimumSize: CGSize {
+        return windowBounds == nil ? CGSize(width: 80, height: 25) : CGSize(width: 32, height: 12)
+    }
+
     func restoreSelection(_ rect: CGRect) {
-        guard rect.width >= 32, rect.height >= 12 else { return }
+        guard rect.width >= minimumSize.width, rect.height >= minimumSize.height else { return }
         region = rect
         didBegin?()
         displaySelection()

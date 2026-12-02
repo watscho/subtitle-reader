@@ -73,7 +73,32 @@ struct GameProfilesTests {
         guard case .window(let decoded) = try JSONDecoder().decode(GameCapture.self, from: encoded) else {
             preconditionFailure("window crop did not round-trip")
         }
-        precondition(decoded.region == crop)
-        print("Game profiles: migration, independent settings, rename, copy, reopen, capture geometry passed")
+        precondition(decoded.region == crop && decoded.npcRegion == nil)
+        // A pre-feature window profile has no npcRegion key at all.
+        let legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(window)) as! [String: Any]
+        precondition(legacy["npcRegion"] == nil)
+        let nameCrop = WindowRegion(selection: CGRect(x: 850, y: 680, width: 140, height: 24), in: full)!
+        var withNPC = window
+        withNPC.npcRegion = nameCrop
+        world.active.capture = .window(withNPC)
+        world.save(to: defaults)
+        guard case .window(let reopened) = GameWorkspace.load(from: defaults).active.capture else {
+            preconditionFailure("missing window after reopening profile")
+        }
+        precondition(reopened.region == crop && reopened.npcRegion == nameCrop)
+        // Build 35 used the presence of the crop as the on/off switch.
+        precondition(reopened.activeNPCRegion == nameCrop)
+        withNPC.npcFocusEnabled = false
+        let inactive = try JSONDecoder().decode(SavedGameWindow.self, from: JSONEncoder().encode(withNPC))
+        precondition(inactive.npcRegion == nameCrop && inactive.activeNPCRegion == nil)
+        withNPC.npcFocusEnabled = true
+        precondition(withNPC.activeNPCRegion == nameCrop)
+        precondition(WindowRegion.gtaNPCName.pixelRect(in: CGRect(x: 0, y: 0, width: 1800, height: 1130))
+                     == CGRect(x: 1500, y: 1016, width: 230, height: 50))
+        let invalid = try JSONDecoder().decode(WindowRegion.self,
+                                               from: Data(#"{"fractions":[[1.1,0],[0.2,0.2]]}"#.utf8))
+        withNPC.npcRegion = invalid
+        precondition(!GameCapture.window(withNPC).isValid)
+        print("Game profiles: migration, independent settings, rename, copy, reopen, subtitle and NPC areas passed")
     }
 }

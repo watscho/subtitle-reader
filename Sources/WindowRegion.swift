@@ -5,6 +5,9 @@ import ScreenCaptureKit
 struct WindowRegion: Codable, Equatable {
     private let fractions: CGRect
 
+    static let gtaNPCName = WindowRegion(selection: CGRect(x: 1500, y: 1016, width: 230, height: 50),
+                                         in: CGRect(x: 0, y: 0, width: 1800, height: 1130))!
+
     var isValid: Bool {
         fractions.width > 0 && fractions.height > 0 && fractions.minX >= 0 && fractions.minY >= 0
             && fractions.maxX <= 1.0000001 && fractions.maxY <= 1.0000001

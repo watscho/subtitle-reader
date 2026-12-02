@@ -36,7 +36,11 @@ Open **Merge with…** on the duplicate and select the name you want to keep. Th
 
 ## Mix foreground and background voices
 
-The **Playback** menu controls each character. **Auto** puts known, unapproved and unassigned GTA VI crowd roles in the background. **Foreground** uses the main voice level, and **Background** uses softened treble and the background slider. **Muted** skips the character's lines.
+The **Playback** menu controls each character. **Auto** uses normal speech volume by default. **Foreground** uses the main voice level, and **Background** uses softened treble and the background slider. **Muted** skips the character's lines.
+
+In Game mode with the GTA VI preset, choose the game window. The preview shows the subtitle area and the suggested NPC name area in the lower right. The L2 option starts unchecked each time you choose a window. Enable it beside **Start reading** to adjust the name area. The info button explains how matching works. Start reading to save your choice for that window. Starting again from the main window reuses it.
+
+With L2 enabled, the reader compares the on-screen target name with the speaker at the start of each caption. A match uses the main volume, including for a character normally set to Background. Other passersby on Auto use the background mix. Muted characters stay silent and the main GTA cast on Auto keeps foreground priority.
 
 To change several characters together, open **New** or **Approved**, tick their names, and choose a mode from **Set playback**. The count shows how many characters the action will affect. If a filter hides a selected entry, its checkbox clears. Switching the profile or language clears the selection. Each character keeps their personal voice when you change the group's playback mode.
 
@@ -44,7 +48,9 @@ Drag an edge or corner of the **Characters** window to see more entries. Search 
 
 **Background voice volume** is relative to the main voice level and starts at **25%**. At **0%**, Subtitle Reader skips new background lines, removes waiting background lines, and stops a background line already playing. The reset arrow restores **25%** for the selected profile.
 
-**Prioritize character dialogue** is on by default for GTA VI. When the queue falls behind, waiting foreground dialogue takes priority. At normal pace the reader can still play background chatter between main lines.
+**Prioritize character dialogue** is on by default for GTA VI. The reader finishes the current line. When waiting dialogue would delay a GTA cast member or an explicitly foreground character beyond about three seconds, it keeps the most recent preceding lines that can fit. Objectives keep their places. An L2 match brings an NPC to foreground volume for that exchange. With ordinary spacing the queue reads the conversation in order.
+
+When **PS Remote Play OCR** is enabled, the active capture samples at 8 Hz. See the [capture timings](remote-play-audio.md#захват-окна-с-озвучкой-при-5-и-8-гц) and [NPC replay results](npc-dialogue-audio.md) for the recording setup and trade-offs.
 
 ## Diagnose playback delay
 

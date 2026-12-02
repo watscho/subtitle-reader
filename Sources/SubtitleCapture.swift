@@ -46,8 +46,10 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     private let onFailure: @Sendable (BilingualText) -> Void
     private let onPreview: (@Sendable (String) -> Void)?
     private let windowRegion: WindowRegion?
+    private let npcRegion: WindowRegion?
 
-    init(windowRegion: WindowRegion? = nil, detectSpeakers: Bool = false, characterProfile: String = "GTA VI",
+    init(windowRegion: WindowRegion? = nil, npcRegion: WindowRegion? = nil,
+         detectSpeakers: Bool = false, characterProfile: String = "GTA VI",
          characterAliases: CharacterAliases = [:], remotePlay: Bool = false, speakerRule: SpeakerRule = .init(),
          recognitionPreset: String? = nil, preparedRecognition: PreparedRecognition? = nil,
          onFrame: @escaping @Sendable (SubtitleFrame, TimeInterval) -> Void,
@@ -62,12 +64,14 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         self.onFailure = onFailure
         self.onPreview = onPreview
         self.windowRegion = windowRegion
+        self.npcRegion = npcRegion
         self.request = try preparedRecognition?.request ?? Self.makeRecognitionRequest()
         super.init()
         retryRequest.recognitionLevel = .accurate
         retryRequest.usesLanguageCorrection = true
         let timer = DispatchSource.makeTimerSource(queue: recognitionQueue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(20))
+        let interval = remotePlay && onPreview == nil ? 125 : 200
+        timer.schedule(deadline: .now(), repeating: .milliseconds(interval), leeway: .milliseconds(20))
         timer.setEventHandler { [weak self] in self?.sampleSubtitle() }
         self.timer = timer
         timer.resume()
@@ -165,7 +169,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         switch status {
         case .complete:
             guard let pixels = sampleBuffer.imageBuffer else { return }
-            let content = windowRegion == nil ? nil : WindowRegion.contentPixels(in: pixels, metadata: frame)
+            let content = windowRegion != nil || npcRegion != nil ? WindowRegion.contentPixels(in: pixels, metadata: frame) : nil
             let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
             let geometry = content ?? CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels),
                                              height: CVPixelBufferGetHeight(pixels))
@@ -223,11 +227,13 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                                                     height: CVPixelBufferGetHeight(pixels))
             if lastGeometry != geometry { resetHistory(); lastGeometry = geometry }
             let recognized = try recognize(in: pixels, observedAt: observedAt)
-            let stillCurrent = imageLock.withLock {
-                generation == image.generation
-                    && (!remotePlay || latestImage.map { $0.at - image.at <= RemotePlayFrames.historyWindow } ?? true)
+            func isCurrent() -> Bool {
+                imageLock.withLock {
+                    generation == image.generation
+                        && (!remotePlay || latestImage.map { $0.at - image.at <= RemotePlayFrames.historyWindow } ?? true)
+                }
             }
-            guard stillCurrent else {
+            guard isCurrent() else {
                 resetHistory()
                 return
             }
@@ -239,9 +245,19 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                     onPreview(text)
                 }
             } else {
-                let frame = gate.readFrame(recognized?.line.text ?? "", confidence: recognized?.confidence ?? 0,
-                                           highlightedObjective: recognized?.highlightedObjective, detectSpeakers: detectSpeakers,
-                                           speakerRule: speakerRule, remotePlay: remotePlay)
+                let readNPCName: (() -> String?)? = detectSpeakers ? npcRegion.map { region in
+                    { [self] in
+                        guard let content = image.content, let crop = region.crop(image.pixels, content: content) else { return nil }
+                        return recognizeNPCName(in: crop)
+                    }
+                } : nil
+                var nextGate = gate
+                let frame = nextGate.readFrame(recognized?.line.text ?? "", confidence: recognized?.confidence ?? 0,
+                                               highlightedObjective: recognized?.highlightedObjective, detectSpeakers: detectSpeakers,
+                                               speakerRule: speakerRule, remotePlay: remotePlay, readNPCName: readNPCName)
+                // A resize or suspension can invalidate both crops while the second Vision request runs.
+                guard isCurrent() else { resetHistory(); return }
+                gate = nextGate
                 publish(frame, at: observedAt)
             }
         } catch {
@@ -252,6 +268,21 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                                         "Распознавание остановлено. \(error.localizedDescription)"))
             }
         }
+    }
+
+    func recognizeNPCName(in crop: CVPixelBuffer) -> String? {
+        let handler = VNImageRequestHandler(cvPixelBuffer: crop, orientation: orientation.mirrored ? .upMirrored : .up)
+        guard (try? perform(request, with: handler)) != nil else { return nil }
+        // The target name is on the bottom row under any action prompts included in the selection.
+        // Ignore the button if Vision returns it as a separate observation.
+        let names = (request.results ?? []).compactMap { observation -> (name: String, bounds: CGRect)? in
+            guard let text = observation.topCandidates(1).first?.string else { return nil }
+            let name = SubtitleGate.npcLabel(text)
+            return name.contains(where: \.isLetter) ? (name, observation.boundingBox) : nil
+        }
+        guard let bottom = names.min(by: { $0.bounds.midY < $1.bounds.midY }) else { return nil }
+        return names.filter { $0.bounds.minY <= bottom.bounds.midY && $0.bounds.maxY >= bottom.bounds.midY }
+            .sorted { $0.bounds.minX < $1.bounds.minX }.map(\.name).joined(separator: " ")
     }
 
     private func publish(_ frame: SubtitleFrame, at time: TimeInterval) {

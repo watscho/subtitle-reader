@@ -9,6 +9,8 @@ struct SubtitleLine: Equatable, Sendable {
     var detectedSpeakerLabel: String?
     var originalCaption: String?
     var characterProfile: String?
+    // nil when NPC name matching is inactive. The value travels with queued speech.
+    var isNPCInteraction: Bool?
     var caption: String { originalCaption ?? text }
 
     // Vision can read the last э of a drawn-out hesitation as 9 on Remote Play frames.

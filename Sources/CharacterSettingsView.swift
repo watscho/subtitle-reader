@@ -150,12 +150,12 @@ struct CharacterSettingsView: View {
                 paragraphs: [
                     ui.text("Tick names, then choose a playback mode. Each character keeps their voice.",
                             "Отметьте имена и выберите режим озвучки. У каждого персонажа сохранится свой голос."),
-                    ui.text("Auto follows the profile’s rules for each character.",
-                            "«Авто» выбирает режим для каждого персонажа по правилам профиля."),
+                    ui.text("Auto uses the main volume. In NPC mode, the conversation partner and main GTA VI characters keep that volume. Other characters use the background volume.",
+                            "«Авто» использует основную громкость. В режиме NPC собеседник и главные герои GTA VI сохраняют эту громкость. Остальные персонажи говорят с фоновой громкостью."),
                     ui.text("Foreground uses the main voice volume.",
                             "«Основная речь» использует основную громкость озвучки."),
-                    ui.text("Background uses the background volume. At 0%, the reader skips these lines.",
-                            "«Фон» использует громкость фоновых голосов. При 0% эти реплики пропускаются."),
+                    ui.text("Background uses the background volume. At 0%, the reader skips these lines. In NPC mode, the current conversation partner always uses the main volume unless muted.",
+                            "«Фон» использует громкость фоновых голосов. При 0% читалка пропускает эти реплики. В режиме NPC собеседник говорит с основной громкостью, если для него включена озвучка."),
                     ui.text("Muted skips the selected characters’ lines.",
                             "«Не озвучивать» пропускает реплики отмеченных персонажей.")
                 ],
@@ -282,18 +282,17 @@ struct CharacterSettingsView: View {
                                         auto: SubtitleSpeaker?, playback: GameCharacter.Playback) -> some View {
         let playbackLabel = ui.text("Playback", "Озвучка")
         let voiceLabel = ui.text("Voice", "Голос")
-        let autoPlayback = playbackTitle(.automatic) + " · " + playbackTitle(playback)
         let autoVoice = ui.text("Auto", "Авто") + " · " + (auto?.title ?? ui.text("Unavailable", "Недоступен"))
         let unavailableVoice = entry.voiceID.map { ui.text("Unavailable", "Недоступен") + " · " + $0 }
         return VStack(alignment: .leading, spacing: 6) {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {
                     Text(playbackLabel).accessibilityHidden(true)
-                    VoiceSelectionMenu(title: playbackLabel, selectedTitle: entry.playback.map(playbackTitle) ?? autoPlayback,
+                    VoiceSelectionMenu(title: playbackLabel, selectedTitle: playbackTitle(entry.playback ?? .automatic),
                                        selection: Binding(get: { entry.playback ?? .automatic },
                                                           set: { reader.setCharacterPlayback($0, id: entry.id) })) {
                         ForEach(GameCharacter.Playback.allCases, id: \.self) { mode in
-                            Text(mode == .automatic && entry.playback == nil ? autoPlayback : playbackTitle(mode)).tag(mode)
+                            Text(playbackTitle(mode)).tag(mode)
                         }
                     }
                 }
