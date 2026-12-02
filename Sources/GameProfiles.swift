@@ -116,6 +116,7 @@ struct GameWorkspace: Codable {
     private(set) var activeID: UUID
     var characters: CharacterLibrary
     private var installedGTACastVersion: Int?
+    private(set) var pendingBundledCatalogue: UUID?
 
     var active: GameProfile {
         get { profiles.first(where: { $0.id == activeID })! }
@@ -125,7 +126,8 @@ struct GameWorkspace: Codable {
         }
     }
 
-    static func load(from defaults: UserDefaults = .standard, importedSpeakers: [SubtitleSpeaker] = []) -> Self {
+    static func load(from defaults: UserDefaults = .standard, importedSpeakers: [SubtitleSpeaker] = [],
+                     bundledCatalogueAvailable: Bool = false) -> Self {
         if let data = defaults.data(forKey: key), var workspace = try? JSONDecoder().decode(Self.self, from: data),
            workspace.profiles.contains(where: { $0.id == workspace.activeID }) {
             if workspace.installGTACastIfNeeded() { workspace.save(to: defaults) }
@@ -136,12 +138,18 @@ struct GameWorkspace: Codable {
         var snapshot = ProfileVoiceSettings(settings)
         snapshot.russianVoiceID = defaults.string(forKey: "subtitleVoiceRussianSpeaker") ?? snapshot.russianVoiceID
         snapshot.englishVoiceID = defaults.string(forKey: "subtitleVoiceEnglishSpeaker") ?? snapshot.englishVoiceID
-        let gtaPriority = defaults.object(forKey: "subtitleReaderPrioritizeGTACast") as? Bool ?? true
+        let savedRegion = SavedRegion.load(from: defaults)
+        let savedGTAPriority = defaults.object(forKey: "subtitleReaderPrioritizeGTACast") as? Bool
+        let isFirstSetup = savedRegion == nil && savedGTAPriority == nil
+            && defaults.object(forKey: Self.key) == nil
+            && defaults.object(forKey: CharacterLibrary.storageKey) == nil
         let profiles = Set(library.games.keys).union([library.profile]).sorted().map { key in
-            GameProfile(name: key, rosterKey: key, recognitionPreset: key == "GTA VI" ? "GTA VI" : "Generic",
-                        settings: snapshot, mode: ReadingMode.load(from: defaults, fallback: key == "GTA VI" ? .game : .movie),
-                        prioritizeCast: key == "GTA VI" ? gtaPriority : true,
-                        capture: key == library.profile ? SavedRegion.load(from: defaults).map(GameCapture.display) : nil)
+            let isGTA = key == "GTA VI"
+            let mode = ReadingMode.load(from: defaults, fallback: isGTA ? .game : .movie)
+            return GameProfile(name: key, rosterKey: key, recognitionPreset: isGTA ? "GTA VI" : "Generic",
+                               settings: snapshot, mode: mode, prioritizeCast: isGTA ? (savedGTAPriority ?? true) : true,
+                               capture: key == library.profile ? savedRegion.map(GameCapture.display) : nil,
+                               remotePlay: isFirstSetup && isGTA && mode == .game)
         }
         let active = profiles.first { $0.rosterKey == library.profile }!
         var workspace = Self(profiles: profiles, activeID: active.id, characters: library)
@@ -149,8 +157,18 @@ struct GameWorkspace: Codable {
             workspace.characters.setRecognitionPreset(profile.recognitionPreset, for: profile.rosterKey)
         }
         _ = workspace.installGTACastIfNeeded()
+        if isFirstSetup && bundledCatalogueAvailable && active.rosterKey == "GTA VI" {
+            workspace.pendingBundledCatalogue = active.id
+        }
         workspace.save(to: defaults)
         return workspace
+    }
+
+    mutating func finishBundledCatalogue(roster: CharacterRoster?) {
+        if let roster, let profile = profiles.first(where: { $0.id == pendingBundledCatalogue }) {
+            characters.installRoster(roster, for: profile.rosterKey)
+        }
+        pendingBundledCatalogue = nil
     }
 
     private mutating func installGTACastIfNeeded() -> Bool {
@@ -193,9 +211,9 @@ struct GameWorkspace: Codable {
         active.name = uniqueName(name, excluding: activeID)
     }
 
-    mutating func add(_ template: GameProfile) -> GameProfile {
+    mutating func add(_ template: GameProfile, id: UUID = UUID()) -> GameProfile {
         var game = template
-        game.id = UUID()
+        game.id = id
         game.name = uniqueName(template.name)
         game.rosterKey = game.id.uuidString
         profiles.append(game)

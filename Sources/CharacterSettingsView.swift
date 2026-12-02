@@ -6,10 +6,15 @@ struct CharacterSettingsView: View {
     @State private var status = GameCharacter.Status.pending
     @State private var showsSettings = false
     @State private var showsNewProfile = false
+    @State private var showsResetCharacters = false
+    @State private var syncingRoster = false
+    @State private var rosterMessage: BilingualText?
     @State private var newProfileName = ""
     @State private var filters = CharacterFilters()
     @State private var selectedIDs: Set<String> = []
     @State private var mergeSource: GameCharacter?
+    @State private var dialogueLibrary: DialogueLibrarySelection?
+    @State private var dialogueCounts: [String: DialogueCharacterCount]?
 
     private var language: AppLanguage { reader.interfaceLanguage }
     private var ui: AppLanguage { language }
@@ -23,25 +28,44 @@ struct CharacterSettingsView: View {
 
     private var entries: [GameCharacter] {
         let library = reader.characters
-        return (library.games[library.profile] ?? [:]).values.filter { $0.language == language }
+        return (library.games[library.profile] ?? [:]).values
+            .filter { $0.language == language && !$0.isHidden }
+            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
+
+    private var selectedCharacter: GameCharacter? {
+        let library = reader.characters
+        guard let id = filters.characterID, let entry = library.games[library.profile]?[id],
+              entry.language == language, !entry.isHidden else { return nil }
+        return entry
+    }
+
+    private var visibleStatus: GameCharacter.Status { selectedCharacter?.status ?? status }
 
     private func visibleEntries(_ entries: [GameCharacter]) -> [GameCharacter] {
         let library = reader.characters
-        return entries.filter { $0.status == status && filters.matches($0, library: library) }
+        let visibleStatus = self.visibleStatus
+        return entries.filter { $0.status == visibleStatus && filters.matches($0, library: library) }
     }
 
     var body: some View {
         let library = reader.characters
+        let game = reader.activeGame
         let voices = reader.availableSpeakers(for: language)
         let entries = self.entries
-        let visible = visibleEntries(entries).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        let visible = visibleEntries(entries)
         let visibleIDs = Set(visible.map(\.id))
+        let hasNames = library.games[game.rosterKey]?.values.contains { !$0.isHidden } == true
 
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(ui.text("Character voices", "Голоса персонажей")).font(.title2.bold())
                 Spacer()
+                Button {
+                    dialogueLibrary = DialogueLibrarySelection(profileID: reader.activeGame.id)
+                } label: {
+                    Label(ui.text("Dialogue library", "Библиотека реплик"), systemImage: "books.vertical")
+                }
                 Button { showsSettings = true } label: {
                     Label(ui.text("Settings", "Настройки"), systemImage: "slider.horizontal.3")
                 }
@@ -78,16 +102,36 @@ struct CharacterSettingsView: View {
                     }
                 }.padding(6)
             }
-            Picker(ui.text("Status", "Статус"), selection: $status) {
+            Picker(ui.text("Status", "Статус"), selection: Binding(get: { visibleStatus }, set: {
+                status = $0
+                filters.characterID = nil
+            })) {
                 ForEach(GameCharacter.Status.allCases, id: \.self) { state in
                     Text("\(title(state)) · \(entries.filter { $0.status == state }.count)").tag(state)
                 }
             }.pickerStyle(.segmented).labelsHidden()
-            TextField(ui.text("Find a name or alias", "Найти имя или псевдоним"), text: $filters.search)
-                .textFieldStyle(.roundedBorder)
+            HStack {
+                nameFilter(entries)
+                TextField(ui.text("Find a name or alias", "Найти имя или псевдоним"), text: $filters.search)
+                    .textFieldStyle(.roundedBorder)
+            }
             filterControls
-            if status != .blocked {
-                bulkPlaybackControls(visibleIDs: visibleIDs)
+            HStack {
+                if visibleStatus != .blocked {
+                    bulkPlaybackControls(visibleIDs: visibleIDs)
+                }
+                Spacer()
+                Button(ui.text("Reset settings…", "Сбросить настройки…"), role: .destructive) {
+                    showsResetCharacters = true
+                }
+                .disabled(!hasNames || syncingRoster)
+                Button(ui.text("Sync with TSV", "Синхронизировать с TSV")) { syncRoster(profileID: game.id) }
+                    .disabled(syncingRoster)
+            }
+            if let rosterMessage {
+                Text(rosterMessage.localized(in: ui))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
             if visible.isEmpty {
                 VStack(spacing: 6) {
@@ -108,8 +152,28 @@ struct CharacterSettingsView: View {
         .padding(22)
         .frame(minWidth: 700, idealWidth: 740, maxWidth: .infinity,
                minHeight: 560, idealHeight: 775, maxHeight: .infinity)
-        .onChange(of: reader.activeGame.id) { selectedIDs.removeAll() }
-        .onChange(of: language) { selectedIDs.removeAll() }
+        .onChange(of: reader.activeGame.id) {
+            filters.characterID = nil
+            selectedIDs.removeAll()
+            dialogueLibrary = nil
+            dialogueCounts = nil
+            showsResetCharacters = false
+            rosterMessage = nil
+        }
+        .task(id: DialogueLibraryRevision(profileID: reader.activeGame.id, revision: reader.dialogueRevision)) {
+            let profileID = reader.activeGame.id
+            do {
+                let store = try reader.dialogueStore(for: profileID)
+                let counts = try await Task.detached(priority: .utility) { try store.characterCounts() }.value
+                if !Task.isCancelled, reader.activeGame.id == profileID { dialogueCounts = counts }
+            } catch {
+                if !Task.isCancelled, reader.activeGame.id == profileID { dialogueCounts = nil }
+            }
+        }
+        .onChange(of: language) {
+            filters.characterID = nil
+            selectedIDs.removeAll()
+        }
         .onChange(of: visibleIDs) { selectedIDs.formIntersection(visibleIDs) }
         .alert(ui.text("New profile", "Новый профиль"), isPresented: $showsNewProfile) {
             TextField(ui.text("Profile name", "Название профиля"), text: $newProfileName)
@@ -117,12 +181,61 @@ struct CharacterSettingsView: View {
             Button(ui.text("Create", "Создать")) { reader.createGame(newProfileName) }
                 .disabled(GameWorkspace.name(newProfileName).isEmpty)
         }
+        .alert(ui.text("Reset character settings in \(game.name)?", "Сбросить настройки персонажей в профиле «\(game.name)»?"),
+               isPresented: $showsResetCharacters) {
+            Button(ui.text("Cancel", "Отмена"), role: .cancel) {}
+            Button(ui.text("Reset settings", "Сбросить настройки"), role: .destructive) {
+                let count = reader.resetCharacterSettings(profileID: game.id)
+                status = visibleStatus
+                filters = CharacterFilters()
+                selectedIDs.removeAll()
+                rosterMessage = BilingualText("Character settings reset · \(count)", "Настройки персонажей сброшены · \(count)")
+            }
+        } message: {
+            Text(ui.text("Voice and playback return to Auto in both languages. The profile infers gender again. Names and their statuses stay in the list.",
+                         "В обоих языках голос и озвучка вернутся в «Авто», пол будет определяться по имени. Имена и их статусы сохранятся."))
+        }
         .sheet(isPresented: $showsSettings) { GameProfileSettingsView(reader: reader) }
+        .sheet(item: $dialogueLibrary) { selection in
+            DialogueLibraryView(reader: reader, selection: selection)
+        }
         .sheet(item: $mergeSource) { source in
             CharacterMergeView(source: source, candidates: entries.filter { $0.id != source.id }, language: ui) { target in
                 reader.mergeCharacter(source.id, into: target.id)
                 status = target.status
                 filters = CharacterFilters()
+            }
+        }
+    }
+
+    private func syncRoster(profileID: UUID) {
+        syncingRoster = true
+        rosterMessage = BilingualText("Syncing names…", "Синхронизация имён…")
+        Task {
+            defer { syncingRoster = false }
+            do {
+                let result = try await reader.syncCharactersFromTSV(profileID: profileID)
+                guard reader.activeGame.id == profileID else { return }
+                if result.found == 0 {
+                    rosterMessage = BilingualText("The imported TSV files have no speaker names.",
+                                                  "В загруженных TSV нет имён говорящих.")
+                } else if result.explorer + result.history > 0 {
+                    if result.shown > 0 { status = .pending; filters = CharacterFilters() }
+                    rosterMessage = BilingualText(
+                        "Names added · \(result.shown)   Explorer links · \(result.explorer)   History links · \(result.history)",
+                        "Добавлено имён · \(result.shown)   Связи Explorer · \(result.explorer)   Связи из истории · \(result.history)")
+                } else if result.shown == 0 {
+                    rosterMessage = BilingualText("All TSV names are already in the list.", "Все имена из TSV уже в списке.")
+                } else {
+                    status = .pending
+                    filters = CharacterFilters()
+                    rosterMessage = BilingualText("Names restored from TSV · \(result.shown)", "Имена возвращены из TSV · \(result.shown)")
+                }
+            } catch is CancellationError {
+                rosterMessage = nil
+            } catch {
+                guard reader.activeGame.id == profileID else { return }
+                rosterMessage = (error as? BilingualText) ?? BilingualText(error.localizedDescription, error.localizedDescription)
             }
         }
     }
@@ -137,7 +250,8 @@ struct CharacterSettingsView: View {
             Menu(ui.text("Set playback", "Назначить озвучку")) {
                 ForEach(GameCharacter.Playback.allCases, id: \.self) { mode in
                     Button(playbackTitle(mode)) {
-                        guard reader.activeGame.id == profileID, language == selectionLanguage, status != .blocked else { return }
+                        guard reader.activeGame.id == profileID, language == selectionLanguage,
+                              visibleStatus != .blocked else { return }
                         let ids = selectedIDs.intersection(visibleEntries(entries).map(\.id))
                         reader.setCharacterPlayback(mode, ids: ids)
                     }
@@ -188,7 +302,7 @@ struct CharacterSettingsView: View {
         let title = genderTitle(gender)
         let storedID = library.defaultVoiceID(gender, language: language)
         let storedVoice = voices.first { $0.rawValue == storedID }
-        let automatic = voices.first { $0.characterGender == gender }
+        let automatic = library.automaticVoice(gender, language: language, available: voices)
         let automaticTitle = ui.text("Auto", "Авто") + " · " + (automatic?.title ?? ui.text("Reader voice", "Голос читалки"))
         let unavailableTitle = storedID.map { ui.text("Unavailable", "Недоступен") + " · " + $0 }
         let selectedTitle = storedVoice?.title ?? unavailableTitle ?? automaticTitle
@@ -211,8 +325,9 @@ struct CharacterSettingsView: View {
     }
 
     private var emptyMessage: String {
-        if !filters.search.isEmpty || filters.gender != .all || filters.assignment != .all || filters.playback != nil { return ui.text("No matching names", "Совпадений нет") }
-        switch status {
+        if filters.characterID != nil || !filters.search.isEmpty || filters.gender != .all ||
+            filters.assignment != .all || filters.playback != nil { return ui.text("No matching names", "Совпадений нет") }
+        switch visibleStatus {
         case .pending: return ui.text("Names appear here as you play with speaker labels enabled.",
                                       "Включи имена в субтитрах игры. Здесь появятся встреченные персонажи.")
         case .approved: return ui.text("Approved characters appear here.", "Здесь появятся одобренные персонажи.")
@@ -222,11 +337,13 @@ struct CharacterSettingsView: View {
     }
 
     @ViewBuilder private func characterRow(_ entry: GameCharacter, voices: [SubtitleSpeaker], canMerge: Bool) -> some View {
+        let library = reader.characters
+        let options = library.voiceOptions(for: entry, in: library.profile, available: voices)
         let personal = voices.first { $0.rawValue == entry.voiceID }
-        let gender = reader.characters.effectiveGender(entry, in: reader.characters.profile)
-        let auto = gender.flatMap { reader.characters.defaultVoice($0, language: language, available: voices) }
+        let gender = library.effectiveGender(entry, in: library.profile)
+        let auto = gender.flatMap { library.defaultVoice($0, language: language, available: voices) }
             ?? reader.voiceSettings.speaker(for: language, available: voices)
-        let playback = reader.characters.playback(for: entry)
+        let playback = library.playback(for: entry)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if entry.status == .blocked {
@@ -272,8 +389,21 @@ struct CharacterSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !entry.example.isEmpty { Text(entry.example).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            Button {
+                dialogueLibrary = DialogueLibrarySelection(profileID: reader.activeGame.id, characterID: entry.id)
+            } label: {
+                if let dialogueCounts {
+                    let count = dialogueCounts[entry.id]
+                    Label(ui.text("Lines · \(count?.phrases ?? 0)    Appearances · \(count?.occurrences ?? 0)",
+                                  "Реплики · \(count?.phrases ?? 0)    Появления · \(count?.occurrences ?? 0)"),
+                          systemImage: "text.bubble")
+                } else {
+                    Label(ui.text("Character’s lines", "Реплики персонажа"), systemImage: "text.bubble")
+                }
+            }
+            .buttonStyle(.link)
             if entry.status != .blocked {
-                characterVoiceControls(entry, voices: voices, personal: personal, auto: auto, playback: playback)
+                characterVoiceControls(entry, voices: options, personal: personal, auto: auto, playback: playback)
             }
         }
     }
@@ -284,6 +414,7 @@ struct CharacterSettingsView: View {
         let voiceLabel = ui.text("Voice", "Голос")
         let autoVoice = ui.text("Auto", "Авто") + " · " + (auto?.title ?? ui.text("Unavailable", "Недоступен"))
         let unavailableVoice = entry.voiceID.map { ui.text("Unavailable", "Недоступен") + " · " + $0 }
+        let voiceTitle = personal?.title ?? unavailableVoice ?? autoVoice
         return VStack(alignment: .leading, spacing: 6) {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {
@@ -298,14 +429,23 @@ struct CharacterSettingsView: View {
                 }
                 GridRow {
                     Text(voiceLabel).accessibilityHidden(true)
-                    VoiceSelectionMenu(title: voiceLabel, selectedTitle: personal?.title ?? unavailableVoice ?? autoVoice,
-                                       selection: Binding(get: { entry.voiceID ?? "" }, set: { value in
-                        reader.assignCharacterVoice(voices.first { $0.rawValue == value }, id: entry.id)
-                    })) {
-                        Text(autoVoice).tag("")
-                        if let id = entry.voiceID, let unavailableVoice, personal == nil { Text(unavailableVoice).tag(id) }
-                        ForEach(voices, id: \.self) { Text($0.title).tag($0.rawValue) }
+                    Menu {
+                        Button { reader.assignCharacterVoice(nil, id: entry.id) } label: {
+                            voiceChoiceTitle(autoVoice, selected: entry.voiceID == nil)
+                        }
+                        ForEach(voices, id: \.self) { speaker in
+                            Button { reader.assignCharacterVoice(speaker, id: entry.id) } label: {
+                                voiceChoiceTitle(speaker.title, selected: entry.voiceID == speaker.rawValue)
+                            }
+                        }
+                    } label: {
+                        Text(voiceTitle)
+                            .lineLimit(1)
+                            .frame(width: 240, alignment: .leading)
                     }
+                    .accessibilityLabel(voiceLabel)
+                    .accessibilityValue(voiceTitle)
+                    .help(voiceTitle)
                     preview(playback == .muted ? nil : personal ?? auto, sample: entry.example,
                             background: playback == .background)
                 }
@@ -317,12 +457,34 @@ struct CharacterSettingsView: View {
         }
     }
 
+    @ViewBuilder private func voiceChoiceTitle(_ title: String, selected: Bool) -> some View {
+        if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+    }
+
     private func genderTitle(_ value: CharacterGender?) -> String {
         switch value {
         case .male: ui.text("Male", "Мужской")
         case .female: ui.text("Female", "Женский")
         case nil: ui.text("Unknown", "Не определён")
         }
+    }
+
+    private func nameFilter(_ entries: [GameCharacter]) -> some View {
+        Picker(ui.text("Name", "Имя"), selection: Binding(get: { selectedCharacter?.id }, set: { id in
+            guard let entry = entries.first(where: { $0.id == id }) else {
+                if let selectedCharacter { status = selectedCharacter.status }
+                filters.characterID = nil
+                return
+            }
+            status = entry.status
+            filters = CharacterFilters(characterID: entry.id)
+        })) {
+            Text(ui.text("All names", "Все имена")).tag(nil as String?)
+            ForEach(entries) { entry in Text(entry.label).tag(Optional(entry.id)) }
+        }
+        .pickerStyle(.menu)
+        .frame(width: 210, alignment: .leading)
+        .disabled(entries.isEmpty)
     }
 
     private var filterControls: some View {

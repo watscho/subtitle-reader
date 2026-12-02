@@ -6,6 +6,7 @@ struct GameTransferMenu: View {
     @ObservedObject var reader: Reader
     @State private var document: ImportDocument?
     @State private var error: String?
+    @State private var exporting = false
     private var ui: AppLanguage { reader.interfaceLanguage }
 
     var body: some View {
@@ -15,6 +16,7 @@ struct GameTransferMenu: View {
             Divider()
             Button(ui.text("Import…", "Импорт…")) { open() }
         } label: { Label(ui.text("Transfer", "Перенос"), systemImage: "square.and.arrow.up") }
+        .disabled(exporting)
         .fixedSize()
         .sheet(item: $document) { document in
             ImportPreview(reader: reader, document: document)
@@ -26,21 +28,31 @@ struct GameTransferMenu: View {
 
     private func export(full: Bool) {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = reader.activeGame.name + (full ? ".profile.json" : ".characters.json")
+        panel.allowedContentTypes = full ? [.subtitleReaderProfile] : [.json]
+        panel.nameFieldStringValue = reader.activeGame.name + (full ? "." + GameProfilePackage.fileExtension : ".characters.json")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let file = GameTransfer.export(reader.activeGame, library: reader.characters, full: full)
-            try file.encode().write(to: url, options: .atomic)
-        } catch { self.error = (error as? BilingualText)?.localized(in: ui) ?? error.localizedDescription }
+        exporting = true
+        let id = reader.activeGame.id
+        Task {
+            defer { exporting = false }
+            do {
+                if full { try await reader.exportGamePackage(profileID: id, to: url) }
+                else if let game = reader.gameProfiles.first(where: { $0.id == id }) {
+                    try GameTransfer.export(game, library: reader.characters, full: false).encode().write(to: url, options: .atomic)
+                }
+            } catch { self.error = (error as? BilingualText)?.localized(in: ui) ?? error.localizedDescription }
+        }
     }
 
     private func open() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes = [.json, .subtitleReaderProfile]
+        panel.treatsFilePackagesAsDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            document = ImportDocument(file: try GameTransfer.read(from: url), destination: reader.activeGame.id)
+            let package = url.pathExtension.lowercased() == GameProfilePackage.fileExtension
+            let file = package ? try GameProfilePackage.manifest(at: url) : try GameTransfer.read(from: url)
+            document = ImportDocument(file: file, destination: reader.activeGame.id, packageURL: package ? url : nil)
         } catch {
             self.error = (error as? BilingualText)?.localized(in: ui) ?? error.localizedDescription
         }
@@ -51,6 +63,7 @@ private struct ImportDocument: Identifiable {
     let id = UUID()
     let file: GameTransfer
     let destination: UUID
+    let packageURL: URL?
 }
 
 private struct ImportPreview: View {
@@ -59,6 +72,8 @@ private struct ImportPreview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var owners: [String: String] = [:]
     @State private var replaceRule = false
+    @State private var importing = false
+    @State private var errorText: String?
 
     private var ui: AppLanguage { reader.interfaceLanguage }
     private var copy: FullGameCopy? {
@@ -158,11 +173,24 @@ private struct ImportPreview: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
+                if importing { ProgressView().controlSize(.small) }
                 Spacer()
                 Button(ui.text("Cancel", "Отмена")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(ui.text("Import", "Импортировать")) {
                     guard let roster = self.plan.roster, reader.activeGame.id == document.destination else { return }
-                    if let copy { reader.importGameCopy(copy.profile, roster: roster) }
+                    if let package = document.packageURL {
+                        importing = true
+                        Task {
+                            defer { importing = false }
+                            do {
+                                try await reader.importGamePackage(from: package, transfer: document.file,
+                                                                   roster: roster,
+                                                                   destination: document.destination)
+                                dismiss()
+                            } catch { errorText = (error as? BilingualText)?.localized(in: ui) ?? error.localizedDescription }
+                        }
+                        return
+                    } else if let copy { reader.importGameCopy(copy.profile, roster: roster) }
                     else if let pack {
                         var library = reader.characters
                         library.installRoster(roster, for: reader.activeGame.rosterKey)
@@ -174,6 +202,11 @@ private struct ImportPreview: View {
                 .disabled(roster == nil || reader.activeGame.id != document.destination || reader.isPickingSource)
             }
         }
+        .disabled(importing)
+        .interactiveDismissDisabled(importing)
+        .alert(ui.text("Import failed", "Ошибка импорта"), isPresented: Binding(
+            get: { errorText != nil }, set: { if !$0 { errorText = nil } }
+        )) { Button("OK") {} } message: { Text(errorText ?? "") }
         .padding(20).frame(width: 520, height: 410)
     }
 

@@ -1,0 +1,338 @@
+import Foundation
+import CryptoKit
+@testable import ReaderCore
+
+/// Exercises the application's normal frame, roster, TSV and transfer entry points in a fresh library.
+@main
+struct DialogueProfileCheck {
+    @MainActor static func main() async throws {
+        if let app = ProcessInfo.processInfo.environment["SUBTITLE_READER_TEST_RELEASE_APP"] {
+            try await checkDistributedCatalogue(in: URL(fileURLWithPath: app, isDirectory: true))
+            return
+        }
+        let suite = "DialogueProfile-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(suite)
+        defer { defaults.removePersistentDomain(forName: suite); try? fm.removeItem(at: root) }
+        try await checkBundledCatalogue(in: root)
+        let reader = Reader(defaults: defaults, warmVoices: false, libraryRoot: root)
+        let gameID = reader.activeGame.id
+        let store = try reader.dialogueStore(for: gameID)
+        let file = root.appendingPathComponent("two-speakers.tsv")
+        // Simulate process termination after SQLite commits explicit speakers but before defaults are saved.
+        try "text\tspeaker\nSee you soon.\tPilot\n".write(to: file, atomically: true, encoding: .utf8)
+        _ = try store.importTSV(url: file, source: "recovery", mapping: DialogueTSVMapping(text: 0, speaker: 1)) { _, _ in "en/pilot" }
+        let relaunch = Reader(defaults: defaults, warmVoices: false, libraryRoot: root)
+        _ = try relaunch.dialogueStore(for: gameID)
+        let pending = try store.pendingRoster()
+        precondition(relaunch.characters.games[relaunch.activeGame.rosterKey]?["en/pilot"]?.label == "Pilot" && pending.isEmpty)
+        // Continue with the recovered roster in this instance too.
+        _ = try reader.ensureDialogueCharacter(named: "Pilot", language: .english, profileID: gameID)
+        let sentence = "The road is closed tonight."
+        try ("speaker\tline\tlang\nLucia\t" + sentence + "\ten\nJason\t" + sentence +
+             "\ten\nЛусия\tДорога закрыта.\tru\n").write(to: file, atomically: true, encoding: .utf8)
+        let mapping = DialogueTSVMapping(text: 1, language: 2, speaker: 0)
+        let imported = try await reader.importDialogueTSV(url: file, source: "fixture", mapping: mapping, profileID: gameID)
+        let before = try store.history()
+        precondition(imported == 3 && before.isEmpty)
+        let jason = try reader.ensureDialogueCharacter(named: "Jason Duval", language: .english, profileID: gameID)
+        let lucia = try reader.ensureDialogueCharacter(named: "Lucia", language: .english, profileID: gameID)
+        reader.setCharacterPlayback(.muted, id: jason)
+
+        var gate = SubtitleGate(characterAliases: reader.characters.speakerAliases())
+        var time = 0.0
+        func show(_ caption: String, objective: String? = nil, repetitions: Int = 3) {
+            for _ in 0..<repetitions {
+                time += 0.2
+                let frame = gate.readFrame(caption, highlightedObjective: objective, detectSpeakers: true, readNPCName: { "Lucia L2" })
+                reader.receive(frame, at: time)
+            }
+        }
+        show("Jason: The roxd is", repetitions: 4)
+        show("Jason: The roxd is\nclosed tonight.", repetitions: 6)
+        show("", repetitions: 6)
+        show("The roxd is closed tonight.")
+        show("Reach the station.", objective: "Reach the station.")
+        reader.repeatLastSubtitle()
+        reader.stop(prepareForNextStart: false)
+        reader.dialogueFiles.writes.sync {}
+        let events = try store.history().sorted { $0.order < $1.order }
+        precondition(events.count == 2, "Unexpected events: \(events.map(\.finalText))")
+        precondition(events[0].finalText == sentence && events[0].characterID == jason)
+        precondition(events[0].rawCaption == "Jason: The roxd is\nclosed tonight." && events[0].corrected)
+        precondition(events[1].finalText == sentence && events[1].characterID == nil)
+        precondition(Set(events[1].suggestions) == [lucia, jason])
+
+        let target = try reader.ensureDialogueCharacter(named: "Visitor", language: .english, profileID: gameID)
+        reader.mergeCharacter(jason, into: target)
+        let counts = try store.characterCounts()
+        precondition(counts[target]?.occurrences == 1 && counts[lucia]?.occurrences == 0 && counts[jason] == nil)
+        let audioURL = reader.dialogueFiles.audio(for: gameID).appendingPathComponent(String(repeating: "a", count: 64) + ".pcm")
+        let audio = try DialogueAudioFile.Writer(audioURL)
+        let slab = Data(repeating: 3, count: 1_048_576)
+        for _ in 0..<17 { try audio.append(slab, rate: 24_000) }
+        try audio.finish()
+        let bundle = root.appendingPathComponent("Game.srprofile")
+        try await reader.exportGamePackage(profileID: gameID, to: bundle)
+        // Replacing an existing package must publish a complete snapshot.
+        try await reader.exportGamePackage(profileID: gameID, to: bundle)
+        let manifest = try GameProfilePackage.manifest(at: bundle)
+        guard case .fullProfile(let copy) = manifest else { fatalError("Missing profile") }
+        var stale = copy
+        stale.roster.characters.removeAll { $0.id == target }
+        let stray = root.appendingPathComponent("snapshot.sqlite")
+        try store.backup(to: stray)
+        do {
+            try GameProfilePackage.export(.fullProfile(stale), snapshot: stray, audio: reader.dialogueFiles.audio(for: gameID), to: bundle)
+            fatalError("Export accepted a database with an incomplete character roster")
+        } catch { }
+        try await reader.importGamePackage(from: bundle, transfer: manifest, roster: copy.roster, destination: gameID)
+        let copyID = reader.activeGame.id
+        precondition(copyID != gameID)
+        let restored = try reader.dialogueStore(for: copyID)
+        let restoredEvents = try restored.history()
+        precondition(Set(restoredEvents.map(\.id)) == Set(events.map(\.id)))
+        let copiedCounts = try restored.characterCounts()
+        precondition(copiedCounts[target]?.occurrences == 1)
+        var partial = SubtitleLine(text: "closed tonight.")!
+        partial.fullDialogue = "The roxd is\nclosed tonight."
+        partial.precedingRow = "The roxd is"
+        precondition(partial.speechAfterCorrection(sentence) == "closed tonight.")
+        try DialogueAudioFile.validate(reader.dialogueFiles.audio(for: copyID).appendingPathComponent(audioURL.lastPathComponent))
+        let sourceAudio = bundle.appendingPathComponent("audio").appendingPathComponent(audioURL.lastPathComponent)
+        try Data([0, 0]).write(to: sourceAudio)
+        let profileCount = reader.gameProfiles.count
+        do {
+            try await reader.importGamePackage(from: bundle, transfer: manifest, roster: copy.roster, destination: copyID)
+            fatalError("Corrupt PCM accepted")
+        } catch { }
+        precondition(reader.activeGame.id == copyID && reader.gameProfiles.count == profileCount)
+        let copiedHistory = try restored.history()
+        var last = SubtitleLine(text: "Last frame from the old profile.")!
+        last.speakerLabel = "Visitor"
+        reader.receive(SubtitleFrame(hasDialogue: true, subtitles: [last]), at: time + 1)
+        reader.createGame("Another game")
+        reader.dialogueFiles.writes.sync {}
+        let oldHistory = try restored.history()
+        precondition(oldHistory.count == copiedHistory.count + 1)
+        let otherID = reader.activeGame.id
+        let other = try reader.dialogueStore(for: otherID)
+        let empty = try other.history()
+        let independent = try other.correctedText("The roxd is closed tonight.", language: .english)
+        precondition(empty.isEmpty && independent != sentence)
+        try "text\nAn unsigned line.\n".write(to: file, atomically: true, encoding: .utf8)
+        _ = try await reader.importDialogueTSV(url: file, source: "unsigned", mapping: DialogueTSVMapping(text: 0), profileID: otherID)
+        let nothingToSync = try await reader.syncCharactersFromTSV(profileID: otherID)
+        precondition(nothingToSync.found == 0 && nothingToSync.shown == 0)
+        reader.selectGame(gameID)
+        let afterRestart = Reader(defaults: defaults, warmVoices: false, libraryRoot: root)
+        let reopened = try afterRestart.dialogueStore(for: afterRestart.activeGame.id).history()
+        precondition(afterRestart.activeGame.id == gameID && reopened.count == 2)
+        try await checkImportedVoiceDefaults(afterRestart, file: file)
+        try await checkRosterTools(afterRestart, defaults: defaults, root: root)
+        print("PASS per-profile OCR, continuation, TSV correction, muted and unknown speakers, alias merge, >16 MiB transfer, corrupt recovery and restart")
+    }
+
+    @MainActor private static func checkBundledCatalogue(in root: URL) async throws {
+        let suite = "BundledCatalogue-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let package = root.appending(path: "Starter.srprofile")
+        let seed = try DialogueStore(directory: package)
+        let source = package.appending(path: "seed.tsv")
+        let line = "Looks like rain."
+        try "id\ttext\nline\t\(line)\n".write(to: source, atomically: true, encoding: .utf8)
+        _ = try seed.importTSV(url: source, source: "bundle", mapping: DialogueTSVMapping(text: 1, rowID: 0)) { _, _ in nil }
+        let workspace = GameWorkspace.load(from: defaults)
+        var library = workspace.characters
+        let game = workspace.active
+        let andy = try library.ensureCharacter(named: "Andy", language: .english, in: game.rosterKey)
+        let rows = try seed.catalog()
+        let row = DialogueSpeakerSource(source: "bundle", rowID: "line", language: .english, phrase: rows[0].id)
+        _ = try seed.refreshSpeakerOverlays(explorer: nil, history: [.init(row: row, owner: andy, name: "Andy")],
+                                             historySource: DialogueStore.bundledHistoryOverlay)
+        let metadata = #"{"version":1,"source":"bundle","names":[{"key":"ANDY","language":"en","name":"Andy"}],"explorer":[]}"#
+        try metadata.write(to: package.appending(path: DialogueSpeakerDirectory.filename), atomically: true, encoding: .utf8)
+        let snapshot = root.appending(path: "standalone.sqlite")
+        try seed.backup(to: snapshot)
+        let standalone = root.appending(path: "Standalone.srprofile")
+        try FileManager.default.createDirectory(at: standalone, withIntermediateDirectories: false)
+        try FileManager.default.moveItem(at: snapshot, to: standalone.appending(path: DialogueStore.filename))
+        try FileManager.default.copyItem(at: package.appending(path: DialogueSpeakerDirectory.filename),
+                                         to: standalone.appending(path: DialogueSpeakerDirectory.filename))
+        try GameTransfer.export(game, library: library, full: true).encode().write(to: standalone.appending(path: "profile.json"))
+
+        let location = root.appending(path: "clean")
+        let existing = Reader(defaults: defaults, warmVoices: false, libraryRoot: location, bundledCatalogue: standalone)
+        let existingRows = try existing.dialogueStore(for: game.id).catalog()
+        precondition(existing.activeGame.id == game.id && existingRows.isEmpty)
+        defaults.removePersistentDomain(forName: suite)
+        let clean = Reader(defaults: defaults, warmVoices: false, libraryRoot: location, bundledCatalogue: standalone)
+        let id = clean.activeGame.id
+        let store = try clean.dialogueStore(for: id)
+        let history = try store.history()
+        let lines = try store.catalog(characterID: andy)
+        precondition(id != game.id && lines.map(\.text) == [line] && history.isEmpty)
+        precondition(clean.characters.entry(named: "Andy", language: .english, in: clean.activeGame.rosterKey)?.id == andy)
+        precondition(!FileManager.default.fileExists(atPath: clean.dialogueFiles.audio(for: id).path))
+        _ = try await clean.syncCharactersFromTSV(profileID: id)
+        clean.setCharacterPlayback(.muted, id: andy)
+        try store.record(sessionID: UUID(), occurrenceID: UUID(), date: .now, rawText: line, finalText: line,
+                         language: .english, characterID: andy)
+        let reopened = Reader(defaults: defaults, warmVoices: false, libraryRoot: location, bundledCatalogue: standalone)
+        let reopenedStore = try reopened.dialogueStore(for: id)
+        let reopenedLines = try reopenedStore.catalog(characterID: andy)
+        let reopenedHistory = try reopenedStore.history()
+        precondition(reopened.activeGame.id == id && reopenedLines.map(\.text) == [line] && reopenedHistory.count == 1)
+        precondition(reopened.characters.games[reopened.activeGame.rosterKey]?[andy]?.playback == .muted)
+        print("PASS bundled GTA library on fresh setup, confirmed links survive sync, existing profiles and later history preserved")
+    }
+
+    @MainActor private static func checkDistributedCatalogue(in app: URL) async throws {
+        guard let package = Bundle(url: app)?.url(forResource: "GTA VI", withExtension: "srprofile"),
+              let directory = try DialogueSpeakerDirectory.load(from: package.appending(path: DialogueSpeakerDirectory.filename))
+        else { throw DialogueDatabaseError("Missing catalogue in distributed application") }
+        let suite = "ReleasedGTA-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let root = URL.temporaryDirectory.appending(path: suite)
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
+        let reader = Reader(defaults: defaults, warmVoices: false, libraryRoot: root, bundledCatalogue: package)
+        let game = reader.activeGame
+        let roster = reader.characters
+        precondition(game.name == "GTA VI" && game.capture == nil && game.remotePlay)
+        for language in AppLanguage.allCases {
+            let names = directory.names.filter { $0.language == language }
+            precondition(names.count == 109 && names.allSatisfy {
+                roster.entry(named: $0.name, language: language, in: game.rosterKey)?.isHidden == false
+            })
+        }
+        let store = try reader.dialogueStore(for: game.id)
+        let corrected = try store.correctedText("Ох. неудача.", language: .russian)
+        let history = try store.history()
+        let sessions = try store.sessions()
+        let counts = try store.characterCounts()
+        let andy = roster.entry(named: "Энди", language: .russian, in: game.rosterKey)!.id
+        precondition(corrected == "Ох, неудача." && history.isEmpty && sessions.isEmpty)
+        precondition(counts[andy]?.phrases == 39 && counts[andy]?.occurrences == 0)
+        precondition(!FileManager.default.fileExists(atPath: reader.dialogueFiles.audio(for: game.id).path))
+        let result = try await reader.syncCharactersFromTSV(profileID: game.id)
+        let afterSync = try store.characterCounts()
+        precondition(result.explorer == directory.explorer.count && result.history == 0 && afterSync[andy]?.phrases == 39)
+        print("PASS installed GTA VI: both 109-name rosters, TSV OCR correction, Andy’s 39 lines, empty history and audio, identical links after sync")
+    }
+
+    @MainActor private static func checkRosterTools(_ reader: Reader, defaults: UserDefaults, root: URL) async throws {
+        let game = reader.activeGame
+        let store = try reader.dialogueStore(for: game.id)
+        let cache = reader.dialogueFiles.audio(for: game.id)
+        let pcm = try FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
+        precondition(!pcm.isEmpty)
+        let priorHistory = try store.history()
+        let priorSourceIDs = try store.importedCharacterIDs()
+        let ignored = try reader.ensureDialogueCharacter(named: "Ложное имя", language: .russian, profileID: game.id)
+        reader.setCharacterStatus(.blocked, id: ignored)
+        reader.setCharacterGender(.male, id: ignored)
+        let names = reader.characters.roster(for: game.rosterKey).characters
+        precondition(Set(names.map(\.status)) == Set(GameCharacter.Status.allCases))
+        precondition(Set(names.map(\.language)) == Set(AppLanguage.allCases))
+        precondition(reader.resetCharacterSettings(profileID: game.id) > 0)
+        let reopened = Reader(defaults: defaults, warmVoices: false, libraryRoot: root)
+        let reset = reopened.characters.roster(for: game.rosterKey).characters
+        precondition(reset.map(\.id) == names.map(\.id) && reset.map(\.status) == names.map(\.status) && reset.allSatisfy {
+            !$0.isHidden && $0.voiceID == nil && $0.gender == nil && $0.playback == nil
+        })
+        let tsv = root.appending(path: "speaker-evidence.tsv")
+        let sample = "time-to-leave"
+        let phrase = "Leaving before sunrise."
+        let historyID = "andy-cafe"
+        let historyText = "Кафе открыто с утра."
+        let conflictID = "other"
+        let conflictText = "Take some time to rest."
+        try ("id\tlanguage\ttext\n\(sample)\ten\t\(phrase)\n\(historyID)\tru\t\(historyText)\n\(conflictID)\ten\t\(conflictText)\n")
+            .write(to: tsv, atomically: true, encoding: .utf8)
+        _ = try await reopened.importDialogueTSV(url: tsv, source: "Evidence", mapping: DialogueTSVMapping(
+            text: 2, language: 1, rowID: 0), profileID: game.id)
+        let andy = try reopened.ensureDialogueCharacter(named: "Энди", language: .russian, profileID: game.id)
+        try store.record(sessionID: UUID(), occurrenceID: UUID(), date: .now, rawText: historyText, finalText: historyText,
+                         language: .russian, characterID: andy, rawSpeaker: "Энди")
+        try store.record(sessionID: UUID(), occurrenceID: UUID(), date: .now, rawText: conflictText, finalText: conflictText,
+                         language: .english, characterID: "en/visitor", rawSpeaker: "Unclear")
+        func hash(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined() }
+        let document: [String: Any] = [
+            "version": 1, "source": "Evidence",
+            "names": [["key": "J", "language": "en", "name": "Visitor"], ["key": "A", "language": "ru", "name": "Энди"],
+                      ["key": "N", "language": "en", "name": "Parker"]],
+            "explorer": [
+                ["rowID": sample, "language": "en", "key": "N", "sha256": hash(phrase)],
+                ["rowID": conflictID, "language": "en", "key": "N", "sha256": hash(conflictText)],
+                ["rowID": sample, "language": "en", "key": "J", "sha256": hash("Changed text")]
+            ]
+        ]
+        let metadata = reopened.dialogueFiles.directory(for: game.id).appendingPathComponent(DialogueSpeakerDirectory.filename)
+        try JSONSerialization.data(withJSONObject: document).write(to: metadata)
+        let synced = try await reopened.syncCharactersFromTSV(profileID: game.id)
+        precondition(synced.found == priorSourceIDs.union(["en/parker","ru/энди","en/visitor"]).count)
+        precondition(synced.shown == 1 && synced.explorer == 1 && synced.history == 1)
+        let explorerRows = try store.catalog(characterID: "en/parker")
+        precondition(explorerRows.map(\.text) == [phrase] && explorerRows[0].sources.contains { $0.source == DialogueStore.explorerOverlay })
+        let historyRows = try store.catalog(characterID: andy)
+        precondition(historyRows.map(\.text) == [historyText] && historyRows[0].sources.contains { $0.source == DialogueStore.historyOverlay })
+        let second = try await reopened.syncCharactersFromTSV(profileID: game.id)
+        precondition(second.shown == 0 && second.explorer == 1 && second.history == 1)
+
+        let snapshot = root.appending(path: "with-directory.srprofile")
+        try await reopened.exportGamePackage(profileID: game.id, to: snapshot)
+        let transfer = try GameProfilePackage.manifest(at: snapshot)
+        guard case .fullProfile(let copy) = transfer else { preconditionFailure() }
+        try await reopened.importGamePackage(from: snapshot, transfer: transfer, roster: copy.roster, destination: game.id)
+        let moved = try await reopened.syncCharactersFromTSV(profileID: reopened.activeGame.id)
+        precondition(moved.explorer == 1 && moved.history == 1)
+        let afterSync = try store.history()
+        precondition(afterSync.filter { event in priorHistory.contains { $0.id == event.id } }.map(\.id) == priorHistory.map(\.id))
+        for audio in pcm { try DialogueAudioFile.validate(audio) }
+        try "id\tlanguage\ttext\n\(sample)\ten\tA changed source.\n".write(to: tsv, atomically: true, encoding: .utf8)
+        _ = try await reopened.importDialogueTSV(url: tsv, source: "Evidence", mapping: DialogueTSVMapping(
+            text: 2, language: 1, rowID: 0), profileID: reopened.activeGame.id)
+        let restoredStore = try reopened.dialogueStore(for: reopened.activeGame.id)
+        let obsolete = try restoredStore.catalog(characterID: "en/parker")
+        precondition(obsolete.isEmpty)
+        print("PASS reset keeps names and states, Explorer and history links are verified and repeatable, package retains directory and source changes retire old links")
+    }
+
+    @MainActor private static func checkImportedVoiceDefaults(_ reader: Reader, file: URL) async throws {
+        let game = reader.activeGame
+        let tsv = """
+            text\tspeaker
+            Пойдём вместе.\tЛусия Каминос
+            Хорошая погода.\tМестная жительница
+            """
+        try tsv.write(to: file, atomically: true, encoding: .utf8)
+        let mapping = DialogueTSVMapping(text: 0, fixedLanguage: .russian, speaker: 1)
+        let count = try await reader.importDialogueTSV(url: file, source: "cast and NPC", mapping: mapping, profileID: game.id)
+        precondition(count == 2)
+        let store = try reader.dialogueStore(for: game.id)
+        let mainLine = try store.catalog(search: "Пойдём вместе.").first
+        let npcLine = try store.catalog(search: "Хорошая погода.").first
+        precondition(mainLine?.speakers.first?.characterID == "ru/лусия")
+        precondition(npcLine?.speakers.first?.characterID == "ru/местная жительница")
+
+        let library = reader.characters
+        let voices: [SubtitleSpeaker] = [.voxFemaleRU, .qwenDesignRussian]
+        for (caption, expected) in [("Лусия Каминос: Пойдём вместе.", GameCharacter.Playback.foreground),
+                                    ("Местная жительница: Хорошая погода.", .background)] {
+            var line = CharacterDialogue.parse(caption)!
+            line.isNPCInteraction = false
+            let character = library.entry(for: line)
+            precondition(character != nil && character?.playback == nil && character?.voiceID == nil)
+            precondition(library.playback(for: line) == expected)
+            precondition(library.voice(for: line, available: voices, fallback: nil) == .qwenDesignRussian)
+        }
+        reader.assignCharacterVoice(.voxFemaleRU, id: "ru/лусия")
+        reader.setCharacterPlayback(.muted, id: "ru/лусия")
+        _ = try await reader.importDialogueTSV(url: file, source: "cast and NPC", mapping: mapping, profileID: game.id)
+        let lucia = reader.characters.entry(named: "Лусия Каминос", language: .russian, in: game.rosterKey)
+        precondition(lucia?.voiceID == SubtitleSpeaker.voxFemaleRU.rawValue && lucia?.playback == .muted)
+        print("PASS TSV aliases use the game's automatic cast volume and VoiceDesign defaults")
+    }
+}

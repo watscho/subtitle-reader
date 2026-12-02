@@ -1,17 +1,29 @@
 import Foundation
 
 struct SubtitleLine: Equatable, Sendable {
-    let text: String
-    let language: AppLanguage
+    var text: String
+    var language: AppLanguage
     var isObjective: Bool
     var previousDialogue: String?
     var speakerLabel: String?
     var detectedSpeakerLabel: String?
     var originalCaption: String?
     var characterProfile: String?
+    // The gate emits only the newly visible tail for speech but history owns the whole caption.
+    var occurrenceID: UUID?
+    var fullDialogue: String?
+    var precedingRow: String?
     // nil when NPC name matching is inactive. The value travels with queued speech.
     var isNPCInteraction: Bool?
     var caption: String { originalCaption ?? text }
+
+    // Queue items compare their visible and spoken contents. A fresh appearance has a separate history ID.
+    static func == (left: Self, right: Self) -> Bool {
+        left.text == right.text && left.language == right.language && left.isObjective == right.isObjective
+            && left.previousDialogue == right.previousDialogue && left.speakerLabel == right.speakerLabel
+            && left.detectedSpeakerLabel == right.detectedSpeakerLabel && left.caption == right.caption
+            && left.characterProfile == right.characterProfile && left.isNPCInteraction == right.isNPCInteraction
+    }
 
     // Vision can read the last э of a drawn-out hesitation as 9 on Remote Play frames.
     private static let misreadHesitation = try! NSRegularExpression(
@@ -42,6 +54,7 @@ struct SubtitleLine: Equatable, Sendable {
         }
         guard let first else { return nil }
         self.text = Self.correctingOCR(text)
+        if self.text != text { originalCaption = text }
         self.isObjective = isObjective
         language = english == russian ? first : (english > russian ? .english : .russian)
     }

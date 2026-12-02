@@ -1,5 +1,6 @@
 .DS_Store
 /build/
+/.release-assets/
 /.silero/
 /.voice-models/
 __pycache__/

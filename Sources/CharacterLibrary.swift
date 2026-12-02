@@ -18,6 +18,9 @@ struct GameCharacter: Codable, Identifiable {
     var playback: Playback?
     var aliases: [String]?
     var gender: CharacterGender?
+    var hiddenFromRoster: Bool?
+
+    var isHidden: Bool { hiddenFromRoster == true }
 }
 
 struct CharacterRoster: Codable {
@@ -34,8 +37,10 @@ struct CharacterFilters {
     var assignment = Assignment.all
     var playback: GameCharacter.Playback?
     var search = ""
+    var characterID: String?
 
     func matches(_ entry: GameCharacter, library: CharacterLibrary) -> Bool {
+        guard characterID == nil || characterID == entry.id else { return false }
         let effective = library.effectiveGender(entry, in: library.profile)
         switch gender {
         case .male where effective != .male, .female where effective != .female,
@@ -83,6 +88,31 @@ struct CharacterLibrary: Codable {
     func roster(for game: String) -> CharacterRoster {
         CharacterRoster(characters: (games[game] ?? [:]).values.sorted { $0.id < $1.id },
                         defaultVoices: voicesByGame?[game] ?? [:], importChoices: importChoicesByGame?[game])
+    }
+
+    mutating func resetCharacterSettings(in game: String) -> Int {
+        guard var entries = games[game] else { return 0 }
+        var changed = 0
+        for (id, var entry) in entries where entry.isHidden || entry.voiceID != nil || entry.playback != nil || entry.gender != nil {
+            entry.hiddenFromRoster = nil
+            entry.voiceID = nil
+            entry.playback = nil
+            entry.gender = nil
+            entries[id] = entry
+            changed += 1
+        }
+        if changed > 0 { games[game] = entries }
+        return changed
+    }
+
+    @discardableResult
+    mutating func showCharacters(_ ids: Set<String>, in game: String) -> Int {
+        var shown = 0
+        for id in ids where games[game]?[id]?.isHidden == true {
+            games[game]?[id]?.hiddenFromRoster = nil
+            shown += 1
+        }
+        return shown
     }
 
     mutating func installRoster(_ roster: CharacterRoster, for game: String) {
@@ -160,6 +190,7 @@ struct CharacterLibrary: Codable {
                 stored.gender = stored.gender ?? entry.gender
                 stored.playback = stored.playback ?? entry.playback
                 stored.aliases = combinedAliases(stored.aliases, entry.aliases)
+                if !entry.isHidden { stored.hiddenFromRoster = nil }
                 entries[key] = stored
                 continue
             }
@@ -167,7 +198,8 @@ struct CharacterLibrary: Codable {
                                          status: entry.status, voiceID: entry.voiceID,
                                          playback: entry.playback ?? stored?.playback,
                                          aliases: combinedAliases(entry.aliases, stored?.aliases),
-                                         gender: entry.gender ?? stored?.gender)
+                                         gender: entry.gender ?? stored?.gender,
+                                         hiddenFromRoster: entry.isHidden && stored?.isHidden != false ? true : nil)
         }
         games[game] = entries
     }
@@ -189,20 +221,39 @@ struct CharacterLibrary: Codable {
 
     func entry(for line: SubtitleLine) -> GameCharacter? {
         guard let label = line.detectedSpeakerLabel ?? line.speakerLabel else { return nil }
-        let game = line.characterProfile ?? profile
+        return entry(named: label, language: line.language, in: line.characterProfile ?? profile)
+    }
+
+    func entry(named label: String, language: AppLanguage, in game: String) -> GameCharacter? {
         guard let entries = games[game] else { return nil }
-        let key = id(label, line.language, profile: game)
+        let key = id(label, language, profile: game)
         // An explicitly resolved alias can also be another character's display name.
         if let owner = importChoicesByGame?[game]?["alias/" + key], owner != key,
-           let entry = entries[owner], entry.language == line.language,
-           entry.aliases?.contains(where: { id($0, line.language, profile: game) == key }) == true {
+           let entry = entries[owner], entry.language == language,
+           entry.aliases?.contains(where: { id($0, language, profile: game) == key }) == true {
             return entry
         }
         return entries[key] ?? entries.values.first { entry in
-            entry.language == line.language && (entry.aliases?.contains {
-                id($0, line.language, profile: game) == key
+            entry.language == language && (entry.aliases?.contains {
+                id($0, language, profile: game) == key
             } ?? false)
         }
+    }
+
+    mutating func ensureCharacter(named label: String, language: AppLanguage, in game: String) throws -> String {
+        let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !CharacterDialogue.key(name).isEmpty, name.count <= 64,
+              name.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw BilingualText("Invalid character name.", "Недопустимое имя персонажа.")
+        }
+        if let entry = entry(named: name, language: language, in: game) {
+            showCharacters([entry.id], in: game)
+            return entry.id
+        }
+        let canonical = CharacterNames.canonicalLabel(name, profile: recognitionPreset(for: game))
+        let key = id(canonical, language, profile: game)
+        games[game, default: [:]][key] = GameCharacter(id: key, label: canonical, language: language, example: "")
+        return key
     }
 
     @discardableResult
@@ -258,8 +309,9 @@ struct CharacterLibrary: Codable {
     // Only the first confirmed sighting writes to disk. Later frames and repetitions are free.
     @discardableResult
     mutating func discover(_ line: SubtitleLine) -> Bool {
-        guard let label = line.detectedSpeakerLabel ?? line.speakerLabel, entry(for: line) == nil else { return false }
+        guard let label = line.detectedSpeakerLabel ?? line.speakerLabel else { return false }
         let game = line.characterProfile ?? profile
+        if let existing = entry(for: line) { return showCharacters([existing.id], in: game) > 0 }
         let canonical = CharacterNames.canonicalLabel(label, profile: recognitionPreset(for: game))
         let key = id(canonical, line.language, profile: game)
         games[game, default: [:]][key] = GameCharacter(
@@ -314,9 +366,19 @@ struct CharacterLibrary: Codable {
     }
 
     func defaultVoice(_ gender: CharacterGender, language: AppLanguage, available: [SubtitleSpeaker], game: String? = nil) -> SubtitleSpeaker? {
-        let options = available.filter { $0.language == language }
         let stored = defaultVoiceID(gender, language: language, game: game)
-        return options.first { $0.rawValue == stored } ?? options.first { $0.characterGender == gender }
+        return available.first { $0.rawValue == stored && $0.language == language }
+            ?? automaticVoice(gender, language: language, available: available)
+    }
+
+    func automaticVoice(_ gender: CharacterGender, language: AppLanguage, available: [SubtitleSpeaker]) -> SubtitleSpeaker? {
+        let options = available.lazy.filter { $0.language == language && $0.characterGender == gender }
+        return options.first { $0.backend == .qwenDesign } ?? options.first
+    }
+
+    func voiceOptions(for character: GameCharacter, in game: String, available: [SubtitleSpeaker]) -> [SubtitleSpeaker] {
+        let gender = effectiveGender(character, in: game)
+        return available.filter { $0.language == character.language && (gender == nil || $0.characterGender == gender) }
     }
 
     func playback(for line: SubtitleLine) -> GameCharacter.Playback {
@@ -366,13 +428,17 @@ struct CharacterLibrary: Codable {
 
     func voice(for line: SubtitleLine, available: [SubtitleSpeaker], fallback: SubtitleSpeaker?) -> SubtitleSpeaker? {
         guard canSpeak(line) else { return nil }
-        guard let character = entry(for: line), character.status != .blocked else { return fallback }
-        if let personal = available.first(where: { $0.rawValue == character.voiceID && $0.language == line.language }) {
+        guard let character = entry(for: line) else { return fallback }
+        return voice(for: character, in: line.characterProfile ?? profile, available: available, fallback: fallback)
+    }
+
+    func voice(for character: GameCharacter, in game: String, available: [SubtitleSpeaker], fallback: SubtitleSpeaker?) -> SubtitleSpeaker? {
+        guard character.status != .blocked else { return fallback }
+        if let personal = available.first(where: { $0.rawValue == character.voiceID && $0.language == character.language }) {
             return personal
         }
-        let game = line.characterProfile ?? profile
         guard let gender = effectiveGender(character, in: game) else { return fallback }
-        return defaultVoice(gender, language: line.language, available: available, game: game) ?? fallback
+        return defaultVoice(gender, language: character.language, available: available, game: game) ?? fallback
     }
 }
 
