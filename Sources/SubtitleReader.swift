@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 @main
 struct SubtitleReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @StateObject private var reader = Reader()
     @State private var hoveredVoicePack: VoiceBackend?
     @State private var showsCharacters = false
@@ -35,7 +37,7 @@ struct SubtitleReaderApp: App {
                     .fixedSize()
                     readingModeInfo(language)
                     Spacer()
-                    Button { showsCharacters = true } label: {
+                    Button { openWindow(id: "character-voices") } label: {
                         Label(language.text("Characters…", "Персонажи…"), systemImage: "person.2")
                     }
                     .disabled(reader.isPickingSource)
@@ -183,15 +185,22 @@ struct SubtitleReaderApp: App {
                 Button(language.text("Window…", "Окно…")) { showsWindowPicker = reader.requestCaptureAccess() }
             }
             .onChange(of: reader.needsSource) { _, needsSource in
-                if needsSource { showsCharacters = false }
+                if needsSource && showsCharacters { dismissWindow(id: "character-voices") }
             }
-            .sheet(isPresented: $showsCharacters) { CharacterSettingsView(reader: reader) }
             .sheet(isPresented: $showsWindowPicker) {
                 WindowPicker(language: language, onSelect: reader.selectWindow)
             }
         }
         .windowResizability(.contentSize)
         .defaultSize(width: 545, height: 405)
+
+        Window(language.text("Character voices", "Голоса персонажей"), id: "character-voices") {
+            CharacterSettingsView(reader: reader)
+                .onAppear { showsCharacters = true }
+                .onDisappear { showsCharacters = false }
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 740, height: 775)
     }
 
     private func header(_ language: AppLanguage) -> some View {

@@ -105,7 +105,9 @@ struct CharacterSettingsView: View {
                 }
             }
         }
-        .padding(22).frame(width: 700, height: 595)
+        .padding(22)
+        .frame(minWidth: 700, idealWidth: 740, maxWidth: .infinity,
+               minHeight: 560, idealHeight: 775, maxHeight: .infinity)
         .onChange(of: reader.activeGame.id) { selectedIDs.removeAll() }
         .onChange(of: language) { selectedIDs.removeAll() }
         .onChange(of: visibleIDs) { selectedIDs.formIntersection(visibleIDs) }
