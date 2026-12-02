@@ -2,11 +2,29 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
-## Unreleased · planned 1.5.0
+## Unreleased
+
+## [1.5.1](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.1) · 2026-12-03
+
+### Dialogue recordings
+
+- The catalogue and session history show which subtitles have recordings. Select a line to play a take, generate the first one from its final text, change its voice or model, or delete its audio.
+- Filter either view by **All**, **With audio** or **Without audio**. **Select all** covers every page of the current search, character filter or session. Record missing lines in one batch. For existing audio, review the distinct takes and select which ones to regenerate or delete. Completed recordings survive cancellation.
+- Each game saves the **Without audio** model as soon as you select it. Both views restore that choice after a restart. **Auto** uses the profile’s voices. If the chosen model lacks a voice for a selected language, the reader identifies the language before recording.
+- Open **Voice settings** beside a voice to preview your own line and adjust pitch, speed and volume. VoiceDesign and VoxCPM2 also accept delivery instructions. A saved recording can have its own tuning.
+
+### Profiles and installation
+
+- The built-in GTA VI profile links to the community subtitle source in **Characters… → Dialogue library**. **Import Russian and English…** reads both TSVs from one downloaded ZIP or extracted folder and imports the speaker directory when available. New installations start with an empty dialogue library. Gameplay history and recordings are stored locally.
+- **Delete all names…** clears the three character lists for the active game. The library can also delete one catalogue line, the whole catalogue, selected session entries or a session, with confirmation.
+- The installer requires **macOS 15.0 or later on Apple silicon (arm64)**. The English and Russian **About Subtitle Reader** window and the installation guide list capture permission, voice setup and disk space. [Minimum system requirements](README.md#minimum-system-requirements)
+
+## [1.5.0 source tag](https://github.com/watscho/subtitle-reader/tree/v1.5.0) · 2026-12-02
+
+Build 46 was tagged for source. The changes below are included in the 1.5.1 installer.
 
 ### Game profiles and playback
 
-- New installations open with the built-in GTA VI profile selected. The DMG includes both subtitle TSVs, 109 speaker names in Russian and English, and verified dialogue associations ready to use on first launch. Personal history and generated audio start empty.
 - **Reset settings** keeps names and approvals in the active game. Voices and playback return to Auto, and the profile infers gender again. **Sync with TSV** can populate cards from a local speaker directory and link subtitles using verified Explorer IDs and unambiguous signed history.
 - The **Name** filter lists characters across all status tabs for the selected game and language. Choosing a name opens its tab and clears the other filters.
 - Character voice menus follow the character's known gender. Auto prefers the matching VoiceDesign voice when installed and uses the profile's chosen default when set.
@@ -22,14 +40,14 @@
 ### Recognition and voices
 
 - A single TSV text can correct a comma read as a period or a period read as a comma when the full subtitle matches in the same language. An exact match takes priority. Competing punctuation variants keep the OCR text.
-- **PS Remote Play OCR** samples the selected window at 8 Hz while reading. On a five-line replay, every line reached the player in both trials at each rate. Median latency to the first audio buffer was 427–433 ms at 8 Hz and 516–665 ms at 5 Hz. [Capture timings](docs/remote-play-audio.md#захват-окна-с-озвучкой-при-5-и-8-гц)
+- **PS Remote Play OCR** samples the selected window at 8 Hz while reading. On a five-line replay, every line reached the player in both trials at each rate. Median latency to the first audio buffer was 427–433 ms at 8 Hz and 516–665 ms at 5 Hz. [Capture timings](docs/remote-play-audio.md#window-capture-with-speech-at-5-and-8-hz)
 - A visible multiline subtitle stays recognized when OCR temporarily loses an interior row. Restoring that row no longer queues a duplicate ahead of the next reply.
-- The Russian female VoxCPM2 voice uses a Russian prompt for warm, clearly articulated conversation. At matched playback levels, local transcription matched 18 of 23 complete phrases, up from 13. [Voice comparison](docs/npc-dialogue-audio.md#дикция-туристки-в-сборке-38)
+- The Russian female VoxCPM2 voice uses a Russian prompt for warm, clearly articulated conversation. At matched playback levels, local transcription matched 18 of 23 complete phrases, up from 13. [Voice comparison](docs/npc-dialogue-audio.md#the-tourists-diction-in-build-38)
 
 ### Verification
 
 - Recorded GTA replays covered name matching, duplicate suppression, queue delay, and speech levels. The final queue replay played all five Lucia lines. The first buffer for the delayed reply reached the player after 2.60 s with the saved regions. Three queued tourist lines were skipped. [Replay setup and results](docs/npc-dialogue-audio.md)
-- [Local checks and reproduction notes](docs/README.md#сборка-и-проверки)
+- [Local checks and reproduction notes](docs/README.md#build-and-test)
 
 ## [1.4.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.4.0) · 2026-12-02
 
@@ -78,17 +96,17 @@ P90 is the 27th fastest of 30 measurements. Both releases use the same test phra
 
 | Language | Voice | 1.3.0 median (ms) | 1.3.0 P90 (ms) | 1.2.0 median (ms) | 1.2.0 P90 (ms) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Russian | VoiceDesign 1.7B · Женский | 108 | 170 | 87 | 151 |
-| Russian | VoiceDesign 1.7B · Мужской | 103 | 203 | 85 | 152 |
-| Russian | VoxCPM2 · Женский | 992 | 1403 | 644 | 1205 |
-| Russian | VoxCPM2 · Мужской | 592 | 931 | 525 | 1122 |
-| Russian | Fish S2 Pro · Женский | 765 | 1292 | 682 | 784 |
-| Russian | Fish S2 Pro · Мужской | 725 | 1126 | 692 | 764 |
-| Russian | Silero · Женский 1 | 22 | 24 | 20 | 22 |
-| Russian | Silero · Женский 2 | 21 | 22 | 20 | 21 |
-| Russian | Silero · Мужской 1 | 21 | 23 | 19 | 21 |
-| Russian | Silero · Мужской 2 | 19 | 21 | 19 | 19 |
-| Russian | Qwen · Женский | 162 | 181 | 147 | 163 |
+| Russian | VoiceDesign 1.7B · Female | 108 | 170 | 87 | 151 |
+| Russian | VoiceDesign 1.7B · Male | 103 | 203 | 85 | 152 |
+| Russian | VoxCPM2 · Female | 992 | 1403 | 644 | 1205 |
+| Russian | VoxCPM2 · Male | 592 | 931 | 525 | 1122 |
+| Russian | Fish S2 Pro · Female | 765 | 1292 | 682 | 784 |
+| Russian | Fish S2 Pro · Male | 725 | 1126 | 692 | 764 |
+| Russian | Silero · Female 1 | 22 | 24 | 20 | 22 |
+| Russian | Silero · Female 2 | 21 | 22 | 20 | 21 |
+| Russian | Silero · Male 1 | 21 | 23 | 19 | 21 |
+| Russian | Silero · Male 2 | 19 | 21 | 19 | 19 |
+| Russian | Qwen · Female | 162 | 181 | 147 | 163 |
 | English | VoiceDesign 1.7B · Female | 90 | 128 | 83 | 86 |
 | English | VoiceDesign 1.7B · Male | 93 | 119 | 84 | 85 |
 | English | VoxCPM2 · Female | 989 | 1285 | 829 | 1830 |
@@ -121,17 +139,17 @@ P90 is the 27th fastest of 30 measurements. The last column shows published 1.1.
 
 | Language | Voice | 1.2.0 median (ms) | 1.2.0 P90 (ms) | 1.1.0 median (ms) |
 | --- | --- | ---: | ---: | ---: |
-| Russian | VoiceDesign 1.7B · Женский | 87 | 151 | 89 |
-| Russian | VoiceDesign 1.7B · Мужской | 85 | 152 | — |
-| Russian | VoxCPM2 · Женский | 644 | 1205 | — |
-| Russian | VoxCPM2 · Мужской | 525 | 1122 | — |
-| Russian | Fish S2 Pro · Женский | 682 | 784 | — |
-| Russian | Fish S2 Pro · Мужской | 692 | 764 | — |
-| Russian | Silero · Женский 1 | 20 | 22 | 21 |
-| Russian | Silero · Женский 2 | 20 | 21 | 21 |
-| Russian | Silero · Мужской 1 | 19 | 21 | 20 |
-| Russian | Silero · Мужской 2 | 19 | 19 | 19 |
-| Russian | Qwen · Женский | 147 | 163 | 145 |
+| Russian | VoiceDesign 1.7B · Female | 87 | 151 | 89 |
+| Russian | VoiceDesign 1.7B · Male | 85 | 152 | — |
+| Russian | VoxCPM2 · Female | 644 | 1205 | — |
+| Russian | VoxCPM2 · Male | 525 | 1122 | — |
+| Russian | Fish S2 Pro · Female | 682 | 784 | — |
+| Russian | Fish S2 Pro · Male | 692 | 764 | — |
+| Russian | Silero · Female 1 | 20 | 22 | 21 |
+| Russian | Silero · Female 2 | 20 | 21 | 21 |
+| Russian | Silero · Male 1 | 19 | 21 | 20 |
+| Russian | Silero · Male 2 | 19 | 19 | 19 |
+| Russian | Qwen · Female | 147 | 163 | 145 |
 | English | VoiceDesign 1.7B · Female | 83 | 86 | — |
 | English | VoiceDesign 1.7B · Male | 84 | 85 | — |
 | English | VoxCPM2 · Female | 829 | 1830 | — |

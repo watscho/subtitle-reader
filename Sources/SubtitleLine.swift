@@ -12,6 +12,8 @@ struct SubtitleLine: Equatable, Sendable {
     // The gate emits only the newly visible tail for speech but history owns the whole caption.
     var occurrenceID: UUID?
     var fullDialogue: String?
+    // The complete corrected history text can differ from the spoken continuation.
+    var catalogueText: String?
     var precedingRow: String?
     // nil when NPC name matching is inactive. The value travels with queued speech.
     var isNPCInteraction: Bool?

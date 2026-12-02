@@ -15,6 +15,7 @@ final class VoiceProcess {
         let speaker: String
         let previousDialogue: String?
         let compactPauses: Bool
+        let voiceDirection: String?
     }
 
     private struct Response: Decodable {
@@ -243,12 +244,13 @@ final class VoiceProcess {
     }
 
     func request(id: UUID, text: String, speaker: SubtitleSpeaker, previousDialogue: String? = nil,
-                 compactPauses: Bool = false,
+                 compactPauses: Bool = false, voiceDirection: String? = nil,
                  receive: @escaping (Event, @escaping () -> Void) -> Void) {
         prewarm()
         let request = Request(id: id, text: text, speaker: speaker.rawValue,
                               previousDialogue: backend == .qwenDesign ? previousDialogue : nil,
-                              compactPauses: compactPauses)
+                              compactPauses: compactPauses,
+                              voiceDirection: VoiceTuning.modelDirection(voiceDirection, for: backend))
         guard availableSpeakers.contains(speaker), let input, process?.isRunning == true,
               var message = try? JSONEncoder().encode(request) else {
             receive(.failed, {})

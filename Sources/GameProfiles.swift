@@ -93,6 +93,27 @@ struct GameProfile: Codable, Identifiable {
     var requiresSourceConfirmation = false
     var rule = SpeakerRule()
     var remotePlay = false
+    private(set) var voiceTunings: [String: VoiceTuning]?
+    private(set) var missingRecordingModelID: String?
+
+    var missingRecordingModel: VoiceBackend? {
+        get { missingRecordingModelID.flatMap(VoiceBackend.init(rawValue:)) }
+        set { missingRecordingModelID = newValue?.rawValue }
+    }
+
+    func tuning(for speaker: SubtitleSpeaker) -> VoiceTuning {
+        guard let tuning = voiceTunings?[speaker.rawValue], tuning.isValid else { return VoiceTuning() }
+        return tuning
+    }
+
+    mutating func setVoiceTuning(_ tuning: VoiceTuning, for speaker: SubtitleSpeaker) {
+        guard tuning.isValid else { return }
+        var value = tuning
+        value.direction = VoiceTuning.modelDirection(tuning.direction, for: speaker.backend) ?? ""
+        var tunings = voiceTunings ?? [:]
+        tunings[speaker.rawValue] = value == VoiceTuning() ? nil : value
+        voiceTunings = tunings.isEmpty ? nil : tunings
+    }
 
     mutating func recordCapture(_ source: GameCapture, explicitlySelected: Bool) {
         // Always compare later window sizes against the user's last confirmed geometry.
@@ -106,6 +127,7 @@ struct GameProfile: Codable, Identifiable {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 64
             && !recognitionPreset.isEmpty && recognitionPreset.count <= 64 && settings.isValid
             && (capture?.isValid ?? true)
+            && (voiceTunings?.allSatisfy { !$0.key.isEmpty && $0.key.count <= 256 && $0.value.isValid } ?? true)
     }
 }
 

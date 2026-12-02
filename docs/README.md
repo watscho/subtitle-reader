@@ -1,47 +1,50 @@
-# Документация Subtitle Reader
+# Subtitle Reader documentation
 
-Чтобы продолжить работу после перерыва, открой [прогресс проекта](progress.md).
+To pick up work after a break, start with [project progress](progress.md).
 
-| Что нужно узнать | Где смотреть |
+| Question | Guide |
 | --- | --- |
-| Как установить приложение, выбрать голоса и начать чтение | [Руководство пользователя](../README.md) |
-| Как настроить профиль, персонажей, личные голоса и фоновую речь | [Игровой режим](game-mode.md) |
-| Как сравнивали качество OCR и почему выбран текущий вариант | [Проверка PS Remote Play OCR](remote-play-ocr.md) |
-| Что проверили для L2, дублей, очереди и дикции | [Разговор с NPC и сравнение голосов](npc-dialogue-audio.md) |
-| Как проверяли более ранние эпизоды и варианты рамок | [Игровые сцены и контрольные замеры](research/gta-vi-game-optimization-ru.md) |
-| Сколько проходит от появления субтитра до первого аудиобуфера | [Замеры озвучки в GTA](remote-play-audio.md) |
-| Что входит в каждую версию и как сравнивали скорость моделей | [Changelog и замеры голосов](../CHANGELOG.md) |
-| Какие этапы и критерии согласованы для OCR и массовой озвучки | [План и результат проверки](superpowers/plans/2026-12-02-remote-play-ocr-character-playback.md) |
+| Which Macs can run the app, and what does voice setup require? | [Minimum system requirements](../README.md#minimum-system-requirements) |
+| How do I install the app, choose voices, and start reading subtitles? | [User guide](../README.md) |
+| How do I set up game profiles, characters, personal voices, and background speech? | [Game mode](game-mode.md) |
+| How do I import bilingual subtitles, preview a voice or manage recordings in bulk? | [Dialogue library](dialogue-library.md) |
+| How did the OCR methods compare, and why did we keep the current one? | [PS Remote Play OCR evaluation](remote-play-ocr.md) |
+| How did we check L2, duplicate lines, speech queue behavior, and pronunciation? | [NPC dialogue and voice comparisons](npc-dialogue-audio.md) |
+| How did earlier scenes perform with different capture regions? | [Gameplay scenes and baseline measurements](research/gta-vi-game-optimization-ru.md) |
+| How long does it take to schedule the first audio buffer after a subtitle appears? | [GTA speech latency](remote-play-audio.md) |
+| What changed in each release, and how did the voice models compare on speed? | [Changelog and voice benchmarks](../CHANGELOG.md) |
+| What stages and acceptance criteria did we use for OCR and bulk character playback settings? | [Validation plan and results](superpowers/plans/2026-12-02-remote-play-ocr-character-playback.md) |
 
-[Библиотека игрового профиля, импорт TSV, перенос и проверка на игровых кадрах](dialogue-library.md)
 
-## Где искать реализацию
+## Source code
 
-- **Захват и OCR.** [SubtitleCapture.swift](../Sources/SubtitleCapture.swift) обрабатывает кадры и запускает Vision. [RemotePlayFrames.swift](../Sources/RemotePlayFrames.swift) содержит обработку кадров Remote Play. [SubtitleGate.swift](../Sources/SubtitleGate.swift) отвечает за подтверждение текста.
-- **Профили и персонажи.** [GameProfiles.swift](../Sources/GameProfiles.swift) хранит настройки игр. [CharacterLibrary.swift](../Sources/CharacterLibrary.swift) отвечает за имена, псевдонимы и назначения. Список и массовые действия находятся в [CharacterSettingsView.swift](../Sources/CharacterSettingsView.swift).
-- **Очередь и звук.** [SubtitleReader.swift](../Sources/SubtitleReader.swift) связывает захват, профиль и озвучку. [SubtitleQueue.swift](../Sources/SubtitleQueue.swift) управляет очередью, а [SubtitleVoice.swift](../Sources/SubtitleVoice.swift) воспроизводит речь. Локальные модели обслуживают [процессы синтеза](../Voice/).
+- **Capture and OCR.** [SubtitleCapture.swift](../Sources/SubtitleCapture.swift) processes captured frames and runs Vision. [RemotePlayFrames.swift](../Sources/RemotePlayFrames.swift) handles Remote Play frames. [SubtitleGate.swift](../Sources/SubtitleGate.swift) decides when to confirm a subtitle.
+- **Profiles and characters.** [GameProfiles.swift](../Sources/GameProfiles.swift) stores game settings. [CharacterLibrary.swift](../Sources/CharacterLibrary.swift) manages names, aliases, and assignments. [CharacterSettingsView.swift](../Sources/CharacterSettingsView.swift) displays the character list and handles bulk changes.
+- **Speech queue and playback.** [SubtitleReader.swift](../Sources/SubtitleReader.swift) connects capture, the active profile, and speech. [SubtitleQueue.swift](../Sources/SubtitleQueue.swift) manages the queue, and [SubtitleVoice.swift](../Sources/SubtitleVoice.swift) plays the audio. [Synthesis workers](../Voice/) run the local models.
 
-## Сборка и проверки
+## Build and test
 
-Команды выполняются из корня проекта на Mac с Apple Silicon и Xcode Command Line Tools.
+Run these commands from the project root on an Apple Silicon Mac with the Xcode Command Line Tools installed.
 
-| Задача | Команда или инструкция |
+| Task | Command or instructions |
 | --- | --- |
-| Собрать приложение для локальной проверки | `./build.sh` → `build/Subtitle Reader.app` |
-| Собрать образ для установки | `./package.sh` → `build/Subtitle Reader.dmg` |
-| Узнать номер сборки приложения | `plutil -extract CFBundleVersion raw -o - "build/Subtitle Reader.app/Contents/Info.plist"` |
-| Проверить назначение озвучки и сохранение профиля | `bash Tests/Integration/check-character-playback.sh` |
-| Собрать контрольный OCR и текущий OCR | `bash Tests/RemotePlay/build-replay.sh "$(mktemp -d)" v1.4.0` |
-| Проверить подсчёт ошибок OCR и задержек | `python3 -m unittest discover -s Tests/RemotePlay -p 'test_*.py'` |
-| Проверить подготовку реплик для Qwen | `python3 -m unittest discover -s Tests -p 'QwenDeliveryTests.py'` |
+| Build the app for local testing | `./build.sh` → `build/Subtitle Reader.app` |
+| Build the installer | `./package.sh` → `build/Subtitle Reader.dmg` |
+| Read the app’s build number | `plutil -extract CFBundleVersion raw -o - "build/Subtitle Reader.app/Contents/Info.plist"` |
+| Run all Swift suites and native integration checks, including the English and Russian library UI | `bash Tests/Integration/check-dialogue-library.sh` |
+| Check character playback assignments and profile persistence | `bash Tests/Integration/check-character-playback.sh` |
+| Build the baseline and current OCR replay tools | `bash Tests/RemotePlay/build-replay.sh "$(mktemp -d)" v1.4.0` |
+| Check OCR error counts and latency calculations | `python3 -m unittest discover -s Tests/RemotePlay -p 'test_*.py'` |
+| Check dialogue preparation for Qwen | `python3 -m unittest discover -s Tests -p 'QwenDeliveryTests.py'` |
 
-Для проверки распознавания на игровых кадрах используй раздел «Воспроизведение» в [отчёте по OCR](remote-play-ocr.md). Там указаны контрольные версии, формат разметки и команды прогона.
+To test recognition on gameplay frames, see [Reproducing the tests in the OCR report](remote-play-ocr.md#reproducing-the-tests). It lists the baseline versions, annotation format, and replay commands.
 
+For the 1.5.1 installer, platform checks and test results, see the [release verification record](progress.md#verification-results).
 
-### Проверки версии 1.5.0 (39)
+### Historical checks for version 1.5.0 (39)
 
-- Собрали `ReaderCore` с `-enable-testing` и запустили 17 отдельных Swift-наборов из `Tests/*Tests.swift`. Они покрывают подтверждение субтитров, очередь, сохранённый захват, маршрутизацию, миграцию профилей, экспорт и голоса. Для запуска отдельного набора добавьте в его тестовую копию `@testable import ReaderCore` и соберите её с теми же флагами, что использует [проверка массовой настройки](../Tests/Integration/check-character-playback.sh).
-- С тем же модулем запустили `CharacterPlayback.swift` и `WindowSelection.swift` из `Tests/Integration`. Проверили сохранение массовой настройки и предпросмотр рамки L2 на русском и английском, включая справку, жесты, Enter и Escape.
-- Запустили 22 теста подготовки реплик для Qwen и три теста оценки OCR и аудио. Сценарии с реальными моделями, разметкой и таймкодами описаны в отчётах [по захвату](remote-play-audio.md) и [по диалогу с NPC](npc-dialogue-audio.md).
-- Повторно прогнали Apple Vision на 100 кадрах сцены 00:24–00:44 из записи 2 декабря. Текущий OCR подтвердил все 11 реплик. Текст, имена и порядок совпали с журналом контроля 1.4.0. [Сцена и команда извлечения](remote-play-audio.md#телефонный-разговор-и-прохожие-2-декабря-2026)
-- Собрали локальный DMG через `package.sh`. Проверили `hdiutil verify`, подпись смонтированного приложения через `codesign --verify --deep --strict` и версию 1.5.0 (39) из его `Info.plist`. В упакованном VoxCPM2 повторили две реплики Туристки. PCM побайтно совпал с проверенными образцами сборки 38.
+- We built `ReaderCore` with `-enable-testing` and ran 17 separate Swift suites from `Tests/*Tests.swift`. They cover subtitle confirmation, the queue, saved capture settings, routing, profile migration, export, and voices. To run one suite, add `@testable import ReaderCore` to a test copy and compile it with the flags from the [bulk playback settings check](../Tests/Integration/check-character-playback.sh).
+- We ran `CharacterPlayback.swift` and `WindowSelection.swift` from `Tests/Integration` against the same module. We checked that bulk settings persisted and tested the L2 region preview in Russian and English, including help, gestures, Enter, and Escape.
+- We ran 22 Qwen dialogue preparation tests and three OCR and audio evaluation tests. For runs with real models, annotations, and timestamps, see the [capture report](remote-play-audio.md) and [NPC dialogue report](npc-dialogue-audio.md).
+- We reran Apple Vision on 100 frames from 00:24–00:44 in the December 2 recording. The current OCR confirmed all 11 lines. The text, names, and order matched the 1.4.0 baseline log. [Scene and frame extraction command](remote-play-audio.md#phone-call-and-passersby-december-2-2026)
+- We built a local DMG with `package.sh`, verified the image with `hdiutil verify`, checked the mounted app’s signature with `codesign --verify --deep --strict`, and read version 1.5.0 (39) from its `Info.plist`. The packaged VoxCPM2 synthesized two female tourist lines. The PCM output matched the verified build 38 samples byte for byte.

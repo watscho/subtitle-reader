@@ -33,23 +33,28 @@ enum GameProfilePackage {
         return transfer
     }
 
-    private static func copyAudio(from source: URL, to destination: URL, importing: Bool) throws {
+    private static func copyAudio(from source: URL, to destination: URL, importing: Bool, required: Set<String>) throws {
         try files.createDirectory(at: destination, withIntermediateDirectories: false)
-        if !importing && !files.fileExists(atPath: source.path) { return }
+        if !importing && !files.fileExists(atPath: source.path) {
+            guard required.isEmpty else { throw invalid }
+            return
+        }
         try check(source, directory: true)
         let entries = try files.contentsOfDirectory(at: source, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
                                                     options: [.skipsHiddenFiles])
+        var missing = required
         for url in entries {
             try Task.checkCancellation()
             let name = url.deletingPathExtension().lastPathComponent
-            guard url.pathExtension == "pcm", name.utf8.count == 64,
-                  name.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { throw invalid }
+            guard url.pathExtension == "pcm", DialogueCachedTrack.isValidKey(name) else { throw invalid }
             try check(url, directory: false)
             let out = destination.appendingPathComponent(url.lastPathComponent)
             try files.copyItem(at: url, to: out)
             try check(out, directory: false)
             try DialogueAudioFile.validate(out)
+            missing.remove(name)
         }
+        guard missing.isEmpty else { throw invalid }
     }
 
     private static func stage(beside destination: URL, _ write: (URL) throws -> Void) throws -> URL {
@@ -69,11 +74,13 @@ enum GameProfilePackage {
     static func export(_ transfer: GameTransfer, snapshot: URL, audio: URL,
                        speakerDirectory: URL? = nil, to destination: URL) throws {
         guard case .fullProfile(let copy) = transfer else { throw invalid }
-        try validate(snapshot, with: copy.roster)
         let staging = try stage(beside: destination) { directory in
             try transfer.encode(sizeLimit: nil).write(to: directory.appendingPathComponent(manifestName))
-            try files.copyItem(at: snapshot, to: directory.appendingPathComponent(DialogueStore.filename))
-            try copyAudio(from: audio, to: directory.appendingPathComponent(audioName), importing: false)
+            let database = directory.appendingPathComponent(DialogueStore.filename)
+            try files.copyItem(at: snapshot, to: database)
+            try check(database, directory: false)
+            let required = try validate(database, with: copy.roster)
+            try copyAudio(from: audio, to: directory.appendingPathComponent(audioName), importing: false, required: required)
             if let speakerDirectory { try copySpeakerDirectory(from: speakerDirectory, into: directory) }
         }
         defer { try? files.removeItem(at: staging) }
@@ -93,9 +100,9 @@ enum GameProfilePackage {
             let copy = directory.appendingPathComponent(DialogueStore.filename)
             try files.copyItem(at: database, to: copy)
             try check(copy, directory: false)
-            try validate(copy, with: roster)
+            let required = try validate(copy, with: roster)
             try copyAudio(from: package.appendingPathComponent(audioName), to: directory.appendingPathComponent(audioName),
-                          importing: true)
+                          importing: true, required: required)
             try copySpeakerDirectory(from: package.appendingPathComponent(DialogueSpeakerDirectory.filename), into: directory)
         }
         defer { try? files.removeItem(at: staging) }
@@ -131,8 +138,8 @@ enum GameProfilePackage {
         }
     }
 
-    private static func validate(_ database: URL, with roster: CharacterRoster) throws {
+    private static func validate(_ database: URL, with roster: CharacterRoster) throws -> Set<String> {
         let characters = Dictionary(roster.characters.map { ($0.id, $0.language) }, uniquingKeysWith: { first, _ in first })
-        try DialogueStore.validate(database: database, characters: characters)
+        return try DialogueStore.validate(database: database, characters: characters)
     }
 }

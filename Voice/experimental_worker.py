@@ -277,8 +277,14 @@ def english_design_delivery(text):
     return "calm"
 
 
-def qwen_design_instruction(text, delivery, speaker="qwen_design_ru"):
+def with_voice_direction(instruction, voice_direction):
+    note = voice_direction.strip() if isinstance(voice_direction, str) else ""
+    return f"{instruction.rstrip()} Voice direction: {note}" if note else instruction
+
+
+def qwen_design_instruction(text, delivery, speaker="qwen_design_ru", voice_direction=None):
     instruction = QWEN_DESIGN_VOICES[speaker] + QWEN_DESIGN_DIRECTIONS[delivery]
+    instruction = with_voice_direction(instruction, voice_direction)
     if speaker.endswith("_en"):
         return instruction
     cues = {}
@@ -324,8 +330,8 @@ def setup_qwen_design(runtime):
 
     model = load_model(str(runtime / "model"))
 
-    def synthesize(text, speaker, delivery="calm"):
-        instruction = qwen_design_instruction(text, delivery, speaker)
+    def synthesize(text, speaker, delivery="calm", voice_direction=None):
+        instruction = qwen_design_instruction(text, delivery, speaker, voice_direction)
         # A focused follow-up stays close to dialogue level even as the actor projects more.
         gain = {"sharp": 0.8, "urgent_warning": 0.8, "pleading": 0.8, "focused": 0.71,
                 "reassure": 0.8, "raise_alarm": 0.8}.get(delivery, 1.0)
@@ -403,7 +409,7 @@ def setup_voxcpm2(runtime):
         "voxcpm2_male_en": resources / "voxcpm2-male-ref.wav",
     }
 
-    def synthesize(text, speaker):
+    def synthesize(text, speaker, voice_direction=None):
         reference = None
         if speaker in russian_directions:
             direction = russian_directions[speaker]
@@ -415,7 +421,7 @@ def setup_voxcpm2(runtime):
             )
         mx.random.seed(42)
         for result in model.generate(
-            text=text, ref_audio=reference, instruct=direction,
+            text=text, ref_audio=reference, instruct=with_voice_direction(direction, voice_direction),
             max_tokens=max(96, 3 * len(text)),
         ):
             yield result.audio, result.sample_rate
@@ -594,16 +600,19 @@ def serve(runtime, backend):
             request_id = request["id"]
             try:
                 text = " ".join(request["text"].split())
+                voice_direction = request.get("voiceDirection")
                 if backend == "qwen-design":
                     speaker = request["speaker"]
                     delivery = english_design_delivery(text) if speaker.endswith("_en") else scene_delivery(text, request.get("previousDialogue"))
-                    chunks = synthesize(text, speaker, delivery)
+                    chunks = synthesize(text, speaker, delivery, voice_direction)
                     packets = pcm_chunks(chunks, backend)
                     if not request.get("compactPauses"):
                         packets = trim_design_lead_in(packets)
                         if delivery in ("raise_alarm", "reassure", "sharp", "urgent_warning",
                                         "pleading", "tense", "quiet", "focused"):
                             packets = shorten_pauses(packets)
+                elif backend == "voxcpm2":
+                    packets = pcm_chunks(synthesize(text, request["speaker"], voice_direction), backend)
                 else:
                     packets = pcm_chunks(synthesize(text, request["speaker"]), backend)
                 if request.get("compactPauses") and backend in ("qwen", "qwen-design"):

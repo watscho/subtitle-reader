@@ -1,173 +1,173 @@
-# PS Remote Play — проверка распознавания
+# PS Remote Play OCR evaluation
 
-Переключатель сохраняется отдельно для каждой игры. При первом запуске используется обычное распознавание. Режим Remote Play экспериментальный. На контрольных записях он помог в отдельных местах с пережатым изображением. Точность короткого диалога по-прежнему зависит от высоты текста и от того, попала ли вся подпись в область захвата.
+Each game profile saves its own Remote Play setting. The reader uses standard OCR on first launch. Remote Play mode is experimental. It helped with some heavily compressed passages in the test recordings. Accuracy on short lines still depends on text height and whether the capture region includes the entire subtitle.
 
-## Что делает приложение
+## How recognition works
 
-Первый запрос Apple Vision получает исходные пиксели выбранной области. Приложение оценивает резкость видимых штрихов и перепады яркости на границах блоков, сравнивает два последовательных наблюдения и включает обработку при устойчивом ухудшении. В истории остаются до трёх разреженных карт контуров, время и результаты чтения. Буферы кадров принадлежат ScreenCaptureKit и освобождаются по мере обработки. Смена геометрии, остановка потока и новая сессия сбрасывают историю. При перегрузке захват может заменить ожидающий кадр более свежим.
+The first Apple Vision request uses the original pixels from the selected region. The reader measures the sharpness of visible strokes and changes in brightness at block boundaries. It compares two consecutive observations and enables processing when the degradation persists. It keeps up to three sparse edge maps, timestamps and OCR results. ScreenCaptureKit owns the frame buffers and releases them as processing progresses. A change in capture geometry, a stopped stream or a new session clears the history. Under load, a newer frame can replace a pending one.
 
-Один дополнительный запрос может проверить зеркальное направление, алфавит короткой строки или вариант с мягкой тоновой кривой. Предел для режима Remote Play — два запроса Vision на исходный кадр. Приложение пропускает повтор при поступлении более свежего кадра или если от начала обработки прошло 115 мс. Это порог для запуска повтора внутри периода 200 мс. Отдельный запрос Vision может занимать дольше всего периода.
+One additional request can check a mirrored orientation, the script of a short line or an image with a gentle tone curve. Remote Play mode allows at most two Vision requests per source frame. The reader skips the retry if a newer frame arrives or if 115 ms have elapsed since processing began. The 115 ms limit applies to starting a retry within the 200 ms capture interval. An individual Vision request can take longer than the entire interval.
 
-При сравнении вариантов учитываются расположение строк, уверенность Vision, подписи, цель и совпадение с предыдущей свежей строкой. Цвет задания и доля светлых пикселей рассчитываются на исходной области по нормализованным координатам Vision. Обе попытки дают одно наблюдение для подтверждения. Обычная строка подтверждается за два независимо полученных кадра. Для серии, где все оценки ниже 0,5, нужны три. При смене языка действуют прежние дополнительные проверки. Короткие слова без подписи и пунктуации должны совпасть по буквам. Так два разных обрывка появляющейся цели не образуют самостоятельную реплику.
+The reader compares line positions, Vision confidence, speaker labels, objective text and agreement with the previous fresh line. It uses Vision's normalized coordinates to measure the objective color and the proportion of bright pixels in the original region. The two passes count as one observation for confirmation. A normal line needs two independently captured frames. A sequence in which every confidence score is below 0.5 needs three. The existing additional checks apply when the language changes. Short words without a speaker label or punctuation must match letter for letter. This prevents two different fragments of a fading-in objective from being confirmed as a separate line.
 
-## Записи и методика
+## Recordings and methods
 
-Mac17,9, macOS 27.2.1, сборка 26B131, Swift с оптимизацией. Русский и английский включены в Vision. Обе версии получают одни и те же области, разметку и частоту 5 Гц. Контроль собирается из тега `v1.3.0`. Для новой версии проверены переключатель в положениях «Вкл.» и «Выкл.». Исходные кадры относятся к пользовательским записям игры. Параметры сетевого кодека и условия связи с консолью в этих материалах неизвестны.
+Tests ran on a Mac17,9 with macOS 27.2.1, build 26B131, using an optimized Swift build and Vision with Russian and English enabled. Both versions received the same capture regions and annotations at 5 Hz. The baseline was built from the `v1.3.0` tag. The new version was tested with Remote Play on and off. The source frames came from user recordings of gameplay. The recordings do not identify the network codec settings or the connection conditions between the Mac and the console.
 
-| Эпизод | Область исходника, пикс. | Кадры | Реплики и цели | Содержание |
+| Scene | Source region, pixels | Frames | Lines and objectives | Scene details |
 | --- | ---: | ---: | ---: | --- |
-| Поездка к Peewees (`development`) | 2200 × 400 | 50 | 6 | Тёмная движущаяся сцена, три коротких ответа, постепенно проявляющееся задание |
-| Перед концертом (`heldout`) | 3200 × 340 | 56 | 7 | Цветные имена, смена говорящих и пустые интервалы |
-| Вечеринка (`party`) | 2500 × 510 | 55 | 7 | Две одновременно видимые подписи, реплика «Во!», частично срезанная верхняя строка |
-| Инвестиции (`investment`) | 2500 × 510 | 60 | 5 | Ещё одна запись с переходом между собеседниками и заданием. Зарезервирована после исправления выбора варианта на вечеринке |
-| Отрицательный контроль (`negative`) | Две исходные области | 57 | 0 | Движущаяся машина с мини-картой и помещение с элементом интерфейса |
+| Drive to Peewees (`development`) | 2200 × 400 | 50 | 6 | Dark scene in motion, three short replies and an objective fading in |
+| Before the concert (`heldout`) | 3200 × 340 | 56 | 7 | Colored speaker names, speaker changes and intervals without subtitles |
+| Party (`party`) | 2500 × 510 | 55 | 7 | Two subtitles visible at once, the line “Во!” and a partially cropped top line |
+| Investment (`investment`) | 2500 × 510 | 60 | 5 | Another recording with a speaker change and an objective. Held out after the candidate selection fix for the party scene |
+| Negative control (`negative`) | Two source regions | 57 | 0 | A moving car with a minimap and an interior with a UI element |
 
-Границы видимости, имя, тип события и переносы строк размечены по кадрам. Начало интервала включается, конец исключается. Один кадр равен 200 мс. У реплики, уже видимой в начале записи, отсчёт начинается с первого доступного кадра. «Короткая» означает диалоговую строку до 15 символов после нормализации. «Исходное» означает качество записи. Для сжатого варианта область уменьшена до 52% по обеим осям и сохранена в JPEG 4:2:0 с параметром FFmpeg `-q:v 14`. Для смены качества средняя треть эпизода уменьшена, растянута обратно и сохранена с `-q:v 18`. Геометрия на таком переходе постоянна.
+Frame annotations record visibility intervals, speaker names, event types and line breaks. Intervals include the first frame and exclude the end frame. Each frame represents 200 ms. For lines already visible at the start of a clip, timing starts at the first available frame. A short line is a dialogue line of up to 15 characters after normalization. Original quality means the quality of the recording. For the compressed variant, each region was downscaled to 52% on both axes and saved as 4:2:0 JPEG with FFmpeg's `-q:v 14`. For the quality-switch variant, the middle third of each scene was downscaled, enlarged back to its original size and saved with `-q:v 18`. Frame geometry stayed constant across that transition.
 
-CER до подтверждения учитывает весь видимый текст, имена и пунктуацию на каждом кадре. CER подтверждённой реплики считает расстояние Левенштейна по произносимому тексту. Регистр и последовательности пробелов нормализуются. Лишние события, дубли и несовпадения имён учитываются отдельно. Сопоставление выбирает ближайший видимый эталон при нормированном расстоянии до 0,65. Неполная реплика может пройти сопоставление и одновременно иметь высокий CER.
+The pre-confirmation character error rate (CER) covers all visible text, including names and punctuation, on each frame. Confirmed-line CER uses the Levenshtein distance on the text sent for speech. The scorer normalizes case and runs of whitespace. It counts extra events, duplicates and speaker mismatches separately. It matches the nearest visible reference up to a normalized distance of 0.65. A partial line can match a reference and still have a high CER.
 
-Для задержки стенд прогревает Vision на последовательности кадров, очищает историю, запускает воспроизведение по часам и при отставании на период пропускает устаревшие кадры. Задержка OCR включает декодирование, Vision, выбор текста и подтверждение с момента первого видимого кадра. P95 — порядковая статистика по достигшим подтверждения событиям. В короткой сцене он может быть равен максимуму. CPU измерен для процесса стенда за измеряемую часть, 100% равны одному ядру. RSS — максимальная резидентная память процесса за запуск с прогревом.
+For latency measurements, the harness warms up Vision on a sequence of frames, clears history and replays the clip in real time. If it falls behind by a full interval, it skips stale frames. OCR latency starts at the first visible frame and includes decoding, Vision, text selection and confirmation. P95 is an order statistic over confirmed events and can equal the maximum in a short scene. CPU usage covers the harness process during the measured interval, with 100% equal to one core. RSS is the process's peak resident memory over the entire run, including warm-up.
 
-## Результаты распознавания
+## Recognition results
 
-Каждая строка таблицы охватывает 221 кадр, 25 видимых событий и 880 символов произносимого эталона. Из них 5 реплик короткие. Все 25 событий подтверждены в каждом из шести сочетаний качества и режима. Распознанное имя совпало с эталоном у всех сопоставленных событий. Подтверждение события допускает частично прочитанную реплику, что отражается в CER.
+Each row covers 221 frames, 25 visible events and 880 characters of reference speech text. Five lines were short. All six combinations of quality and mode confirmed all 25 events. The recognized name matched the reference for every matched event. A partially recognized line can count as a confirmed event, with the missing characters counted in CER.
 
-| Качество | Режим | CER по кадрам | CER произносимого текста | Лишние события | P50 / P95 подтверждения, мс | P50 / P95 Vision, мс | Повторы с обработкой |
+| Quality | Mode | Frame CER | Spoken-text CER | Extra events | Confirmation P50 / P95, ms | Vision P50 / P95, ms | Retries with processing |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Исходное | 1.3.0 | 1108 / 13964 | 26 / 880 | 0 | 304 / 510 | 77 / 120 | 0 |
-| Исходное | Remote Play | 1104 / 13964 | 26 / 880 | 0 | 299 / 511 | 76 / 107 | 4 |
-| Сжатое | 1.3.0 | 1223 / 13964 | 43 / 880 | 2 | 276 / 471 | 64 / 117 | 0 |
-| Сжатое | Remote Play | 1178 / 13964 | 43 / 880 | 1 | 268 / 462 | 60 / 120 | 33 |
-| Смена качества | 1.3.0 | 1184 / 13964 | 26 / 880 | 0 | 297 / 524 | 77 / 110 | 0 |
-| Смена качества | Remote Play | 1138 / 13964 | 26 / 880 | 0 | 284 / 484 | 71 / 119 | 8 |
+| Original | 1.3.0 | 1108 / 13964 | 26 / 880 | 0 | 304 / 510 | 77 / 120 | 0 |
+| Original | Remote Play | 1104 / 13964 | 26 / 880 | 0 | 299 / 511 | 76 / 107 | 4 |
+| Compressed | 1.3.0 | 1223 / 13964 | 43 / 880 | 2 | 276 / 471 | 64 / 117 | 0 |
+| Compressed | Remote Play | 1178 / 13964 | 43 / 880 | 1 | 268 / 462 | 60 / 120 | 33 |
+| Quality switch | 1.3.0 | 1184 / 13964 | 26 / 880 | 0 | 297 / 524 | 77 / 110 | 0 |
+| Quality switch | Remote Play | 1138 / 13964 | 26 / 880 | 0 | 284 / 484 | 71 / 119 | 8 |
 
-Основная серия измеряла последовательные версии кандидата. После неё защита коротких слов перенесена в подтверждение по независимым кадрам, а проверка сохранности имени распространена на одиночные строки. На окончательном коде заново проверены сжатая поездка, обе сцены с сильным сжатием, целевые реплики, скриншоты и минутный стресс.
+The main series measured successive versions of the candidate. After that series, the short-word check moved to confirmation across independent frames, and the speaker-name preservation check was extended to single lines. The compressed drive, both heavily compressed scenes, targeted dialogue lines, screenshots and the one-minute stress test were rerun on the final code.
 
-Для исходного изображения изменение P95 составило +0,6 мс при бюджете +50 мс. Разница находится в пределах вариативности отдельных запусков. В обеих сериях обработаны все 663 предложенных кадра. На отдельном контроле из 57 кадров с элементами интерфейса обе версии выдали ноль событий. Обработка тоновой кривой не запускалась ни на одном из этих 57 кадров.
+At original quality, P95 increased by 0.6 ms against a budget of +50 ms, within the variation between individual runs. Both series processed all 663 submitted frames. On a separate control of 57 frames containing UI elements, both versions produced zero events. None of those 57 frames triggered tone-curve processing.
 
-На сжатой поездке релиз сначала передал в очередь «Отправл», а затем полную цель. В режиме Remote Play осталась только полная цель. На сжатой вечеринке обе версии произнесли лишнюю фразу «А. А. леи. леи.» при уходе подписи Тусовщика за край области. Это повторная ошибочная расшифровка диалога. Других повторов на размеченных сценах не было. Некоторые переносы потеряны в обеих версиях, включая вторую строку первого высказывания Тусовщика. На чистом исходнике каждое из пяти коротких событий сохранилось.
+On the compressed drive, the release version first queued the fragment “Отправл” and then the full objective. Remote Play mode queued only the full objective. At the compressed party, both versions spoke the extra line “А. А. леи. леи.” when the Partygoer's subtitle moved outside the region. This was a second, incorrect transcription of the dialogue. No other duplicates occurred in the annotated scenes. Both versions lost parts of wrapped lines, including the second line of the Partygoer's first remark. At original quality, all five short events were preserved.
 
-На трёх сжатых сценах, отличных от эпизода настройки, положения «Выкл.» и «Вкл.» новой сборки дали одинаковый текст подтверждённых реплик, включая оставшиеся ошибки. Перед концертом обе версии получили 9 символьных правок до подтверждения, на вечеринке 912 и 910, в эпизоде с инвестициями по 150. Именно эпизод с инвестициями оставался отложенным до доработки защиты имён. На нём оба режима прочли 5 из 5 событий и сделали одну символьную ошибку в подтверждённом тексте. Эти эпизоды пока не показывают воспроизводимого улучшения произносимого текста на независимых записях. Режим включается по выбору пользователя.
+On the three compressed scenes outside the tuning clip, the new build produced identical confirmed text with Remote Play off and on, including the remaining errors. Before the concert, both settings produced 9 character edits before confirmation. The party scene produced 912 and 910, respectively, and the investment scene produced 150 with each setting. The investment scene was held out until the speaker-name check was refined. Both modes read all 5 events there, with one character error in the confirmed text. These independent recordings have yet to show a reproducible improvement in spoken text. The mode is opt-in.
 
-Отдельная проверка усилила потерю деталей до 32% исходного размера и JPEG 4:2:0 с `-q:v 25`. На 60 кадрах «Инвестиций» обе версии сохранили все 5 событий и имена. Ошибок по кадрам стало 282 вместо 285, в подтверждённом тексте обе сделали 3 ошибки на 201 символ. На 56 кадрах перед концертом обе версии сохранили 7 событий и ошиблись в одном имени. При включении режима лишних событий стало 1 вместо 2, а ошибок подтверждённого текста — 38 вместо 37 на 257 символов. P95 подтверждения вырос с 678 до 721 мс. Это наблюдаемая цена такой обработки при сильной потере деталей.
+A separate test increased the loss of detail by downscaling to 32% of the original size and encoding as 4:2:0 JPEG with `-q:v 25`. On the 60 investment frames, both versions preserved all 5 events and their speaker names. Frame-level errors fell from 285 to 282. Both versions made 3 errors in 201 confirmed characters. On the 56 frames before the concert, both versions preserved 7 events and misread one name. Enabling Remote Play reduced extra events from 2 to 1 and increased confirmed-text errors from 37 to 38 in 257 characters. Confirmation P95 rose from 678 to 721 ms under this heavy loss of detail.
 
-| Качество | CPU процесса в среднем по четырём сценам, 1.3.0 / Remote Play | Пиковый RSS по четырём сценам, МиБ, 1.3.0 / Remote Play |
+| Quality | Mean process CPU across four scenes, 1.3.0 / Remote Play | Peak RSS across four scenes, MiB, 1.3.0 / Remote Play |
 | --- | ---: | ---: |
-| Исходное | 31,1% / 31,7% | 258 / 258 |
-| Сжатое | 21,8% / 21,2% | 173 / 135 |
-| Смена качества | 28,8% / 28,5% | 271 / 218 |
+| Original | 31.1% / 31.7% | 258 / 258 |
+| Compressed | 21.8% / 21.2% | 173 / 135 |
+| Quality switch | 28.8% / 28.5% | 271 / 218 |
 
-Первые диагностические прогоны показали задержки до 14,5 с на отдельном запросе Vision при подготовке ANE. Один прогон обработал 2 из 56 кадров. При проверке выяснилось, что стенд передавал одинаковую метку времени при прогреве, поэтому защита от устаревших кадров пропускала часть входов. Метки исправлены. Основная таблица измеряет прогретый цикл. Холодная компиляция моделей остаётся отдельным источником задержек на этом Mac.
+Early diagnostic runs showed individual Vision requests taking up to 14.5 s while the Apple Neural Engine (ANE) initialized. One run processed 2 of 56 frames. The harness was reusing the same timestamp during warm-up, causing the stale-frame check to skip some inputs. The timestamps were corrected. The main table measures the warmed-up loop. Compiling models from a cold start remains a separate source of delay on this Mac.
 
-## Сравнение фильтров
+## Filter comparison
 
-Каждый вариант отдельно прошёл 50 одинаковых сжатых кадров поездки. Фильтр применялся на каждом кадре для сравнения эффекта. Полноцветный исходник оставался источником цвета и геометрии. Всего в эталоне 2079 посимвольных отсчётов по кадрам и 120 символов в шести подтверждаемых событиях.
+Each variant processed the same 50 compressed frames of the drive. For this comparison, each filter ran on every frame. The full-color original provided color and geometry. The reference contained 2079 character observations across the frames and 120 characters across six events to confirm.
 
-| Вариант | Правки по кадрам | Правки произносимого текста | Лишние события |
+| Variant | Frame-level edits | Spoken-text edits | Extra events |
 | --- | ---: | ---: | ---: |
-| Исходный сжатый кадр | 152 | 0 | 1 |
-| Только декодирование FFmpeg и запись PNG | 161 | 0 | 0 |
-| Мягкая маска яркости и цветности | 125 | 9 | 1 |
-| Мягкая RGB-кривая | 94 | 1 | 0 |
-| CLAHE, плитка 48 пикселей с интерполяцией | 129 | 0 | 0 |
-| Лёгкая резкость по яркости | 172 | 0 | 0 |
-| Подавление цветового шума | 163 | 1 | 0 |
-| Увеличение Lanczos 1,5× | 154 | 0 | 0 |
-| Инверсия | 179 | 9 | 1 |
-| Медиана трёх кадров | 118 | 0 | 0 |
-| Взвешивание трёх кадров (1, 2, 5) | 117 | 0 | 0 |
-| Взвешивание и RGB-кривая | 111 | 1 | 0 |
+| Original compressed frame | 152 | 0 | 1 |
+| FFmpeg decode and PNG output only | 161 | 0 | 0 |
+| Soft luma and chroma mask | 125 | 9 | 1 |
+| Gentle RGB curve | 94 | 1 | 0 |
+| CLAHE, 48-pixel tiles with interpolation | 129 | 0 | 0 |
+| Mild luma sharpening | 172 | 0 | 0 |
+| Chroma denoising | 163 | 1 | 0 |
+| 1.5× Lanczos upscaling | 154 | 0 | 0 |
+| Inversion | 179 | 9 | 1 |
+| Three-frame median | 118 | 0 | 0 |
+| Three-frame weighting (1, 2, 5) | 117 | 0 | 0 |
+| Weighting and RGB curve | 111 | 1 | 0 |
 
-После одного декодирования в FFmpeg уже исчезло лишнее событие. Поэтому сравнение заранее преобразованных изображений по этому событию само по себе не доказывает пользу фильтра. Условный повтор в приложении проверялся отдельно на исходном декодированном буфере.
+The extra event disappeared after FFmpeg decoding alone. Its absence from the preprocessed images cannot establish which filter helped. The app's conditional retry was tested separately on the original decoded buffer.
 
-При усреднении использовались только уже полученные кадры. История сбрасывалась, когда отношение пересечения карт контуров к их объединению падало ниже 0,6. В 29 из 50 кадров взвешивание изменило хотя бы один пиксель. Комбинация с усреднением уступила отдельной мягкой кривой по символьным ошибкам на этом эпизоде. В поставляемой экспериментальной настройке история помогает сравнить текст, а второй запрос Vision получает только текущий кадр. Пробы фильтров использовали предварительно рассчитанные изображения и измеряют эффект на распознавание. Полная цена обработки и отбора входит в замеры работающего режима выше.
+Averaging used only frames already captured. The history was cleared when the intersection over union of the edge maps fell below 0.6. Weighting changed at least one pixel in 29 of the 50 frames. Adding averaging to the gentle curve produced more character errors than the curve alone on this clip. In the shipping experimental setting, history helps compare text and the second Vision request uses only the current frame. The filter trials used precomputed images to measure recognition. The live-mode measurements above include the cost of processing and selecting a result.
 
-## Оценка качества и нагрузка
+## Quality detection and load
 
-В тёмной сцене у Peewees оценка отметила ухудшение в 2/50 исходных и 49/50 сжатых кадров. При смене качества с постоянным размером отметки по трём последовательным частям составили 0/16, 16/17 и 1/17. В сцене перед концертом получились 9/56 и 53/56, в автомобильной сцене с инвестициями — 2/60 и 57/60. На вечеринке исходные кадры уже хранились в JPEG. Оценка сработала в 54/55 исходных и 54/55 пережатых кадров. Она чувствительна к фактуре игры и способу сохранения записи. Даже при этой отметке оригинальный проход на вечеринке вызвал обработку лишь у двух исходных кадров из 55.
+In the dark Peewees scene, the quality check flagged 2/50 original frames and 49/50 compressed frames. In the quality-switch test at constant frame size, it flagged 0/16, 16/17 and 1/17 frames in the three successive segments. Before the concert, it flagged 9/56 original and 53/56 compressed frames. The investment drive yielded 2/60 and 57/60. The original party frames were already JPEGs. The check flagged 54/55 original and 54/55 recompressed frames, illustrating its sensitivity to game textures and how a recording was saved. On the original party footage, only 2 of 55 frames triggered additional processing.
 
-В отдельном стресс-прогоне 300 кадров вечеринки воспроизводились в течение 60 секунд по 5 Гц. Параллельная игровая очередь получила заранее сохранённые события той же записи и через реальные мужской и женский VoiceDesign 1.7B передала 24 первых буфера. Воспроизведение шло при громкости 0 и скорости 1,25×. Сравнение задержек от видимого текста до звука и проверка живого захвата тестового окна описаны в [замерах звука](remote-play-audio.md).
+A separate stress test replayed 300 party frames at 5 Hz for 60 seconds. A game speech queue running in parallel took previously saved events from the same recording and delivered the first audio buffer for 24 events using the male and female VoiceDesign 1.7B voices. Playback used zero volume and 1.25× speed. The audio report covers latency from visible text to audio and a live capture of a test window. [Audio measurements](remote-play-audio.md)
 
-| Интервал, с | Качество | Свежие кадры | P50 / P95 Vision, мс | CPU процесса OCR | GPU всего Mac, среднее | Запусков обработки |
+| Interval, s | Quality | Fresh frames | Vision P50 / P95, ms | OCR process CPU | Mean GPU usage, whole Mac | Processing attempts |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 0–20 | Исходное | 100 / 100 | 70 / 145 | 29,1% | 63,9% | 6 |
-| 20–40 | Сжатое | 100 / 100 | 48 / 98 | 16,9% | 61,0% | 1 |
-| 40–60 | Чередование качества | 100 / 100 | 69 / 102 | 24,8% | 61,3% | 2 |
+| 0–20 | Original | 100 / 100 | 70 / 145 | 29.1% | 63.9% | 6 |
+| 20–40 | Compressed | 100 / 100 | 48 / 98 | 16.9% | 61.0% | 1 |
+| 40–60 | Alternating quality | 100 / 100 | 69 / 102 | 24.8% | 61.3% | 2 |
 
-Пропущенных свежих кадров в этом прогоне — 0/300. За весь интервал CPU процесса OCR составил 23,6%, его пиковый RSS с учётом прогрева — 303 МиБ. Драйвер AGX дал 112 отсчётов загрузки всего GPU со средним 62,1%. В GPU входят синтез, другие открытые приложения и системная отрисовка. Этот тест работает с кадрами записи.
+The run skipped 0/300 fresh frames. Across the full interval, the OCR process used 23.6% CPU. Peak RSS, including warm-up, was 303 MiB. The AGX driver reported 112 samples of system-wide GPU usage averaging 62.1%. This includes synthesis, other open applications and system rendering. This test used recorded frames.
 
-## Сравнение с версией 1.4.0, 2 декабря
+## Comparison with version 1.4.0, December 2
 
-На рабочем столе сохранились восемь записей GTA за 29 ноября и 1 декабря. Для семи из них нашлись предыдущие прогоны целиком. У декабрьских записей продолжительностью 59,02, 81,74 и 142,57 с последние проверенные кадры соответствуют 58,8, 81,6 и 142,4 с. У четырёх ноябрьских записей последние отметки составляют 137,4, 22,8, 25,2 и 81,2 с. Их фрагменты подходят для повторной проверки известных ошибок.
+Eight GTA recordings from November 29 and December 1 were available on the desktop. Seven had already been replayed in full. The three December recordings were 59.02, 81.74 and 142.57 s long, with their last tested frames at 58.8, 81.6 and 142.4 s, respectively. The last timestamps in the four November runs were 137.4, 22.8, 25.2 and 81.2 s. Segments from those recordings can be used to retest known errors.
 
-Для независимой проверки взяли целую оставшуюся запись от 29 ноября, 21:01:13, ночную погоню (`chase`). На исходных кадрах различимы все семь неподписанных реплик. В том числе два коротких ответа видны всего 1,0 и 0,6 с. Файл не содержит данных о состоянии сети. В этой сцене нельзя выделить два подтверждённых уровня естественного ухудшения. После заморозки экспериментального кода, до первого прогона любого из трёх режимов по этой сцене, вручную закрепили текст и интервалы на сетке 5 Гц. Область 2480 × 380 начинается в (560, 1850) на исходнике 3600 × 2338. Все 210 кадров записаны в PNG без масштабирования. Эталон содержит 145 символов и 162 пустых кадра.
+The independent test used the entire remaining recording, a nighttime chase from November 29 at 21:01:13 (`chase`). All seven unlabeled lines are legible in the source frames. Two short replies are visible for just 1.0 and 0.6 s. The file contains no network telemetry, and the scene does not establish two distinct levels of natural degradation. After the experimental code was frozen and before any of the three modes ran on the scene, the text and intervals were manually annotated on a 5 Hz grid. The 2480 × 380 region starts at (560, 1850) in a 3600 × 2338 source. All 210 frames were saved as PNG without scaling. The reference contains 145 characters and 162 frames without subtitles.
 
-Два контроля собраны из тега `v1.4.0` (`7e565a67dee92f2f6dacd0842fcb07cad29a8221`). Кандидат на основе того же тега мог объединять текущий кадр с одним или двумя предыдущими. SHA-256 его исполняемого файла `db30071173ac52f8b0ee0cafd627ab3ee4e12047f7cea60f6571f661aa6dcb09`. Все три режима получили одинаковые кадры, частоту 5 Гц, русский и английский языки Vision, предварительный прогон и сброс истории. Таблица показывает символьные правки в подтверждённом тексте и длину эталона. В графе событий указаны также цели.
+Both controls were built from tag `v1.4.0` (`7e565a67dee92f2f6dacd0842fcb07cad29a8221`). The candidate, based on the same tag, could combine the current frame with one or two previous frames. Its executable had SHA-256 `db30071173ac52f8b0ee0cafd627ab3ee4e12047f7cea60f6571f661aa6dcb09`. All three modes used the same frames at 5 Hz, Russian and English in Vision, the same warm-up and a history reset. The table gives character edits in confirmed text divided by the reference length. Event counts include objectives.
 
-| Источник и интервал записи, с | Кадры | События / короткие | 1.4.0 выкл. | 1.4.0 вкл. | Кандидат вкл. |
+| Recording and interval, s | Frames | Events / short lines | 1.4.0 off | 1.4.0 on | Candidate on |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Независимый**, 29.11 21:01:13, 0–41,97, исходное качество | 210 | 7 / 2 | 1/145 | 1/145 | 1/145 |
-| Архив, 01.12 21:06:25, 0–11,2, исходное качество | 56 | 7 / 1 | 0/257 | 0/257 | 0/257 |
-| Архив, 01.12 21:22:56, 0–11,0, JPEG 52% | 55 | 7 / 1 | 42/302 | 42/302 | 42/302 |
-| Архив, 01.12 21:14:27, 25,0–37,0, JPEG 32% | 60 | 5 / 0 | 3/201 | 3/201 | 3/201 |
-| Архив, пустые интервалы 01.12 21:14:27 (53,8–59,0) и 21:22:56 (84,8–91,0) | 57 | 0 / 0 | — | — | — |
+| **Independent**, Nov 29 21:01:13, 0–41.97, original quality | 210 | 7 / 2 | 1/145 | 1/145 | 1/145 |
+| Archive, Dec 1 21:06:25, 0–11.2, original quality | 56 | 7 / 1 | 0/257 | 0/257 | 0/257 |
+| Archive, Dec 1 21:22:56, 0–11.0, JPEG at 52% scale | 55 | 7 / 1 | 42/302 | 42/302 | 42/302 |
+| Archive, Dec 1 21:14:27, 25.0–37.0, JPEG at 32% scale | 60 | 5 / 0 | 3/201 | 3/201 | 3/201 |
+| Archive, empty intervals on Dec 1 at 21:14:27 (53.8–59.0) and 21:22:56 (84.8–91.0) | 57 | 0 / 0 | — | — | — |
 
-На независимой записи все режимы подтвердили 7/7 реплик, включая 2/2 коротких, на одних и тех же кадрах. Каждый пропустил только точку в конце короткого ответа. Лишних событий и дублей не было. Подписей говорящих в этой сцене нет. На трёх архивных диалогах каждый режим прочёл 19/19 событий, сохранил оба коротких ответа и все подписанные имена. Суммарный CER на этих сценах составил 45/760 у каждого режима. На вечеринке все три выдали одно лишнее событие, оценщик не сопоставил его ни с одной видимой репликой. На 57 архивных пустых кадрах событий не было.
+On the independent recording, all modes confirmed 7/7 lines on the same frames, including 2/2 short replies. Each missed only the period at the end of one short reply. There were no extra events or duplicates. The scene has no speaker labels. On the three archived dialogue scenes, each mode read 19/19 events and preserved both short replies and all labeled speaker names. Aggregate CER on those scenes was 45/760 for every mode. At the party, each mode produced one extra event that the scorer could not match to a visible line. The 57 empty archive frames produced zero events.
 
-Задержку подтверждения на погоне измерили дважды. Во втором прогоне порядок трёх режимов развернули. Затем для каждого режима один раз воспроизвели отметки первой серии в пустой игровой очереди с прогретыми русскими VoiceDesign 1.7B, скоростью 1,25× и нулевой громкостью. Все интервалы отсчитываются от появления подписи. «Первый буфер» означает передачу проигрывателю. Физический вывод звука не измерялся.
+Confirmation latency on the chase was measured twice, reversing the order of the three modes for the second run. For each mode, timestamps from the first series were then replayed once in an empty game speech queue with warmed-up Russian VoiceDesign 1.7B voices, 1.25× speed and zero volume. All intervals start when the subtitle appears. “First buffer” is the handoff to the player. Physical audio output was outside the measurement.
 
-| Режим | Подтверждение P50 / P95, мс, серия 1 | Подтверждение P50 / P95, мс, серия 2 | Первый PCM P50 / P95, мс | Первый буфер P50 / P95, мс |
+| Mode | Confirmation P50 / P95, ms, series 1 | Confirmation P50 / P95, ms, series 2 | First PCM P50 / P95, ms | First buffer P50 / P95, ms |
 | --- | ---: | ---: | ---: | ---: |
-| 1.4.0 выкл. | 254 / 261 | 262 / 278 | 372 / 383 | 379 / 389 |
-| 1.4.0 вкл. | 252 / 315 | 242 / 275 | 375 / 423 | 384 / 427 |
-| Кандидат вкл. | 254 / 297 | 251 / 299 | 365 / 404 | 373 / 410 |
+| 1.4.0 off | 254 / 261 | 262 / 278 | 372 / 383 | 379 / 389 |
+| 1.4.0 on | 252 / 315 | 242 / 275 | 375 / 423 | 384 / 427 |
+| Candidate on | 254 / 297 | 251 / 299 | 365 / 404 | 373 / 410 |
 
-Все семь реплик дошли до проигрывателя в каждом режиме. При семи наблюдениях P95 равен максимуму. У кандидата он был выше обычного OCR на 36 и 21 мс до подтверждения. Сами номера кадров подтверждения совпали во всех шести прогонах.
+All seven lines reached the player in each mode. With seven observations, P95 equals the maximum. The candidate's confirmation P95 was 36 and 21 ms higher than standard OCR in the two runs. All six runs confirmed each line on the same frame.
 
-**Решение о поставке.** На независимом эпизоде относительный выигрыш составляет ровно 0% по формуле `1 − (1/145) / (1/145)`. Для поставки нужен выигрыш 15%. Массовая настройка персонажей поставляется с OCR версии 1.4.0. Для проверки обработки на естественном среднем и плохом качестве нужна свежая игровая запись с обоими уровнями.
+**Release decision.** The relative improvement on the independent scene was exactly 0%, calculated as `1 − (1/145) / (1/145)`. The release threshold was 15%. Bulk character settings therefore ship with OCR 1.4.0. Evaluating processing under moderate and severe natural degradation still requires fresh gameplay footage showing both levels.
 
-## Погоня за Галифаксом, 2 декабря
+## Halifax chase, December 2
 
-Свежая запись Remote Play от 13:35:20 длится 4:12,53. По исходному видео вручную размечена 81 русская реплика с девятью разными подписями говорящих. Разметка зафиксирована до просмотра выводов трёх стендов. Они получили одинаковые 1263 кадра с частотой 5 Гц, без масштабирования и дополнительного сжатия. В 62 кадрах видны две реплики одновременно, в двух кадрах — три. Ещё 625 кадров пустые. Для захвата всех трёх строк взята область 2480 × 400 с началом в (560, 1680) на исходнике 3600 × 2338.
+The new Remote Play recording from 13:35:20 runs for 4:12.53. Manual annotation of the source video identified 81 Russian dialogue lines with nine distinct speaker labels. The annotations were frozen before reviewing the output from any of the three harnesses. All received the same 1263 frames at 5 Hz without scaling or recompression. Two lines were visible at once in 62 frames, and three in two frames. A further 625 frames were empty. A 2480 × 400 region starting at (560, 1680) in the 3600 × 2338 source captured all three lines.
 
-| Режим | Подтверждено | Короткие | Правки / символы | P50 / P95 до подтверждения, мс | Дополнительные проходы Remote Play |
+| Mode | Confirmed | Short lines | Edits / characters | Confirmation P50 / P95, ms | Additional Remote Play passes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1.4.0, обычный OCR | 80/81 | 31/31 | 35/1917 | 264 / 288 | 0 |
+| 1.4.0, standard OCR | 80/81 | 31/31 | 35/1917 | 264 / 288 | 0 |
 | 1.4.0, Remote Play | 80/81 | 31/31 | 35/1917 | 265 / 289 | 3 |
-| Эксперимент `23415e8`, Remote Play | 80/81 | 31/31 | 35/1917 | 268 / 286 | 3 |
+| Experiment `23415e8`, Remote Play | 80/81 | 31/31 | 35/1917 | 268 / 286 | 3 |
 
-У всех трёх режимов совпали текст, имя и кадр подтверждения каждого события. Имена верны у всех 80 подтверждённых реплик. После нормализации регистра и пробелов 72 текста совпали посимвольно. Лишних событий и дублей за весь ролик — ноль. Согласованный порог выпуска составляет 15% относительного снижения CER. На этом ролике снижение составило 0%, в сумме с ноябрьской погоней у каждого режима 36 правок на 2062 символа. В сборке 33 используется OCR 1.4.0.
+All three modes produced the same text, speaker name and confirmation frame for each event. The names were correct on all 80 confirmed lines. After normalizing case and whitespace, 72 lines matched character for character. There were zero extra events or duplicates in the entire clip. The agreed release threshold was a 15% relative reduction in CER. The reduction on this clip was 0%. Across this clip and the November chase, each mode had 36 edits in 2062 characters. Build 33 uses OCR 1.4.0.
 
-Встроенная оценка качества отметила 240 кадров с признаками ухудшения, из них 121 с видимыми репликами. Оба режима Remote Play запустили три дополнительных прохода. Кандидат ни разу не выбрал объединение кадров. Степень сетевого сжатия независимо не установлена. Для проверки самого объединения по-прежнему нужен естественно размытый или блочный диалог, где фильтр действительно применяется.
+The built-in quality check flagged 240 frames for signs of degradation, including 121 with visible dialogue. Both Remote Play modes made three extra passes. The candidate never selected frame fusion. The level of network compression was not independently established. Testing fusion itself still requires dialogue with enough natural blur or blocking to trigger the filter.
 
-Фрагмент 1:10–1:23,2 повторили отдельно, поменяв порядок режимов на обратный. Все три снова подтвердили 13/13 реплик с одной символьной правкой на 247 символов. P95 на этом интервале пришёлся на «Ох... ух!» Галифакса и составил 835–845 мс в основном прогоне и 841–859 мс в повторе. Времена в таблице относятся ко всей записи и заканчиваются в момент подтверждения текста.
+The 1:10–1:23.2 segment was replayed separately with the modes in reverse order. All three again confirmed 13/13 lines, with one character edit in 247 characters. Halifax's “Ох... ух!” determined P95 for this segment, at 835–845 ms in the main run and 841–859 ms in the repeat. The table gives times for the whole recording, ending at text confirmation.
 
-- На **0:46** метка «[По-испански]» корректно исчезла до озвучки. В самой реплике «что ли?» превратилось в «чо ли?».
-- На **1:16** читалка разделила одновременно видимые реплики Лусии и двух прохожих с одинаковой подписью. Каждая прошла подтверждение один раз.
-- На **2:23** единственный полный пропуск пришёлся на туриста. В исходном MOV его реплика видна с 143,508 до 143,875 с. В основном прогоне Vision распознал имя и текст на одном кадре. До второго наблюдения, необходимого для подтверждения, подпись исчезла. Следующую реплику Лусии читалка подтвердила. Для отдельной диагностики взяли 3,2 с исходника с начала 142,1 с. Сдвиг сетки на 100 мс при тех же 5 Гц дал два наблюдения туриста подряд. Действующий Remote Play подтвердил обоих персонажей. Этот повтор исключён из итогового CER.
-- На **3:57** под репликой Джейсона видна тусклая строка «Угу.» без собственной подписи. Она потерялась уже при распознавании. В эталоне строки без новой подписи включены в предыдущую реплику, действительный голос для «Угу.» по одному изображению определить нельзя.
+- At **0:46**, the reader correctly removed the language tag “[По-испански]” (“in Spanish”) before speech. In the line itself, “что ли?” became “чо ли?”.
+- At **1:16**, the reader separated the simultaneously visible lines from Lucia and two passersby who shared a speaker label. Each line was confirmed once.
+- At **2:23**, a tourist's line was the only complete miss. It is visible from 143.508 to 143.875 s in the source MOV. In the main run, Vision recognized both name and text in one frame. The subtitle disappeared before the second observation required for confirmation. The reader confirmed Lucia's next line. A separate diagnostic used 3.2 s of the source starting at 142.1 s. Shifting the sampling grid by 100 ms at the same 5 Hz yielded two consecutive observations of the tourist. The shipping Remote Play mode then confirmed both speakers. This repeat was excluded from the final CER.
+- At **3:57**, a faint “Угу.” (“Uh-huh.”) appears below Jason's line without a speaker label of its own. OCR missed it. The annotations group lines without a new label with the preceding line. The image alone cannot establish who speaks that line.
 
-Для воспроизведения использовать режим `--paced`, тег `v1.4.0` и коммит `23415e8` с одинаковым предварительным прогоном и сбросом истории. Фильтр FFmpeg — `fps=5:start_time=0,crop=2480:400:560:1680`. Разметка находится в [Tests/RemotePlay/annotations.tsv](../Tests/RemotePlay/annotations.tsv) под именем `fresh-20261202-133520`. SHA-256 таблицы с заголовком и строками только этого эпизода — `1c34ec534bad9e668c9b3c54fbab364f706253f6aae05dc5e65076f93d420271`. Дополнительный аудиопрогон охватывает 00:24–00:44 той же записи. [Замеры до первого аудиобуфера](remote-play-audio.md#телефонный-разговор-и-прохожие-2-декабря-2026)
+To reproduce the run, use `--paced`, tag `v1.4.0` and commit `23415e8` with identical warm-up and history resets. The FFmpeg filter was `fps=5:start_time=0,crop=2480:400:560:1680`. The TSV contains the scene under `fresh-20261202-133520`. The SHA-256 of the header and just this scene's rows is `1c34ec534bad9e668c9b3c54fbab364f706253f6aae05dc5e65076f93d420271`. A separate audio run covers 00:24–00:44 of the same recording. [Annotations](../Tests/RemotePlay/annotations.tsv) · [Time to first audio buffer](remote-play-audio.md#phone-call-and-passersby-december-2-2026)
 
-## Короткие реплики, пометки и смена голоса
+## Short lines, language tags and speaker changes
 
-На реальном скриншоте «Брат Гуардиа» проверены четыре рамки и четыре сжатых варианта. На обеих последовательностях в очередь поступили подпись «Брат Гуардиа» в кавычках и текст «Эй, похоже, в наши ряды затесалась крыса». Пометка языка ушла при подготовке реплики к озвучке. В самой маленькой сжатой рамке сырой OCR написал «Эй. лохоже.». Общее событие было подтверждено раньше на более крупной рамке. Это статический контроль OCR и разбора подписи.
+Four capture regions and their four compressed variants were tested on an actual screenshot of “Брат Гуардиа” (“Guardia Brother”). Both sequences queued the quoted speaker label “Брат Гуардиа” and the text “Эй, похоже, в наши ряды затесалась крыса”. The reader removed the language tag when preparing the line for speech. In the smallest compressed region, raw OCR returned “Эй. лохоже.”. The event had already been confirmed from a larger region. This static test covers OCR and speaker-label parsing.
 
-Отдельная синтетическая последовательность из 33 кадров меняла цветные подписи в одной позиции. Приложение приняло «Джейсон — Э-э-э... Чего?», затем «Братья Гуардиа — Давай.», затем по одной команде «Беги!» от Джейсона и Лусии. После пропадания на два кадра повтор Лусии был подавлен. После семи пустых кадров её следующая самостоятельная команда «Беги!» прошла снова. Команды для воспроизведения приведены ниже.
+A separate synthetic sequence of 33 frames changed colored speaker labels in the same position. The reader accepted “Джейсон — Э-э-э... Чего?”, then “Братья Гуардиа — Давай.”, followed by one “Беги!” (“Run!”) each from Jason and Lucia. It suppressed Lucia's repeat after the line disappeared for two frames. After seven empty frames it accepted her next “Беги!” as a separate command. The reproduction commands are below.
 
-## Эксперимент с объединением кадров после 1.4.0
+## Frame fusion experiment after 1.4.0
 
-Экспериментальная версия сохранена в локальной ветке `codex/remote-play-ocr2-experiment`. Коммит `23415e8` фиксирует исходники кандидата до итоговых замеров. Инструкция и результаты по каждому фильтру находятся в этой ветке в `Tests/RemotePlay/fusion`.
+The experimental version is preserved on the local branch `codex/remote-play-ocr2-experiment`. Commit `23415e8` freezes the candidate source before the final measurements. Instructions and per-filter results are in `Tests/RemotePlay/fusion` on that branch.
 
-На 50 кадрах поездки к Peewees проверены шесть событий и 120 символов эталона. При искусственном уменьшении до 32% и JPEG q25 обычный режим 1.4.0 дал 11 ошибок в подтверждённом тексте, Remote Play 1.4.0 — 10, кандидат — 7. Все три режима подтвердили шесть событий и выдали два дубля. На чистом входе число ошибок составило 1/1/1, при 52% разрешения — 0/0/0. Эти оценки получены на сцене разработки.
+The 50-frame drive to Peewees contained six events and 120 reference characters. With artificial downscaling to 32% and JPEG q25, standard 1.4.0 produced 11 errors in confirmed text, Remote Play 1.4.0 produced 10 and the candidate produced 7. All three confirmed six events and produced two duplicates. With clean input the error counts were 1/1/1, and at 52% resolution they were 0/0/0. These measurements used the development scene.
 
-Два или три уже наблюдавшихся стабильных кадра оказались полезны при сильном сжатии. Постоянное объединение на умеренном сжатии потеряло короткую фразу. Поэтому кандидат проверяет пригодность истории перед повтором. На 44 синтетических кадрах семь событий подтвердились в те же кадры, что и у 1.4.0, включая одинаковые команды от разных персонажей.
+Combining two or three previously observed stable frames helped under heavy compression. Applying fusion to every frame at moderate compression lost a short line. The candidate therefore checks whether the history is suitable before retrying. Across 44 synthetic frames, seven events were confirmed on the same frames as in 1.4.0, including identical commands from different characters.
 
-## Воспроизведение
+## Reproducing the tests
 
-### Контроль из тега 1.4.0
+### Baseline from the 1.4.0 tag
 
-Скрипт собирает контроль из тега и вторую версию из текущих исходников. В поставляемой сборке обе версии используют OCR 1.4.0. Для проверки замороженного эксперимента выполните инструкцию из `Tests/RemotePlay/fusion/README.md` в ветке `codex/remote-play-ocr2-experiment` и передайте полученный каталог `bin` в `measure.py`.
+The script builds a baseline from the tag and a second version from the current source. In the shipping build, both use OCR 1.4.0. To test the frozen experiment, follow `Tests/RemotePlay/fusion/README.md` on branch `codex/remote-play-ocr2-experiment` and pass the resulting `bin` directory to `measure.py`.
 
 ```sh
 work=$(mktemp -d)
@@ -177,11 +177,11 @@ python3 Tests/RemotePlay/measure.py "$work/bin" "$clips" "$work/results" party i
 python3 Tests/RemotePlay/score.py party "$work/results"/party.*.jsonl --annotations "$annotations"
 ```
 
-Для решения о поставке отложите независимые эпизоды до настройки кандидата. Считайте CER по сумме правок и сумме символов эталона на всех таких сценах. Минимальный относительный выигрыш составляет 15% от CER обычного режима 1.4.0. Сопоставьте также пропуски коротких реплик, имена, ложные события, дубли и задержку до звука. При нулевом CER контроля относительный выигрыш вычислить нельзя.
+For a release decision, set aside independent scenes before tuning the candidate. Calculate aggregate CER by dividing the total edits by the total reference characters across those scenes. The minimum relative improvement is 15% of the standard 1.4.0 CER. Also compare missed short lines, speaker names, false events, duplicates and time to audio. If the baseline CER is zero, relative improvement is undefined.
 
-### Историческое сравнение с версией 1.3.0
+### Historical comparison with version 1.3.0
 
-Стенд принимает каталоги с уже вырезанными последовательными кадрами. Для проверки на своих материалах подставьте локальные каталоги и файл разметки TSV с колонками `scene`, `first`, `end`, `name`, `kind` и `text`. Укажите начало и конец видимости в номерах кадров с нуля. Для `kind` используйте `dialogue` или `objective`. В репозитории есть генератор синтетических кадров для проверки без игровых записей.
+The harness takes directories of consecutive, already cropped frames. To test your own recordings, substitute local directories and an annotation TSV with columns `scene`, `first`, `end`, `name`, `kind` and `text`. Specify the start and end of visibility as zero-based frame numbers. Use `dialogue` or `objective` for `kind`. The repository includes a synthetic frame generator for testing without game recordings.
 
 ```sh
 work=$(mktemp -d)
@@ -194,7 +194,7 @@ python3 Tests/RemotePlay/measure.py "$work/bin" "$work/clips" "$work/results" \
 python3 Tests/RemotePlay/score.py party "$work/results"/party-compressed.*.jsonl --annotations "$annotations"
 ```
 
-FFmpeg и ffprobe нужны для подготовки изображений. Скрипту экспериментов с фильтрами также нужен NumPy. Для сравнения каждого фильтра контрольный стенд получает исходные цвета и преобразованное изображение отдельно.
+Image preparation requires FFmpeg and ffprobe. The filter experiment script also requires NumPy. To compare filters, the baseline harness receives the original colors and the transformed image separately.
 
 ```sh
 python3 Tests/RemotePlay/variants.py "$work/clips/development-compressed/frames" "$work/variants"
@@ -202,18 +202,18 @@ python3 Tests/RemotePlay/variants.py "$work/clips/development-compressed/frames"
 python3 Tests/RemotePlay/score.py development "$work/weighted.jsonl" --annotations "$annotations"
 ```
 
-Проверка коротких реплик использует тот же исполняемый файл и Apple Vision.
+The short-line check uses the same executable and Apple Vision.
 
 ```sh
 swift Tests/RemotePlay/Cues.swift "$work/cues"
 "$work/bin/candidate" "$work/cues" remote
 ```
 
-Оценка качества без Vision и отдельное измерение нагрузки доступны командами
+Run the quality check without Vision and measure system load separately with these commands.
 
 ```sh
 "$work/bin/candidate" "$work/clips/party" --quality
 python3 Tests/RemotePlay/measure.py "$work/bin" "$work/clips" "$work/load" stress --modes remote --gpu
 ```
 
-Для параллельной нагрузки на озвучку запустите в отдельном процессе стенд аудио с событиями той же записи. Выполняйте основные сравнения задержек отдельно от опроса AGX.
+To add a concurrent speech workload, run the audio harness in a separate process with events from the same recording. Keep the main latency comparisons separate from AGX polling.

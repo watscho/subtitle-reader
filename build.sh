@@ -14,14 +14,8 @@ cp Voice/voxcpm2-*-ref.wav "$app/Contents/Resources/"
 cp Voice/fish-*-ref.wav Voice/fish-reference.txt "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/Info.plist"
 cp Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
-profile="$PWD/.release-assets/GTA VI.srprofile"
-if [[ -d "$profile" ]]; then
-    bundled="$app/Contents/Resources/GTA VI.srprofile"
-    mkdir -p "$bundled"
-    for entry in profile.json dialogue.sqlite speaker-metadata.json en-US.tsv ru-RU.tsv; do
-        cp "$profile/$entry" "$bundled/"
-    done
-fi
+# Remove the catalogue from development bundles produced by the earlier local build.
+rm -rf "$app/Contents/Resources/GTA VI.srprofile"
 arch="$(uname -m)"
 xcrun swiftc -parse-as-library -O -target "$arch-apple-macosx15.0" \
     -module-cache-path "$cache" Sources/*.swift -o "$app/Contents/MacOS/SubtitleReader"

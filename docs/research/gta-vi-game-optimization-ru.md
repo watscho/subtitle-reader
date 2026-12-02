@@ -1,31 +1,31 @@
-# Проверка игровой озвучки по записям GTA
+# Speech playback tests on GTA recordings
 
-Для проверки использованы четыре пользовательские записи от 1 декабря. Контрольные прогоны подают кадры в Apple Vision и фильтр читалки с частотой 5 Гц. Семь прогонов с разными областями захвата дают 2900 входных кадров, включая повторные прогоны одних и тех же сцен.
+Four user recordings from December 1 supplied the test scenes. The baseline runs fed frames to Apple Vision and the reader’s subtitle filter at 5 Hz. Seven runs with different capture regions processed 2,900 frames in total, including replays of the same scenes.
 
-| Запись и время | Исходное поведение | Критерий для сборки |
+| Recording and offset | Original behavior | Acceptance criterion |
 | --- | --- | --- |
-| 21:06:25, 00:14 | «Мы идем к успеху…» прошло в очередь четыре раза под двумя вариантами имени. | Одно событие для Дре'куана. |
-| 21:14:27, 00:28–00:38 | Нижняя строка про инвестиции повторилась. Начало следующей реплики пропало при появлении задания. | Обе реплики полные, каждая проходит один раз. «Следуйте за Рокси» идёт отдельно. |
-| 21:15:52, 00:45–00:52 | «Ну, извините!» прозвучало трижды при мерцающем выделении цели. | Одна реплика Бэйлюкс и одна отдельная цель. |
-| 21:15:52, 01:13–01:18 | Два написания имени вызвали повтор указания о парковке. | Одно указание, один персонаж. |
-| 21:22:56, 00:20–00:21 | К концу видимой реплики Тусовщика добавляется строка «Ладно». | Озвучивается только появившееся продолжение. |
-| 21:22:56, 00:38–00:44 | Фраза Джеки про лапусика потеряла первую строку и имя. | Все три строки идут одной репликой Джеки в обеих рамках. |
-| 21:22:56, 00:46 и 01:11 | Две отдельные реплики местного жителя оканчиваются словами «Покажи, покажи». | Обе доходят до очереди. |
-| 21:22:56, 01:35–01:40 | Полная реплика Камаля «Я завязал» прошла дважды в узкой рамке. | Одна полная фраза Камаля и отдельный ответ Джеки. |
+| 21:06:25, 00:14 | “Мы идем к успеху…” entered the queue four times under two spellings of the speaker’s name. | One event for Dre'Quan. |
+| 21:14:27, 00:28–00:38 | The bottom line about investments repeated. When the objective appeared, the start of the next line disappeared. | Both lines reach the queue in full, once each. “Следуйте за Рокси” is a separate objective. |
+| 21:15:52, 00:45–00:52 | The reader spoke “Ну, извините!” three times as the objective highlight flickered. | One Bae-Luxe line and one separate objective. |
+| 21:15:52, 01:13–01:18 | Two spellings of the speaker’s name caused the parking instruction to repeat. | One instruction from one character. |
+| 21:22:56, 00:20–00:21 | “Ладно” appeared at the end of the partygoer’s line while it was still on screen. | Read only the newly added words. |
+| 21:22:56, 00:38–00:44 | Jackie’s line about her sweetheart lost its first row and speaker name. | All three rows reach the queue as a single Jackie line with either capture region. |
+| 21:22:56, 00:46 and 01:11 | Two separate lines from a local resident ended with “Покажи, покажи”. | Both reach the queue. |
+| 21:22:56, 01:35–01:40 | With the narrow region, Kamal’s full line ending in “Я завязал” entered the queue twice. | One full line from Kamal and a separate reply from Jackie. |
 
-На отдельном скриншоте «Брат Гуардиа» строка с пометкой «[По-испански]» проверена в режимах игры и кино, в четырёх рамках и на четырёх уменьшенных копиях. В игровом режиме в синтез передана фраза «Эй, похоже, в наши ряды затесалась крыса». Локальная расшифровка готового аудио VoiceDesign дала те же слова.
+A separate screenshot showed the speaker “Брат Гуардиа” and the language tag “[По-испански]”. We tested game and movie modes with four capture regions and four downscaled copies. In game mode, the reader sent “Эй, похоже, в наши ряды затесалась крыса” to the synthesizer. A local transcription of the resulting VoiceDesign audio returned the same words.
 
-## Контроль времени
+## Speech timing
 
-Прогретые русские голоса VoiceDesign 1.7B, 1,25×, нулевая громкость. События распознавания подавались по времени записи в игровую очередь. Озвучку и планирование первого буфера выполняли компоненты приложения. Ниже приведены секунды от подтверждённого события до передачи первого буфера на воспроизведение. Время физического вывода звука устройством в замер не входит.
+We warmed up the Russian VoiceDesign 1.7B voices, set speed to 1.25×, and set volume to zero. Recognition events entered the game queue at their recorded times. The app synthesized speech and scheduled the first buffer. The table measures seconds from subtitle confirmation to scheduling that buffer for playback. The measurement ends before the output device produces sound.
 
-| Сравнение | Реплика | Контроль, с | После изменения, с |
+| Comparison | Line | Baseline (s) | After change (s) |
 | --- | --- | ---: | ---: |
-| Старое и новое распознавание, приоритет выключен | Бэйлюкс, первое «Ну, извините!» | 4,29 | 1,34 |
-| Новое распознавание, приоритет выключен и включён | Местная жительница, «Джеки — это кто?» | 4,21 | 4,21 |
-| То же | Бэйлюкс, «Что тебе сказали?» | 4,40 | 1,14 |
-| То же | Лусия, «Она в спальне…» | 3,83 | 0,55 |
+| Previous and updated recognition, priority off | Bae-Luxe, first “Ну, извините!” | 4.29 | 1.34 |
+| Updated recognition, priority off and on | Local woman, “Джеки — это кто?” | 4.21 | 4.21 |
+| Same comparison | Bae-Luxe, “Что тебе сказали?” | 4.40 | 1.14 |
+| Same comparison | Lucia, “Она в спальне…” | 3.83 | 0.55 |
 
-В первом сравнении использовался 13-секундный эпизод с заданием в Peewees. Во втором воспроизводился участок 00:29–01:05,6 с пустой очередью в начале. Приоритет пропустил ожидавшую фразу «Мы познакомились в инете. Это её машина». При выключенном приоритете она прозвучала. Для «Она в спальне…» ожидание в очереди составило 3,71 и 0,43 с соответственно, получение первого PCM от модели — 0,11 с в обоих прогонах. Это замеры отдельных реплик. В живой игре результат зависит от рамки, модели, загрузки Mac и предыдущих реплик.
+The first comparison used a 13-second scene with an objective at Peewees. The second replayed 00:29–01:05.6, starting with an empty queue. With priority on, the queue skipped the waiting line “Мы познакомились в инете. Это её машина”. With priority off, the reader spoke it. For “Она в спальне…”, queue wait times were 3.71 s with priority off and 0.43 s with it on. The model returned the first PCM audio in 0.11 s in both runs. These measurements cover individual lines. During live play, latency depends on the capture region, model, Mac workload, and preceding lines.
 
-В профиле GTA VI приоритет включён по умолчанию. Его можно выключить в разделе **Игра → Персонажи → Приоритет реплик персонажей**. Читалка запоминает выбор после перезапуска. Одобренная фоновая роль получает обычный приоритет. Для проверки на следующей живой сессии читалка пишет отдельные длительности этапов в системный журнал категории `SpeechTiming`.
+The GTA VI profile enables dialogue priority by default. To turn it off, open **Game → Characters → Prioritize character dialogue**. The reader remembers this choice after restart. An approved character assigned to Background receives normal priority. For the next live check, the reader logs each stage’s duration under the `SpeechTiming` system log category.

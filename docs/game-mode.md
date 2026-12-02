@@ -12,13 +12,15 @@ Use the profile picker or **+** in **Characters…** to select or create a profi
 
 During reading, selecting another profile clears the previous game's audio and resumes from the saved source. A window is matched by its application and title. If the matching window is missing or ambiguous, or the crop no longer fits, choose the source and confirm the subtitle box. When reading is stopped, choose a profile and press **Start** when ready.
 
-In Game mode, **Warming up…** appears when the app opens. **Ready** means recognition and the selected voice backends have finished preparing. Press **Start** to capture subtitles. If you press it early, the reader finishes preparation automatically. **Stop** cancels the pending start. [Startup measurements](remote-play-audio.md#индикатор-готовности)
+In Game mode, **Warming up…** appears when the app opens. **Ready** means recognition and the selected voice backends have finished preparing. Press **Start** to capture subtitles. If you press it early, the reader finishes preparation automatically. **Stop** cancels the pending start. [Startup measurements](remote-play-audio.md#ready-indicator)
 
 ## GTA VI starter cast
 
-GTA VI is selected on first launch in Game mode with **PS Remote Play OCR** and **Prioritize character dialogue** enabled. The release DMG includes the Russian and English TSVs, 109 names in both languages and verified character associations. Open **Dialogue library** to browse the indexed subtitles immediately. Choose a capture source and subtitle area on your Mac. You can add more dialogue sources through **Dialogue library → Import TSV…**. Session history and generated audio are stored locally as you play.
+GTA VI is selected on first launch in Game mode with **PS Remote Play OCR** and **Prioritize character dialogue** enabled. In **Characters… → Dialogue library**, follow **GTA VI subtitles on GitHub** and use **Code → Download ZIP**. Then select **Import Russian and English…** and choose the ZIP or a folder containing `en-US.tsv` and `ru-RU.tsv`. Both languages and the speaker names are imported into the selected profile. The dump is credited to CyberLeek. [Subtitle source](https://github.com/psviethoa/gta6-text-lang)
 
-Nine starter characters appear under **Characters… → Approved**. Additional names from the built-in catalogue are available under **New**. Short subtitle labels such as “Jason” and “Roxy” and their full names route to the same character within each language. Each uses the default male or female voice until you assign a personal voice. Updating an existing profile keeps your voice choices, approval decisions and muted characters. The reader continues to collect new names during play. [Rockstar character profiles](https://www.rockstargames.com/VI/only-in-leonida/jason) · [Rockstar credits](https://www.rockstargames.com/VI/credits)
+Open **Dialogue library** to browse the indexed subtitles. Choose a capture source and subtitle area on your Mac. You can add more dialogue sources through **Dialogue library → Import TSV…**. Session history and generated audio are stored locally as you play.
+
+Nine starter characters appear under **Characters… → Approved**. Additional names from the archive are available under **New** after import. Short subtitle labels such as “Jason” and “Roxy” and their full names route to the same character within each language. Each uses the default male or female voice until you assign a personal voice. Updating an existing profile keeps your voice choices, approval decisions and muted characters. The reader continues to collect new names during play. [Rockstar character profiles](https://www.rockstargames.com/VI/only-in-leonida/jason) · [Rockstar credits](https://www.rockstargames.com/VI/credits)
 
 ## Speaker labels and routing
 
@@ -52,7 +54,7 @@ Drag an edge or corner of the **Characters** window to see more entries. Search 
 
 **Prioritize character dialogue** is on by default for GTA VI. The reader finishes the current line. When waiting dialogue would delay a GTA cast member or an explicitly foreground character beyond about three seconds, it keeps the most recent preceding lines that can fit. Objectives keep their places. An L2 match brings an NPC to foreground volume for that exchange. With ordinary spacing the queue reads the conversation in order.
 
-When **PS Remote Play OCR** is enabled, the active capture samples at 8 Hz. See the [capture timings](remote-play-audio.md#захват-окна-с-озвучкой-при-5-и-8-гц) and [NPC replay results](npc-dialogue-audio.md) for the recording setup and trade-offs.
+When **PS Remote Play OCR** is enabled, the active capture samples at 8 Hz. See the [capture timings](remote-play-audio.md#window-capture-with-speech-at-5-and-8-hz) and [NPC replay results](npc-dialogue-audio.md) for the recording setup and trade-offs.
 
 ## Diagnose playback delay
 

@@ -52,6 +52,9 @@ struct DialogueLibraryView: View {
                 }
                 Button(ui.text("Done", "Готово")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
+            if selection.characterID == nil, reader.activeGame.recognitionPreset == "GTA VI" {
+                GTADialogueSourceView(reader: reader, profileID: selection.profileID)
+            }
             Picker(ui.text("Library view", "Раздел библиотеки"), selection: $history) {
                 Text(ui.text("Catalogue", "Каталог")).tag(false)
                 Text(ui.text("Session history", "История сеансов")).tag(true)
@@ -60,7 +63,7 @@ struct DialogueLibraryView: View {
                 Text(notice).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             if history {
-                DialogueHistoryView(reader: reader, profileID: selection.profileID)
+                DialogueHistoryView(reader: reader, profileID: selection.profileID, preparation: preparation)
             } else {
                 DialogueCatalogueView(reader: reader, selection: selection, preparation: preparation)
             }
@@ -138,7 +141,7 @@ struct DialogueAssignmentView: View {
     private var candidates: [GameCharacter] {
         let roster = reader.characters
         return (roster.games[roster.profile] ?? [:]).values
-            .filter { $0.language == assignment.language && (name.isEmpty || $0.matchesName(name)) }
+            .filter { !$0.isHidden && $0.language == assignment.language && (name.isEmpty || $0.matchesName(name)) }
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 

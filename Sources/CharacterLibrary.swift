@@ -93,8 +93,7 @@ struct CharacterLibrary: Codable {
     mutating func resetCharacterSettings(in game: String) -> Int {
         guard var entries = games[game] else { return 0 }
         var changed = 0
-        for (id, var entry) in entries where entry.isHidden || entry.voiceID != nil || entry.playback != nil || entry.gender != nil {
-            entry.hiddenFromRoster = nil
+        for (id, var entry) in entries where !entry.isHidden && (entry.voiceID != nil || entry.playback != nil || entry.gender != nil) {
             entry.voiceID = nil
             entry.playback = nil
             entry.gender = nil
@@ -103,6 +102,23 @@ struct CharacterLibrary: Codable {
         }
         if changed > 0 { games[game] = entries }
         return changed
+    }
+
+    @discardableResult
+    mutating func removeAllCharacters(in game: String) -> Int {
+        guard var entries = games[game] else { return 0 }
+        var removed = 0
+        for (id, var entry) in entries where !entry.isHidden {
+            entry.hiddenFromRoster = true
+            entry.status = .pending
+            entry.voiceID = nil
+            entry.playback = nil
+            entry.gender = nil
+            entries[id] = entry
+            removed += 1
+        }
+        games[game] = entries
+        return removed
     }
 
     @discardableResult

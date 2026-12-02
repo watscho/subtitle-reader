@@ -1,68 +1,68 @@
-# План реализации Remote Play OCR и массовой настройки персонажей
+# Implementation plan for Remote Play OCR and bulk character playback settings
 
-**Цель.** Точнее озвучивать субтитры GTA при ухудшении изображения и менять режим озвучки нескольких персонажей одним действием.
+**Goal.** Improve the accuracy of spoken GTA subtitles when image quality drops, and let users change playback mode for several characters in one action.
 
-**Архитектура.** Два независимо поставляемых изменения. OCR использует существующие захват, второй проход и подтверждение строки. Массовое действие использует существующие правила озвучки и хранение активного профиля.
+**Architecture.** The two changes can ship independently. OCR uses the existing capture pipeline, second pass and line confirmation. Bulk editing uses the existing playback rules and the active profile's storage.
 
-**Стек.** macOS, SwiftUI, ScreenCaptureKit, Apple Vision, Core Video, Python и FFmpeg для стенда.
+**Stack.** macOS, SwiftUI, ScreenCaptureKit and Apple Vision with Core Video. The test harness uses Python and FFmpeg.
 
-**Результат проверки 2 декабря.** В локальную сборку вошла массовая настройка с действующим OCR 1.4.0. На отдельной записи все три режима прочли 7 из 7 реплик и потеряли одну точку на 145 символов. Экспериментальная обработка сохранена в ветке `codex/remote-play-ocr2-experiment`. [Результаты OCR](../../remote-play-ocr.md) · [Замеры до начала озвучки](../../remote-play-audio.md).
+**December 2 evaluation.** The local build includes bulk character settings with the existing 1.4.0 OCR. On a held-out recording, all three modes read 7/7 lines and missed one period in 145 characters. The experimental processing is preserved on branch `codex/remote-play-ocr2-experiment`. [OCR results](../../remote-play-ocr.md) · [Time to first audio](../../remote-play-audio.md)
 
-Вторую независимую проверку провели на свежей записи от 13:35:20. Каждый режим подтвердил 80/81 реплик. На двух независимых записях суммарно каждый получил 36 правок на 2062 символа. Встроенный фильтр объединения на новом видео не включался. Для оценки выигрыша при среднем и сильном естественном ухудшении ещё нужен эпизод с различимыми артефактами на самом тексте. [Свежая запись и итоговое решение](../../remote-play-ocr.md#погоня-за-галифаксом-2-декабря)
+A second independent test used a fresh recording from 13:35:20. Each mode confirmed 80/81 lines. Across both independent recordings, each mode had 36 edits in 2062 characters. The new recording never triggered the built-in frame fusion filter. Assessing the gain under moderate and severe natural degradation still requires a scene with visible artifacts on the subtitle text. [New recording and release decision](../../remote-play-ocr.md#halifax-chase-december-2)
 
-## Ограничения
+## Constraints
 
-- Один переключатель Remote Play на профиль. Силу обработки выбирает приложение.
-- Для коротких реплик сохраняется текущий срок подтверждения. Допустимы текущий и уже полученные кадры. Два прохода одного кадра дают одно наблюдение.
-- Четыре режима массовой озвучки используют существующий тип `GameCharacter.Playback`. У каждого персонажа сохраняются голос, статус, пол и псевдонимы.
-- Минимальный относительный выигрыш по CER составляет 15% от обычного OCR версии 1.4.0. При меньшем результате в сборку идёт массовая настройка с OCR версии 1.4.0.
+- Each profile has one Remote Play switch. The app chooses how much processing to apply.
+- Keep the current confirmation deadline for short lines. Use only the current frame and frames already captured. Two passes over one frame count as one observation.
+- The four bulk playback modes use the existing `GameCharacter.Playback` type. Each character keeps their voice, status, gender and aliases.
+- The minimum relative improvement is a 15% reduction in character error rate (CER) from standard OCR 1.4.0. Below that threshold, ship bulk settings with OCR 1.4.0.
 
-## Случаи для проверки
+## Cases to check
 
-| Случай | Где проверить |
-|---|---|
-| «Беги!» произносят два персонажа подряд, подпись меняет цвет | Этап 2, результат и время подтверждения каждого события |
-| Смена окна, области или профиля во время плохого кадра | Этап 2, очистка истории |
-| OCR улучшил средний CER, но пропустил короткие реплики или создал дубль | Этап 4, независимые показатели |
-| Фильтр списка скрыл выбранное имя или в другом профиле есть такой же ID | Этап 3, границы выделения |
-| У выбранных персонажей разные личные голоса, у одного режим унаследован | Этап 3, смена режима и повторное открытие профиля |
+| Scenario | What to check |
+| --- | --- |
+| Two characters say “Беги!” (“Run!”) in succession, with a change in subtitle color | Step 2, result and confirmation time for each event |
+| The window, region or profile changes during a degraded frame | Step 2, history reset |
+| OCR improves average CER but misses short lines or creates a duplicate | Step 4, separate metrics for each outcome |
+| A list filter hides a selected name, or another profile contains the same ID | Step 3, selection scope |
+| Selected characters have different personal voices and one inherits its playback mode | Step 3, mode change and profile reload |
 
-## 1. Зафиксировать материал и контроль версии 1.4.0
+## 1. Freeze the recordings and establish the 1.4.0 baseline
 
-- [ ] В существующих оригинальных записях найти целые ранее не использованные эпизоды с естественным ухудшением изображения. До подбора фильтров закрепить интервалы, качество, область, имена и текст в локальной разметке по формату `Tests/RemotePlay/score.py`. Разнести сцены разработки и итоговой проверки, исключая соседние фрагменты одного диалога. Сохранить чистую сцену и пустые интервалы для проверки регрессий.
-- [x] Дополнить набор свежей игровой сессией. Запись от 13:35:20 проверена целиком в исходном качестве. Проверка двух уровней ухудшения остаётся открытой в предыдущем пункте.
-- [x] В `Tests/RemotePlay/build-replay.sh` учесть, что исторический бинарник `baseline` собран из v1.3.0. Собрать стенд из чистого тега v1.4.0 и стенд кандидата в разных каталогах. Контрольные режимы — `off` и `remote` **бинарника candidate из тега v1.4.0**. Для всех веток фиксировать SHA, область, язык, частоту 5 Гц, состояние прогрева и настройки голоса.
+- [ ] Find complete, previously unused scenes with natural image degradation in the existing original recordings. Before tuning filters, record intervals, quality, capture region, names and text in local annotations using the format accepted by `Tests/RemotePlay/score.py`. Assign different scenes to development and final evaluation, keeping adjacent segments of the same dialogue out of separate sets. Retain a clean scene and empty intervals for regression checks.
+- [x] Add a fresh gameplay session. The full recording from 13:35:20 was checked at original quality. Testing two levels of degradation remains open in the preceding item.
+- [x] Account for the historical `baseline` binary in `Tests/RemotePlay/build-replay.sh`, which was built from v1.3.0. Build the harness from a clean v1.4.0 tag and the candidate harness in separate directories. Run the **candidate binary from tag v1.4.0** in `off` and `remote` modes for the two controls. Record the SHA, capture region, language, 5 Hz sampling rate, warm-up state and voice settings for every branch.
 
-**Готово, когда** по одним входам воспроизводятся оба контроля 1.4.0; для каждой сцены известны число реплик, коротких реплик и символов. Таблица результатов сохраняет источник и интервал. Контрольные ошибки не используют для настройки кандидата.
+**Completion criteria.** The same inputs reproduce both 1.4.0 controls. For each scene, record the counts of lines, short lines and characters. Include the source and interval in the results table. Keep errors from the controls out of candidate tuning.
 
-## 2. Выбрать и подключить обработку OCR на сценах разработки
+## 2. Select and integrate OCR processing on development scenes
 
-- [x] На одинаково декодированных кадрах и парном контроле без фильтра сравнить текущую тоновую кривую с CLAHE и мягкой резкостью, маской светлого текста с сохранением цветных имён, а также объединением двух или трёх уже захваченных кадров стабильной подписи. Использовать `Tests/RemotePlay/variants.py` и `score.py`. Учитывать ошибки конечной реплики и имени.
-- [x] В `Sources/SubtitleCapture.swift` и `Sources/RemotePlayFrames.swift` подключить только варианты с пользой на сценах разработки. Сохранить обычный первый проход, исходные цвета для выбора подписи, существующий предел двух запросов Vision и проверку дедлайна 115 мс до повтора. При новом ожидающем кадре или исчерпанном бюджете использовать доступный результат. Для объединения хранить ограниченную историю области и сбрасывать её при смене сцены, говорящего, геометрии или сессии.
-- [x] Расширить `Tests/RemotePlayFramesTests.swift` и последовательность `Tests/RemotePlay/Cues.swift` для случаев из таблицы. Сравнить отметки подтверждения коротких фраз по кадрам с 1.4.0. Проверить работу при выключенном переключателе и повторном открытии профиля.
+- [x] Compare the existing tone curve with CLAHE and mild sharpening, a bright-text mask that preserves colored speaker names, and fusion of two or three captured frames of a stable subtitle. Use identically decoded frames and a paired unfiltered control with `Tests/RemotePlay/variants.py` and `score.py`. Count errors in the final line and speaker name.
+- [x] In `Sources/SubtitleCapture.swift` and `Sources/RemotePlayFrames.swift`, integrate only variants that help on the development scenes. Preserve the standard first pass, original colors for speaker-label selection, the two-request Vision limit and the 115 ms deadline check before a retry. Use the available result if a newer frame is pending or the time budget is spent. For fusion, keep a bounded history of the capture region and clear it when the scene, speaker, geometry or session changes.
+- [x] Extend `Tests/RemotePlayFramesTests.swift` and the sequence in `Tests/RemotePlay/Cues.swift` to cover the scenarios in the table. Compare the frames on which short lines are confirmed with 1.4.0. Check behavior with the switch off and after reopening a profile.
 
-**Готово, когда** выбранный вариант работает через обычный захват и один переключатель. На последовательности с двумя командами «Беги!» сохранены обе подписи, каждая команда подтверждается в прежний кадр, при очистке истории текст из прежнего окна исчезает. Кандидат фиксируется до открытия итоговых результатов.
+**Completion criteria.** The selected variant works through normal capture with one switch. In the sequence with two “Беги!” commands, both speaker labels are preserved and each command is confirmed on the same frame as before. Clearing the history removes text from the previous window. Freeze the candidate before reviewing the final results.
 
-## 3. Массовая настройка персонажей — параллельно с OCR
+## 3. Add bulk character settings in parallel with OCR work
 
-- [x] В `Tests/CharacterVoiceTests.swift` подготовить три записи, двум задать разные личные голоса. Для каждого из четырёх значений проверить изменение только двух выделенных записей, сохранность их остальных полей, изоляцию другого профиля, повторное применение, пустое выделение и сохранение после загрузки. У `.automatic` поле `playback` снова равно `nil`.
-- [x] В `Sources/CharacterLibrary.swift` добавить пакетную перегрузку `setPlayback(_ playback: GameCharacter.Playback, ids: Set<String>)`, делегируя правила одиночному методу. В `Sources/SubtitleReader.swift` добавить пакетный вход `setCharacterPlayback(_ playback: GameCharacter.Playback, ids: Set<String>)`. Обновлять состояние и сохранять результат один раз за действие.
-- [x] В `Sources/CharacterSettingsView.swift` дать выбрать несколько видимых записей и применить один режим. Показать число выбранных; при смене профиля или языка очистить выделение. При применении после фильтра учитывать только оставшиеся видимые ID. Использовать существующие русские и английские названия режимов.
-- [x] В окне Characters проверить все четыре действия, в том числе возврат в «Авто», поиск, смену профиля и переоткрытие приложения. Проверить на очередной реплике, что «Не озвучивать» и фон при 0% не попадают в очередь, а назначенные голоса остаются на месте.
+- [x] Prepare three records in `Tests/CharacterVoiceTests.swift`, giving two characters different personal voices. For each of the four modes, verify that only the two selected records change, their other fields are preserved and another profile is unaffected. Test repeated application, an empty selection and persistence after reload. With `.automatic`, the `playback` field returns to `nil`.
+- [x] In `Sources/CharacterLibrary.swift`, add the bulk overload `setPlayback(_ playback: GameCharacter.Playback, ids: Set<String>)`, delegating the rules to the single-character method. Add the bulk entry point `setCharacterPlayback(_ playback: GameCharacter.Playback, ids: Set<String>)` in `Sources/SubtitleReader.swift`. Update state and save once per action.
+- [x] In `Sources/CharacterSettingsView.swift`, allow users to select multiple visible records and apply one mode. Show the selection count and clear the selection on a profile or language change. After filtering, apply the mode only to selected IDs that remain visible. Use the existing English and Russian mode names.
+- [x] In the Characters window, test all four actions, including a return to **Auto**. Test search, profile changes and an app restart. On the next line, verify that **Muted** characters and **Background** characters at 0% volume are skipped by the queue and their assigned voices are preserved.
 
-**Готово, когда** случаи выше проходят в модели и интерфейсе, одиночная настройка работает, результат сохраняется после перезапуска. Изменение можно собрать независимо от экспериментального OCR.
+**Completion criteria.** These cases pass in both the model and the UI. Single-character editing works, and the result persists across a restart. This change can be built independently of the experimental OCR.
 
-## 4. Сравнить три режима на отложенных эпизодах
+## 4. Compare three modes on held-out scenes
 
-- [x] Через `Tests/RemotePlay/measure.py` и `score.py --annotations` прогнать обычный OCR 1.4.0, текущий Remote Play 1.4.0 и зафиксированный кандидат. Сравнить по сценам и суммарно. Для агрегата использовать сумму ошибок, делённую на сумму символов эталона. Пропущенная реплика учитывается по полной длине, как в существующем оценщике.
-- [x] Рассчитать `1 − CER кандидата / CER обычного OCR 1.4.0` по исходным значениям без округления. При нулевом CER контроля относительный выигрыш не определён. Показать абсолютные числа; если во всём контрольном наборе нет ошибок, для решения нужен дополнительный независимый материал.
-- [x] Отдельно сопоставить полноту коротких реплик, ошибки говорящего, лишние события, дубли, P50/P95 от появления текста до подтверждения и до первого звука. Для звука использовать методику `docs/remote-play-audio.md` с одинаковыми голосами, скоростью и очередью. Повторить замер времени в сопоставимых условиях; проверить старт после «Готово» и чистую запись. Указать расхождения и разброс повторов.
+- [x] Use `Tests/RemotePlay/measure.py` and `score.py --annotations` to run standard OCR 1.4.0, the shipping Remote Play mode from 1.4.0 and the frozen candidate. Compare results by scene and across all scenes. Calculate aggregate CER as total edits divided by total reference characters. As in the existing scorer, a missed line counts for its full length.
+- [x] Calculate `1 − candidate CER / standard 1.4.0 OCR CER` using unrounded values. Relative improvement is undefined when the baseline CER is zero. Show absolute counts. If the entire control set has zero errors, collect additional independent footage for the release decision.
+- [x] Compare short-line recall, speaker errors, extra events, duplicates and P50/P95 from subtitle appearance to both confirmation and first audio. For audio, use the method in `docs/remote-play-audio.md` with identical voices, speed and queue settings. Repeat timing under comparable conditions. Check startup after **Ready** and a clean recording. Report discrepancies and variation between runs.
 
-**Готово, когда** в `docs/remote-play-ocr.md` есть сравнимая таблица с тремя режимами и решением о поставке. Предлагаемое правило для спорных результатов — отложить новый OCR при новых пропусках, ошибках имён, дублях или воспроизводимом ухудшении задержки. После настройки по результатам итогового прогона для повторной независимой проверки нужны другие эпизоды.
+**Completion criteria.** Document comparable results for all three modes and a release decision in `docs/remote-play-ocr.md`. For mixed results, the proposed rule is to defer the new OCR if it introduces misses, name errors, duplicates or a reproducible increase in latency. If the final run informs further tuning, use different scenes for the next independent test.
 
-## 5. Проверить состав сборки
+## 5. Verify what ships
 
-- [x] При достижении 15% и прохождении проверок собрать обе функции. При меньшем выигрыше или пока независимый результат не подтверждён, собрать массовую настройку поверх действующего OCR. Держать изменения OCR отдельно, чтобы решение о поставке не зависело от скрытого переключателя.
-- [x] Обновить `CHANGELOG.md`, `docs/game-mode.md` и описание поставляемого режима. Выполнить `./build.sh`; открыть `build/Subtitle Reader.app`, проверить существующий профиль, доступность четырёх режимов, сохранение персональных голосов и чтение после «Готово».
+- [x] Build both features if the candidate meets the 15% threshold and passes the checks. If the improvement is smaller or the independent result remains unconfirmed, build bulk character settings on top of the shipping OCR. Keep the OCR changes separate so the release decision does not depend on a hidden switch.
+- [x] Update `CHANGELOG.md`, `docs/game-mode.md` and the description of the shipping mode. Run `./build.sh` and open `build/Subtitle Reader.app`. Check an existing profile, access to all four modes, retention of personal voices and reading after **Ready**.
 
-**Готово, когда** проверена именно поставляемая сборка, а запись в changelog совпадает с её возможностями. Результат проверки содержит путь к приложению и указание, какая версия OCR в него вошла.
+**Completion criteria.** Verify the actual shipping build and check that the changelog describes its capabilities. Record the application path and the OCR version included in the build.

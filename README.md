@@ -5,7 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest">Download for Mac</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download for Mac (DMG)</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Inspired by the launch of GTA VI
 
@@ -17,15 +17,30 @@ Use it with **GTA VI through PS Remote Play** or another game visible on your Ma
 
 PS Remote Play video can look blurry or heavily compressed, especially when the connection is unstable. Small letters may be misread or missed entirely. **If the game has a subtitle size setting, choose a larger size.** Then check the preview in Subtitle Reader and redraw the capture region if the larger text extends outside it.
 
-On a fresh installation, the built-in **GTA VI** profile opens in Game mode with **PS Remote Play OCR** enabled. The dialogue library comes with Russian and English subtitles, speaker names and verified associations. Select your PS Remote Play window and mark the subtitle area on your Mac. You can change the OCR option for each game in **Characters… → Settings**. [OCR comparison](docs/remote-play-ocr.md)
+On a fresh installation, the built-in **GTA VI** profile opens in Game mode with **PS Remote Play OCR** enabled. In **Characters… → Dialogue library**, the GTA VI source link opens the subtitle repository. Choose **Code → Download ZIP** on GitHub, then choose **Import Russian and English…** in the profile and select the ZIP or its extracted folder. Select your PS Remote Play window and mark the subtitle area on your Mac. You can change the OCR option in **Characters… → Settings**. [OCR comparison](docs/remote-play-ocr.md)
+
+## Record and manage dialogue
+
+Open **Characters… → Dialogue library** in your game profile. Both **Catalogue** and **Session history** show which lines already have audio. Select a line to listen to a recording, change its voice or model, or generate its first take.
+
+To fill gaps, choose **Without audio → Select all**, choose a model and click **Record selected**. The selection includes matching lines on every page. Both views remember the model for this game after you quit. Use **With audio** to review, regenerate or delete existing takes. [Dialogue library guide](docs/dialogue-library.md#cached-recordings)
 
 ## Watch movies without a Russian dub
 
 If a movie or series has Russian subtitles and plays with its original audio, turn on the Russian subtitles in your player and select the subtitle area in Subtitle Reader. The app reads each line aloud in your chosen Russian voice over the original audio. Use the preview to check that macOS can capture the subtitles in your player.
 
-## Get started
+## Minimum system requirements
 
-**Requirements:** Apple Silicon Mac, macOS 15 or later, and screen recording permission.
+| Requirement | Minimum for reading subtitles |
+| --- | --- |
+| Mac | Apple silicon (arm64), macOS 15.0 or later |
+| Capture | Screen Recording permission for Subtitle Reader |
+| Speech | One installed voice for the subtitle language. Voice setup needs internet access. Reading and synthesis work offline. |
+| Storage | About 10 MB for the app. With the bilingual Silero pack and its runtime, the installed footprint is about 1 GB. Allow extra temporary space during installation and additional storage for other packs, imported subtitles and cached audio. |
+
+The same requirements appear under **Subtitle Reader → About Subtitle Reader**.
+
+## Get started
 
 1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
 2. Enable subtitles in your game or video player and keep them visible on your Mac.
@@ -92,7 +107,7 @@ Install the Xcode Command Line Tools and build the app:
 ./build.sh
 ```
 
-The development app is built at `build/Subtitle Reader.app`. The release DMG includes the verified catalogue from `.release-assets/GTA VI.srprofile`. Prepare it with `Tools/prepare-gta-profile.sh` before running `./package.sh` to update `build/Subtitle Reader.dmg`.
+The development app is built at `build/Subtitle Reader.app`. Run `./package.sh` to update `build/Subtitle Reader.dmg`.
 
 For project status, source locations, and verification commands, see the [development documentation](docs/README.md).
 

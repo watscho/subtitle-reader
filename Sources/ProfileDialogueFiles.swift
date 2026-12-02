@@ -1,11 +1,39 @@
 import AppKit
 
 /// Writes retain the originating store, including when capture has already switched games.
-final class ProfileDialogueFiles {
+final class ProfileDialogueFiles: @unchecked Sendable {
     let root: URL
     let writes = DispatchQueue(label: "local.subtitlesreader.dialogue-history", qos: .userInitiated)
-    private var current: (id: UUID, store: DialogueStore)?
+    @MainActor private var current: (id: UUID, store: DialogueStore)?
     private var terminationObserver: NSObjectProtocol?
+    // Accessed on writes, so an OCR continuation cannot recreate a just-deleted entry.
+    private var removedOccurrences = Set<UUID>()
+
+    func acceptsOccurrence(_ id: UUID) -> Bool {
+        dispatchPrecondition(condition: .onQueue(writes))
+        return !removedOccurrences.contains(id)
+    }
+
+    func beginCapture() {
+        writes.async { self.removedOccurrences.removeAll() }
+    }
+
+    func perform<T: Sendable>(_ operation: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { done in
+            writes.async { done.resume(with: Result { try operation() }) }
+        }
+    }
+
+    @MainActor func removeHistory(_ removal: DialogueHistoryRemoval, from store: DialogueStore, duringCapture: Bool) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            writes.async {
+                done.resume(with: Result {
+                    let ids = try store.removeHistory(removal)
+                    if duringCapture { self.removedOccurrences.formUnion(ids) }
+                })
+            }
+        }
+    }
 
     init(root: URL) {
         self.root = root
