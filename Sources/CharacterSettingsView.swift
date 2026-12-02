@@ -143,6 +143,22 @@ struct CharacterSettingsView: View {
             }
             .fixedSize()
             .disabled(count == 0)
+            InfoPopoverButton(
+                title: ui.text("About group playback", "О групповой озвучке"),
+                paragraphs: [
+                    ui.text("Tick names, then choose a playback mode. Each character keeps their voice.",
+                            "Отметьте имена и выберите режим озвучки. У каждого персонажа сохранится свой голос."),
+                    ui.text("Auto follows the profile’s rules for each character.",
+                            "«Авто» выбирает режим для каждого персонажа по правилам профиля."),
+                    ui.text("Foreground uses the main voice volume.",
+                            "«Основная речь» использует основную громкость озвучки."),
+                    ui.text("Background uses the background volume. At 0%, the reader skips these lines.",
+                            "«Фон» использует громкость фоновых голосов. При 0% эти реплики пропускаются."),
+                    ui.text("Muted skips the selected characters’ lines.",
+                            "«Не озвучивать» пропускает реплики отмеченных персонажей.")
+                ],
+                width: 330
+            )
         }
     }
 

@@ -11,8 +11,6 @@ struct SubtitleReaderApp: App {
     @State private var hoveredVoicePack: VoiceBackend?
     @State private var showsCharacters = false
     @State private var showsWindowPicker = false
-    @State private var showsReadingModeInfo = false
-    @State private var keepsReadingModeInfoOpen = false
     @FocusState private var focusedVoicePack: VoiceBackend?
 
     var body: some Scene {
@@ -213,32 +211,7 @@ struct SubtitleReaderApp: App {
         )
         let movie = language.text("Movie reads all recognized lines in order.",
                                   "«Кино» читает все распознанные реплики по порядку.")
-        return Button {
-            keepsReadingModeInfoOpen.toggle()
-            showsReadingModeInfo = keepsReadingModeInfoOpen
-        } label: {
-            Image(systemName: "info.circle")
-                .foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityHint(game + " " + movie)
-        .onHover { inside in
-            if !keepsReadingModeInfoOpen { showsReadingModeInfo = inside }
-        }
-        .popover(isPresented: $showsReadingModeInfo, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(game)
-                Text(movie)
-            }
-            .padding(14)
-            .frame(width: 280, alignment: .leading)
-        }
-        .onChange(of: showsReadingModeInfo) { _, shown in
-            if !shown { keepsReadingModeInfoOpen = false }
-        }
+        return InfoPopoverButton(title: title, paragraphs: [game, movie])
     }
 
     private func voiceRow(_ voiceLanguage: AppLanguage, language: AppLanguage) -> some View {
