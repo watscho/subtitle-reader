@@ -11,13 +11,14 @@ struct SubtitleReaderApp: App {
     @Environment(\.dismissWindow) private var dismissWindow
     @StateObject private var reader = Reader()
     @State private var hoveredVoicePack: VoiceBackend?
+    @State private var readerWindowCount = 0
     @State private var showsCharacters = false
     @State private var showsWindowPicker = false
     @FocusState private var focusedVoicePack: VoiceBackend?
 
     var body: some Scene {
         let language = reader.interfaceLanguage
-        WindowGroup("Subtitle Reader") {
+        WindowGroup("Subtitle Reader", id: "reader") {
             VStack(alignment: .leading, spacing: 16) {
                 header(language)
                 Text(language.text(
@@ -184,7 +185,9 @@ struct SubtitleReaderApp: App {
                 Button(language.text("Screen region", "Область экрана")) { reader.selectRegion() }
                 Button(language.text("Window…", "Окно…")) { showsWindowPicker = reader.requestCaptureAccess() }
             }
-            .onChange(of: reader.needsSource) { _, needsSource in
+            .onAppear { readerWindowCount += 1 }
+            .onDisappear { readerWindowCount -= 1 }
+            .onChange(of: reader.needsSource, initial: true) { _, needsSource in
                 if needsSource && showsCharacters { dismissWindow(id: "character-voices") }
             }
             .sheet(isPresented: $showsWindowPicker) {
@@ -198,6 +201,9 @@ struct SubtitleReaderApp: App {
             CharacterSettingsView(reader: reader)
                 .onAppear { showsCharacters = true }
                 .onDisappear { showsCharacters = false }
+                .onChange(of: reader.needsSource) { _, needsSource in
+                    if needsSource && readerWindowCount == 0 { openWindow(id: "reader") }
+                }
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: 740, height: 775)
