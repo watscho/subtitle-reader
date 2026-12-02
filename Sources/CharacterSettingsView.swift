@@ -8,6 +8,7 @@ struct CharacterSettingsView: View {
     @State private var showsNewProfile = false
     @State private var newProfileName = ""
     @State private var filters = CharacterFilters()
+    @State private var selectedIDs: Set<String> = []
     @State private var mergeSource: GameCharacter?
 
     private var language: AppLanguage { reader.interfaceLanguage }
@@ -20,13 +21,22 @@ struct CharacterSettingsView: View {
         }
     }
 
+    private var entries: [GameCharacter] {
+        let library = reader.characters
+        return (library.games[library.profile] ?? [:]).values.filter { $0.language == language }
+    }
+
+    private func visibleEntries(_ entries: [GameCharacter]) -> [GameCharacter] {
+        let library = reader.characters
+        return entries.filter { $0.status == status && filters.matches($0, library: library) }
+    }
+
     var body: some View {
         let library = reader.characters
         let voices = reader.availableSpeakers(for: language)
-        let entries = (library.games[library.profile] ?? [:]).values.filter { $0.language == language }
-        let visible = entries.filter {
-            $0.status == status && filters.matches($0, library: library)
-        }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        let entries = self.entries
+        let visible = visibleEntries(entries).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        let visibleIDs = Set(visible.map(\.id))
 
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -76,6 +86,9 @@ struct CharacterSettingsView: View {
             TextField(ui.text("Find a name or alias", "Найти имя или псевдоним"), text: $filters.search)
                 .textFieldStyle(.roundedBorder)
             filterControls
+            if status != .blocked {
+                bulkPlaybackControls(visibleIDs: visibleIDs)
+            }
             if visible.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "person.2").font(.title2)
@@ -93,6 +106,9 @@ struct CharacterSettingsView: View {
             }
         }
         .padding(22).frame(width: 700, height: 595)
+        .onChange(of: reader.activeGame.id) { selectedIDs.removeAll() }
+        .onChange(of: language) { selectedIDs.removeAll() }
+        .onChange(of: visibleIDs) { selectedIDs.formIntersection(visibleIDs) }
         .alert(ui.text("New profile", "Новый профиль"), isPresented: $showsNewProfile) {
             TextField(ui.text("Profile name", "Название профиля"), text: $newProfileName)
             Button(ui.text("Cancel", "Отмена"), role: .cancel) {}
@@ -106,6 +122,27 @@ struct CharacterSettingsView: View {
                 status = target.status
                 filters = CharacterFilters()
             }
+        }
+    }
+
+    private func bulkPlaybackControls(visibleIDs: Set<String>) -> some View {
+        let count = selectedIDs.intersection(visibleIDs).count
+        let profileID = reader.activeGame.id
+        let selectionLanguage = language
+        return HStack {
+            Text(ui.text("\(count) selected", "Выбрано \(count)"))
+                .foregroundStyle(.secondary)
+            Menu(ui.text("Set playback", "Назначить озвучку")) {
+                ForEach(GameCharacter.Playback.allCases, id: \.self) { mode in
+                    Button(playbackTitle(mode)) {
+                        guard reader.activeGame.id == profileID, language == selectionLanguage, status != .blocked else { return }
+                        let ids = selectedIDs.intersection(visibleEntries(entries).map(\.id))
+                        reader.setCharacterPlayback(mode, ids: ids)
+                    }
+                }
+            }
+            .fixedSize()
+            .disabled(count == 0)
         }
     }
 
@@ -174,7 +211,15 @@ struct CharacterSettingsView: View {
         let playback = reader.characters.playback(for: entry)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(entry.label).font(.headline)
+                if entry.status == .blocked {
+                    Text(entry.label).font(.headline)
+                } else {
+                    Toggle(isOn: Binding(get: { selectedIDs.contains(entry.id) }, set: { selected in
+                        if selected { selectedIDs.insert(entry.id) } else { selectedIDs.remove(entry.id) }
+                    })) {
+                        Text(entry.label).font(.headline)
+                    }.toggleStyle(.checkbox)
+                }
                 Menu {
                     let preset = reader.characters.recognitionPreset(for: reader.characters.profile)
                     let inferred = CharacterNames.infer(entry.label, profile: preset)
@@ -295,7 +340,7 @@ struct CharacterSettingsView: View {
         switch playback {
         case .automatic: ui.text("Auto", "Авто")
         case .foreground: ui.text("Foreground", "Основная речь")
-        case .background: ui.text("Background", "На заднем плане")
+        case .background: ui.text("Background", "Фон")
         case .muted: ui.text("Muted", "Не озвучивать")
         }
     }

@@ -38,6 +38,8 @@ Open **Merge with…** on the duplicate and select the name you want to keep. Th
 
 The **Playback** menu controls each character. **Auto** puts known, unapproved and unassigned GTA VI crowd roles in the background. **Foreground** uses the main voice level, and **Background** uses softened treble and the background slider. **Muted** skips the character's lines.
 
+To change several characters together, open **New** or **Approved**, tick their names, and choose a mode from **Set playback**. The count shows how many characters the action will affect. If a filter hides a selected entry, its checkbox clears. Switching the profile or language clears the selection. Each character keeps their personal voice when you change the group's playback mode.
+
 **Background voice volume** is relative to the main voice level and starts at **25%**. At **0%**, Subtitle Reader skips new background lines, removes waiting background lines, and stops a background line already playing. The reset arrow restores **25%** for the selected profile.
 
 **Prioritize character dialogue** is on by default for GTA VI. When the queue falls behind, waiting foreground dialogue takes priority. At normal pace the reader can still play background chatter between main lines.
