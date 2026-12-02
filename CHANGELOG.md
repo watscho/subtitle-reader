@@ -2,9 +2,7 @@
 
 <!-- Add a section for each release, with the newest version first. -->
 
-## Unreleased
-
-## [1.5.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.0) · 2026-12-02
+## Unreleased · planned 1.5.0
 
 ### Game profiles and playback
 
