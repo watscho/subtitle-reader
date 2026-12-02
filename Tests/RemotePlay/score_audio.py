@@ -4,7 +4,7 @@ import csv
 import json
 from pathlib import Path
 
-from score import distance, norm, percentiles
+from score import matching_label, percentiles
 
 
 def summarize(scene, recordings, annotations):
@@ -17,17 +17,15 @@ def summarize(scene, recordings, annotations):
                 continue
             row = json.loads(line)
             start = row['frame'] * 5
-            text = norm(row['text'])
-            candidates = [(i, norm(label['text'])) for i, label in enumerate(labels)
-                          if int(label['first']) <= round(start) < int(label['end'])]
-            diff, i = min(((distance(text, s) / max(1, len(text), len(s)), i)
-                           for i, s in candidates), default=(1, -1))
-            group = grouped.setdefault(row['source'], {})
-            if diff <= .65 and i not in group:
+            active = [i for i, label in enumerate(labels)
+                      if int(label['first']) <= round(start) < int(label['end'])]
+            i = matching_label(labels, active, row['text'], row.get('name', ''))
+            group = grouped.setdefault((recording, row['source']), {})
+            if i is not None and i not in group:
                 visible = int(labels[i]['first']) / 5
                 group[i] = [(row[key] - visible) * 1000 for key in ('pcm', 'scheduled')]
-    for run, group in grouped.items():
-        print(run, 'matched', len(group), '/', len(labels),
+    for (recording, source), group in grouped.items():
+        print(recording, source, 'matched', len(group), '/', len(labels),
               'first PCM p50/p95 ms', percentiles([x[0] for x in group.values()]),
               'scheduled p50/p95 ms', percentiles([x[1] for x in group.values()]))
 

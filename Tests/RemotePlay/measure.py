@@ -50,9 +50,14 @@ if __name__ == '__main__':
     parser.add_argument('out', type=pathlib.Path)
     parser.add_argument('scenes', nargs='+')
     parser.add_argument('--gpu', action='store_true', help='sample device-wide GPU utilisation on a separate resource run')
-    parser.add_argument('--modes', default='baseline,remote', help='comma-separated baseline,off,remote')
+    parser.add_argument('--modes', default='baseline,remote', help='comma-separated baseline,off,remote,v140-off,v140-remote')
     opts = parser.parse_args()
-    builds = {'baseline': 'baseline', 'remote': 'candidate', 'off': 'candidate'}
+    builds = {'baseline': ('baseline', 'baseline'), 'remote': ('candidate', 'remote'),
+              'off': ('candidate', 'off'), 'v140-off': ('v140', 'off'), 'v140-remote': ('v140', 'remote')}
+    modes = opts.modes.split(',')
+    if any(mode not in builds for mode in modes):
+        parser.error('unknown mode in ' + opts.modes)
     for scene in opts.scenes:
-        for mode in opts.modes.split(','):
-            measure(opts.binaries / builds[mode], mode, opts.root / scene, opts.out / (scene + '.' + mode), opts.gpu)
+        for mode in modes:
+            binary, setting = builds[mode]
+            measure(opts.binaries / binary, setting, opts.root / scene, opts.out / (scene + '.' + mode), opts.gpu)

@@ -28,6 +28,18 @@ def percentiles(items):
     return [round(statistics.median(items), 1), round(sorted(items)[math.ceil(len(items) * .95) - 1], 1)]
 
 
+def matching_label(labels, active, text, speaker):
+    spoken = norm(text)
+    name = norm(speaker)
+    candidates = []
+    for index in active:
+        expected = norm(labels[index]['text'])
+        ratio = distance(spoken, expected) / max(1, len(spoken), len(expected))
+        candidates.append((ratio, norm(labels[index]['name']) != name, index))
+    ratio, _, index = min(candidates, default=(1, True, -1))
+    return index if ratio <= .65 else None
+
+
 def score(scene, replay, annotations):
     with annotations.open() as source:
         labels = [r for r in csv.DictReader(source, delimiter='\t') if r['scene'] == scene]
@@ -49,10 +61,8 @@ def score(scene, replay, annotations):
             blank_events += len(frame['events'])
         for event in frame['events']:
             spoken = norm(event['text'])
-            candidates = [(distance(spoken, norm(labels[k]['text'])) / max(len(spoken), len(norm(labels[k]['text']))), k)
-                          for k in active]
-            ratio, k = min(candidates, default=(1, -1))
-            if ratio > .65:
+            k = matching_label(labels, active, event['text'], event['name'])
+            if k is None:
                 extras.append(event['text'])
             elif k in detected:
                 repeats.append(event['text'])
