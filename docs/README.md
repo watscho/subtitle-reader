@@ -42,7 +42,7 @@ Run these commands from the project root on an Apple Silicon Mac with the Xcode 
 
 To test recognition on gameplay frames, see [Reproducing the tests in the OCR report](remote-play-ocr.md#reproducing-the-tests). It lists the baseline versions, annotation format, and replay commands.
 
-For the local 1.5.3 build, published 1.5.2 installer and test results, see the [verification record](progress.md#verification-results).
+For the 1.5.3 installer and test results, see the [verification record](progress.md#verification-results).
 
 ### Historical checks for version 1.5.0 (39)
 

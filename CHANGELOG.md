@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-### 1.5.3 (build 78)
+## [1.5.3](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.3) · 2026-12-03
 
 - Import a WAV, AIFF, MP3 or M4A recording for a line in the catalogue or session history. The reader plays it when the complete line appears. Export any saved take as a WAV.
 - Preview a line with its selected voice and delivery before creating or replacing a recording. A fixed status row shows when the model loads and when speech generation begins. Capture instructions stay visible in the main window.

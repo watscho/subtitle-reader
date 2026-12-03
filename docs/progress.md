@@ -4,8 +4,8 @@
 
 | Item | Status |
 | --- | --- |
-| Release build | **1.5.2 (72)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.2) |
-| Local build | **1.5.3 (78)** on `main`, unreleased. Import a recording for a line or export any saved track as WAV in the [dialogue library](dialogue-library.md#cached-recordings). |
+| Release build | **1.5.3 (78)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.3) |
+| Local build | **1.5.3 (78)** on `main`. Import a recording for a line or export any saved track as WAV in the [dialogue library](dialogue-library.md#cached-recordings). |
 | Installer | `build/Subtitle Reader.dmg`. On first launch, GTA VI is selected. Its library imports the Russian and English TSVs together from a local archive. |
 | Minimum system requirements | Apple silicon (arm64) and macOS 15.0 or later. Screen capture requires Screen Recording permission. [Voice and storage requirements](../README.md#minimum-system-requirements) |
 | Working branch | `main` |
@@ -15,7 +15,7 @@
 
 - **1.5.3 (78) regression checks.** All 24 Swift unit suites and 28 Python tests passed. Native integration checked bilingual track preview, session filters, audio import and WAV export, profile persistence, and cached playback. The live ScreenCaptureKit test read both subtitle regions and dismissed the picker in English and Russian.
 
-- **1.5.3 (78) local installer.** The mounted arm64 app reports version 1.5.3 and build 78, passes deep strict signature verification, and matches the local app bundle. The DMG passed image verification. SHA-256 is `db5b3253c07234a2ed254de7d4a2b8290b0161fb6eca145194b3c0bfe2636855`. The public download remains at 1.5.2 (72).
+- **1.5.3 (78) installer.** The mounted arm64 app reports version 1.5.3 and build 78, passes deep strict signature verification, and matches the local app bundle. The DMG passed image verification. SHA-256 is `db5b3253c07234a2ed254de7d4a2b8290b0161fb6eca145194b3c0bfe2636855`.
 
 - **Build 77 audio import and export.** Stereo 44.1 kHz samples in WAV, AIFF, MP3 and M4A each converted to 16,800 mono samples at 48 kHz for a 0.35-second clip. A test profile with no speech workers played an imported line through the live queue after the source WAV was removed. A failed replacement retained the previous recording. Removing an imported take preserved the generated take and the source file. Decoding exported WAV files reproduced the stored samples exactly for both a generated 22.05 kHz take and an imported 48 kHz take. A failed export preserved the existing destination.
 
