@@ -118,7 +118,7 @@ struct DialogueTrackBatchView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(target.track.spokenText).lineLimit(2).help(target.phrase.text)
                             let voice = model.flatMap { target.voice(for: $0, available: available) }
-                            Text(target.track.speaker.title + (voice.map { " → " + $0.title } ?? ""))
+                            Text((target.track.importedFilename ?? target.track.speaker.title) + (voice.map { " → " + $0.title } ?? ""))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let previous = target.track.previousDialogue, !previous.isEmpty {
                                 Text(ui.text("After “\(previous)”", "После «\(previous)»")).font(.caption).lineLimit(1)
@@ -150,7 +150,7 @@ struct DialogueTrackBatchView: View {
         .padding(18).frame(width: 560, height: 410)
         .task {
             do {
-                let list = try await reader.trackTargets(request.selection, profileID: profileID)
+                let list = try await reader.trackTargets(request.selection, profileID: profileID).filter { deleting || !$0.track.isImported }
                 try Task.checkCancellation()
                 let languages = Set(list.map(\.phrase.language))
                 if !deleting { available = languages.flatMap { reader.availableSpeakers(for: $0) } }

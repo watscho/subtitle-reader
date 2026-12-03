@@ -6,3 +6,10 @@
 __pycache__/
 *.pyc
 /test-frames/
+# Local auditions and the separate dialogue-dubbing project.
+/samples/
+/dialogue-dubbing/
+# The dubbing workflow still invokes these helpers at their original paths.
+/Tools/batch-download.mjs
+/Tools/index-local-dialogue-audio.py
+/Tests/BatchDownloadTests.mjs

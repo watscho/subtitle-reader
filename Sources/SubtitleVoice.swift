@@ -1,5 +1,6 @@
 import AVFoundation
 import AudioToolbox
+import Combine
 
 @MainActor
 final class SubtitleVoice {
@@ -7,8 +8,10 @@ final class SubtitleVoice {
     private let player = AVAudioPlayerNode()
     private let pitch = AVAudioUnitTimePitch()
     private let processes: [VoiceBackend: VoiceProcess]
+    @Published private(set) var startup: VoiceStartup?
     private lazy var synthesis: DialogueAudioSynthesis = {
         let synthesis = DialogueAudioSynthesis(processes: processes)
+        synthesis.onStartup = { [weak self] in self?.startup = $0 }
         synthesis.onIdle = { [weak self] in
             guard let self, self.memoryPressure != .normal else { return }
             self.releaseIdleWorkers()
@@ -136,12 +139,20 @@ final class SubtitleVoice {
                onSkipped: (() -> Void)? = nil,
                onFirstBuffer: ((_ receivedAt: TimeInterval, _ scheduledAt: TimeInterval) -> Void)? = nil,
                completion: @escaping (BilingualText?) -> Void) {
-        let playback = startPlayback(speaker: speaker, settings: settings, speed: speed, tuning: tuning,
-                                     background: background, failure: DialogueAudioSynthesis.synthesisError(speaker.backend),
-                                     onFirstBuffer: onFirstBuffer, completion: completion)
         let request = DialogueAudioRequest(text: text, speaker: speaker,
                                            previousDialogue: previousDialogue, compactPauses: compactPauses,
-                                           tuning: activeTuning, catalogueText: catalogueText)
+                                           tuning: tuning.isValid ? tuning : VoiceTuning(), catalogueText: catalogueText)
+        speak(request, settings: settings, speed: speed, tuning: tuning, background: background,
+              cacheDirectory: cacheDirectory, onSkipped: onSkipped, onFirstBuffer: onFirstBuffer, completion: completion)
+    }
+
+    func speak(_ request: DialogueAudioRequest, settings: VoiceSettings, speed: Double, tuning: VoiceTuning,
+               background: Bool = false, cacheDirectory: URL? = nil, onSkipped: (() -> Void)? = nil,
+               onFirstBuffer: ((_ receivedAt: TimeInterval, _ scheduledAt: TimeInterval) -> Void)? = nil,
+               completion: @escaping (BilingualText?) -> Void) {
+        let playback = startPlayback(speaker: request.speaker, settings: settings, speed: speed, tuning: tuning,
+                                     background: background, failure: DialogueAudioSynthesis.synthesisError(request.speaker.backend),
+                                     onFirstBuffer: onFirstBuffer, completion: completion)
         let expected = phraseID
         synthesis.speak(request, in: cacheDirectory, capacity: playback.capacity, skipped: { [weak self] in
             guard let self, self.phraseID == expected else { return }

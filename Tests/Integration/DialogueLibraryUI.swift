@@ -73,6 +73,39 @@ struct DialogueLibraryUICheck {
                     ui.text("Import Russian voice", "Добавить русский голос"), ui.text("Import English voice", "Добавить английский голос")]
                     .allSatisfy { named($0) != nil }
         }
+        show(VStack(alignment: .leading) {
+            ReaderVoiceGroup(reader: reader)
+            ReaderVoiceStatus(reader: reader)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading), in: window)
+        let holdReady = root.appending(path: "hold-voice-ready")
+        let holdPCM = root.appending(path: "hold-voice-pcm")
+        try Data().write(to: holdReady)
+        try Data().write(to: holdPCM)
+        let phaseTitle = { (phase: VoiceProcess.StartupPhase) in
+            VoiceStartup(backend: .silero, phase: phase).message.localized(in: ui)
+        }
+        let voiceReady = ui.text("Ready", "Готово")
+        let captureMessage = reader.status.localized(in: ui)
+        try await waitFor("idle main window status") { named(voiceReady) != nil && named(captureMessage) != nil }
+        func captureFrameNow() -> CGRect? {
+            frame(elements().first { attribute($0, "AXRole") as? String == "AXStaticText" && attribute($0, "AXValue") as? String == captureMessage })
+        }
+        try await waitFor("capture text has a native frame") { captureFrameNow() != nil }
+        // Allow AppKit to finish installing the replacement hosting view before sampling screen coordinates.
+        window.displayIfNeeded()
+        try await Task.sleep(for: .milliseconds(350))
+        let captureFrame = captureFrameNow()
+        reader.previewVoice(ui, speaker: reader.availableSpeakers(for: ui).first { $0.backend == .silero }, sample: "Test")
+        for (message, gate) in [(phaseTitle(.loading), holdReady), (phaseTitle(.generating), holdPCM)] {
+            try await waitFor("main window keeps capture instructions in place during " + message) {
+                named(message) != nil && captureFrame != nil && captureFrameNow() == captureFrame
+            }
+            try FileManager.default.removeItem(at: gate)
+        }
+        try await waitFor("main window returns to Ready in place") {
+            !voice.isSpeaking && named(voiceReady) != nil && captureFrameNow() == captureFrame
+        }
+        process.unload()
         show(CharacterSettingsView(reader: reader), in: window)
         try await waitFor("built-in GTA VI profile") { named("GTA VI") != nil }
         try await waitFor("voice settings next to a voice") {
@@ -105,10 +138,18 @@ struct DialogueLibraryUICheck {
         try await checkCharacterTuning(ui, reader: reader, voice: voice, defaults: defaults)
         try FileManager.default.removeItem(at: root.appending(path: "requests"))
         let gtaSource = ui.text("GTA VI subtitles on GitHub", "Субтитры GTA VI на GitHub")
-        let gtaImport = ui.text("Import Russian and English…", "Импорт русского и английского…")
+        let gtaImport = ui.text("Import subtitles…", "Импорт субтитров…")
+        let oldArchiveImport = ui.text("Import Russian and English…", "Импорт русского и английского…")
         precondition(named(gtaSource) == nil && named(gtaImport) == nil)
         try await press(ui.text("Dialogue library", "Библиотека реплик"))
-        try await waitFor("GTA VI source and paired import") { named(gtaSource) != nil && named(gtaImport) != nil }
+        try await waitFor("one subtitle import button, source link and catalogue frame") {
+            named(gtaSource) != nil && named(gtaImport, actionable: true) != nil && named(oldArchiveImport) == nil
+                && named(ui.text("Lines", "Список реплик")) != nil
+        }
+        try await openLibraryTab(ui, history: true)
+        try await waitFor("history frame and unified import") {
+            named(ui.text("Lines", "Список реплик")) != nil && named(gtaImport, actionable: true) != nil
+        }
         try await press(ui.text("Done", "Готово"))
         try await waitFor { named(gtaImport) == nil }
         try await press(ui.text("Settings", "Настройки"))
@@ -147,7 +188,7 @@ struct DialogueLibraryUICheck {
         precondition(emptyHistory.isEmpty)
 
         try await press(ui.text("Dialogue library", "Библиотека реплик"))
-        try await waitFor { named(ui.text("Import TSV…", "Импорт TSV…")) != nil }
+        try await waitFor { named(ui.text("Import subtitles…", "Импорт субтитров…")) != nil }
         try await select(rows: [1], count: 2)
         try await press(ui.text("Add to character…", "Добавить персонажу…"))
         try await select(rows: [0], count: 1)
@@ -176,7 +217,7 @@ struct DialogueLibraryUICheck {
         let history = try store.history(sessionID: session)
         precondition(history.map(\.characterID) == [speakerID, speakerID, nil])
         try await press(ui.text("Done", "Готово"))
-        try await waitFor { named(ui.text("Import TSV…", "Импорт TSV…")) == nil }
+        try await waitFor { named(ui.text("Import subtitles…", "Импорт субтитров…")) == nil }
         let card = ui.text("Lines · 2    Appearances · 2", "Реплики · 2    Появления · 2")
         try await press(card)
         let prepare = ui.text("Prepare character’s lines", "Подготовить реплики персонажа")
@@ -187,14 +228,14 @@ struct DialogueLibraryUICheck {
         try await waitFor { named(ui.text("Preparation stopped · \(pilot)", "Подготовка остановлена · \(pilot)")) != nil }
         try await press(prepare)
         try await press(ui.text("Done", "Готово"))
-        try await waitFor { named(ui.text("Import TSV…", "Импорт TSV…")) == nil }
+        try await waitFor { named(ui.text("Import subtitles…", "Импорт субтитров…")) == nil }
         try await press(card)
         let ready = ui.text("Ready · \(pilot) · 2", "Готово · \(pilot) · 2")
         try await waitFor { named(ready) != nil }
         let requests = try String(contentsOf: requestLog, encoding: .utf8)
         precondition(requests.contains(line) && requests.contains(second))
         try await press(ui.text("Done", "Готово"))
-        try await waitFor { named(ui.text("Import TSV…", "Импорт TSV…")) == nil }
+        try await waitFor { named(ui.text("Import subtitles…", "Импорт субтитров…")) == nil }
 
         let reopened = Reader(defaults: defaults, warmVoices: false, libraryRoot: root, voice: voice)
         precondition(reopened.activeGame.id == profileID && reopened.interfaceLanguage == ui)
@@ -206,7 +247,7 @@ struct DialogueLibraryUICheck {
         precondition(afterRestart == requests)
         try await checkCachedTracks(ui, reader: reopened, store: store, phrase: importedRows[0], root: root)
         try await press(ui.text("Done", "Готово"))
-        try await waitFor { named(ui.text("Import TSV…", "Импорт TSV…")) == nil }
+        try await waitFor { named(ui.text("Import subtitles…", "Импорт субтитров…")) == nil }
 
         try Data("id\ttext\tlanguage\nA\tBroken\t??\n".utf8).write(to: file)
         show(ImportFixture(reader: reopened, url: file) { _ in preconditionFailure("Invalid import committed") }, in: window)
@@ -253,7 +294,7 @@ struct DialogueLibraryUICheck {
         try await press(sync)
         try await waitFor { reopened.characters.games[reopened.activeGame.rosterKey]?[speakerID]?.isHidden == false }
         try await press(ui.text("Dialogue library", "Библиотека реплик"))
-        try await waitFor { named(ui.text("Import TSV…", "Импорт TSV…")) != nil }
+        try await waitFor { named(ui.text("Import subtitles…", "Импорт субтитров…")) != nil }
         try await select(rows: [1], count: 2)
         try await press(ui.text("Delete line…", "Удалить реплику…"))
         try await confirmDeletion(delete) { (try? store.catalog().count) == 1 }
@@ -266,7 +307,7 @@ struct DialogueLibraryUICheck {
         try await press(deleteAll)
         try await confirmDeletion(delete) { (try? store.catalog().isEmpty) == true }
         try await openLibraryTab(ui, history: true)
-        try await checkHistoryAudio(ui, reader: reopened, store: store, session: session, root: root)
+        try await checkHistoryAudio(ui, reader: reopened, store: store, session: session, root: root, vox: vox)
         try await checkSelectAllPages(ui, reader: reopened, store: store, session: session, root: root)
         try await select(rows: [0,1], count: 3)
         try await press(ui.text("Delete selected…", "Удалить выбранные…"))
@@ -277,7 +318,7 @@ struct DialogueLibraryUICheck {
         try await press(ui.text("Delete session…", "Удалить сеанс…"))
         try await confirmDeletion(delete) { (try? store.sessions().isEmpty) == true }
         reopened.createGame("Other test game")
-        try await waitFor { named(ui.text("Import TSV…", "Импорт TSV…")) == nil }
+        try await waitFor { named(ui.text("Import subtitles…", "Импорт субтитров…")) == nil }
         let otherRows = try reopened.dialogueStore(for: reopened.activeGame.id).catalog()
         precondition(reopened.activeGame.id != profileID && otherRows.isEmpty)
         try await press(sync)
@@ -391,14 +432,15 @@ struct DialogueLibraryUICheck {
         }
     }
 
+    private static func frame(_ element: AXUIElement?) -> CGRect? {
+        guard let element, let rawPosition = attribute(element, "AXPosition"), let rawSize = attribute(element, "AXSize") else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        AXValueGetValue(rawPosition as! AXValue, .cgPoint, &origin)
+        AXValueGetValue(rawSize as! AXValue, .cgSize, &size)
+        return CGRect(origin: origin, size: size)
+    }
+
     private static func checkRosterRows(_ ui: AppLanguage, width: Int) async throws {
-        func frame(_ element: AXUIElement?) -> CGRect? {
-            guard let element, let rawPosition = attribute(element, "AXPosition"), let rawSize = attribute(element, "AXSize") else { return nil }
-            var origin = CGPoint.zero, size = CGSize.zero
-            AXValueGetValue(rawPosition as! AXValue, .cgPoint, &origin)
-            AXValueGetValue(rawSize as! AXValue, .cgSize, &size)
-            return CGRect(origin: origin, size: size)
-        }
         try await waitFor("four filters above search and three actions at width \(width)") {
             let all = elements()
             @MainActor func byID(_ id: String) -> AXUIElement? { all.first { attribute($0, "AXIdentifier") as? String == "roster-" + id } }
@@ -584,7 +626,7 @@ struct DialogueLibraryUICheck {
     }
 
     private static func checkHistoryAudio(_ ui: AppLanguage, reader: Reader, store: DialogueStore,
-                                          session: UUID, root: URL) async throws {
+                                          session: UUID, root: URL, vox: VoiceProcess) async throws {
         let events = try store.history(sessionID: session)
         let phrase = events[0].audioPhrase
         let original = try store.tracks(for: phrase)[0]
@@ -605,12 +647,45 @@ struct DialogueLibraryUICheck {
             }
         }
         try await checkBadges(1)
+        let allCharacters = ui.text("All characters", "Все персонажи")
+        let unknown = ui.text("Unknown speaker", "Говорящий неизвестен")
+        let historyTitle = ui.text("Session history", "История сеансов")
+        let characterIDs = Set(events.filter { $0.characterID != nil }.map(\.id))
+        let unknownIDs = Set(events.filter { $0.characterID == nil }.map(\.id))
+        let characterID = events[0].characterID!
+        let characterName = reader.characters.games[reader.characters.profile]?[characterID]?.label ?? characterID
+        func visibleHistoryIDs() -> Set<UUID> {
+            Set(elements().compactMap { element in
+                guard let id = attribute(element, "AXIdentifier") as? String, id.hasPrefix("history-audio-") else { return nil }
+                return UUID(uuidString: String(id.dropFirst("history-audio-".count)))
+            })
+        }
+        try await chooseMenuItem(characterName, current: allCharacters, inViewWith: historyTitle)
+        try await waitFor("only the selected character appears") { visibleHistoryIDs() == characterIDs }
+        try await press(ui.text("With audio", "С аудио"))
+        try await waitFor("character and audio filters combine") { visibleHistoryIDs() == characterIDs }
+        try await press(ui.text("Select all", "Выбрать все"))
+        try await waitFor("bulk history selection respects the character filter") {
+            named(ui.text("Selected · \(characterIDs.count)", "Выбрано · \(characterIDs.count)")) != nil
+        }
+        try await chooseMenuItem(unknown, current: characterName, inViewWith: historyTitle)
+        try await waitFor("unknown filter clears the old selection") {
+            visibleHistoryIDs() == unknownIDs && named(ui.text("Selected · 0", "Выбрано · 0")) != nil
+        }
+        try await chooseMenuItem(allCharacters, current: unknown, inViewWith: historyTitle)
+        try await press(ui.text("All", "Все"))
+        try await checkBadges(1)
         try await select(rows: [0], count: events.count)
         let before = try Data(contentsOf: log)
         try await press(ui.text("Play track", "Воспроизвести дорожку"))
         try await waitFor("play cached history track") { reader.playingTrackKey == nil }
         let after = try Data(contentsOf: log)
         precondition(before == after && reader.cachedPlaybackError == nil)
+
+        try await waitFor("history recording import and export actions") {
+            named(ui.text("Import audio file…", "Загрузить аудиофайл…"), actionable: true) != nil
+                && named(ui.text("Export WAV…", "Экспорт в WAV…"), actionable: true) != nil
+        }
 
         let model = root.appending(path: "model")
         try FileManager.default.createDirectory(at: model, withIntermediateDirectories: true)
@@ -639,6 +714,42 @@ struct DialogueLibraryUICheck {
                                  inViewWith: ui.text("Track settings", "Настройки дорожки"))
         let inferred = VoiceDirectionPreset.inferred(from: original.spokenText)
         try await waitFor("automatic delivery for this track") { directionText() == inferred.prompt }
+        let audioDirectory = reader.dialogueFiles.audio(for: reader.activeGame.id)
+        let originalURL = audioDirectory.appending(path: original.key).appendingPathExtension("pcm")
+        let originalPCM = try Data(contentsOf: originalURL)
+        let filesBefore = try Set(FileManager.default.contentsOfDirectory(atPath: audioDirectory.path))
+        let beforePreview = try String(contentsOf: log, encoding: .utf8)
+        vox.unload()
+        let holdReady = root.appending(path: "hold-voice-ready")
+        let holdPCM = root.appending(path: "hold-voice-pcm")
+        try Data().write(to: holdReady)
+        try Data().write(to: holdPCM)
+        let loading = ui.text("Loading voice model · VoxCPM2…", "Загрузка модели · VoxCPM2…")
+        let generating = ui.text("Generating speech · VoxCPM2…", "Генерация озвучки · VoxCPM2…")
+        let previewButton = ui.text("Preview", "Прослушать")
+        try await press(previewButton)
+        try await waitFor("model loading status in the track editor") { named(loading) != nil }
+        try await press(ui.text("Stop preview", "Остановить прослушивание"))
+        try await waitFor("cancellation clears the startup status") {
+            named(previewButton, actionable: true) != nil && reader.voiceStartup == nil
+        }
+        try await press(previewButton)
+        try await waitFor("model loads again after cancelling startup") { named(loading) != nil }
+        try FileManager.default.removeItem(at: holdReady)
+        try await waitFor("generating status replaces loading when the worker is ready") {
+            named(generating) != nil && named(loading) == nil
+        }
+        try FileManager.default.removeItem(at: holdPCM)
+        try await waitFor("track preview speaks the recording text and completes") {
+            (try? String(contentsOf: log, encoding: .utf8)) == beforePreview + original.spokenText + "\n"
+                && reader.voiceAudition == nil && reader.voiceStartup == nil
+        }
+        let previewDirection = try String(contentsOf: root.appending(path: "last-direction"), encoding: .utf8)
+        let previewTracks = try store.tracks(for: phrase)
+        let previewPCM = try Data(contentsOf: originalURL)
+        let filesAfter = try Set(FileManager.default.contentsOfDirectory(atPath: audioDirectory.path))
+        precondition(previewDirection == inferred.prompt && previewTracks.first?.key == original.key
+                     && previewPCM == originalPCM && filesBefore == filesAfter)
         try await press(ui.text("Regenerate track", "Пересоздать дорожку"))
         try await waitFor("history recording uses the selected model") {
             guard let track = try? store.tracks(for: phrase).first, track.speaker == alternate, track.key != original.key,
@@ -838,6 +949,34 @@ struct DialogueLibraryUICheck {
         try await waitFor("cached playback finished") { reader.playingTrackKey == nil }
         let afterPlayback = try Data(contentsOf: log)
         precondition(before == afterPlayback && reader.cachedPlaybackError == nil)
+        let upload = ui.text("Import audio file…", "Загрузить аудиофайл…")
+        let export = ui.text("Export WAV…", "Экспорт в WAV…")
+        try await press(export)
+        var save: NSSavePanel?
+        try await waitFor("WAV export panel") {
+            save = NSApp.windows.compactMap { $0 as? NSSavePanel }.first { $0.isVisible && !($0 is NSOpenPanel) }
+            return save != nil
+        }
+        precondition(save?.allowedContentTypes == [.wav] && save?.nameFieldStringValue.hasSuffix(".wav") == true)
+        save?.cancel(nil)
+        try await press(upload)
+        var open: NSOpenPanel?
+        try await waitFor("manual recording file chooser") {
+            open = NSApp.windows.compactMap { $0 as? NSOpenPanel }.first { $0.isVisible }
+            return open != nil
+        }
+        precondition(open?.allowedContentTypes.contains(.mp3) == true && open?.allowedContentTypes.contains(.mpeg4Audio) == true)
+        open?.cancel(nil)
+        let recording = root.appendingPathComponent("Recording.wav")
+        try await reader.exportAudio(original, profileID: profileID, to: recording)
+        try await reader.importAudio(from: recording, for: phrase, replacing: nil, profileID: profileID)
+        try await waitFor("imported recording is available beside the generated track") {
+            named(ui.text("Imported · Recording.wav", "Из файла · Recording.wav")) != nil
+                && named(ui.text("Replace imported file…", "Заменить загруженный файл…"), actionable: true) != nil
+        }
+        let imported = try store.tracks(for: phrase).first { $0.isImported }!
+        try await reader.deleteCachedAudio(imported, for: phrase, profileID: profileID)
+        try await waitFor("remove only the imported copy") { named(upload, actionable: true) != nil }
         try await press(ui.text("Regenerate…", "Пересоздать…"))
         try await waitFor("per-track voice model and settings") {
             named(ui.text("Model and voice", "Модель и голос")) != nil && named(ui.text("Pitch", "Высота")) != nil
@@ -958,13 +1097,41 @@ struct DialogueLibraryUICheck {
         try await typeSample("")
         try await waitFor("empty sample disables playback") { named(play, actionable: true) == nil }
         try await typeSample(text)
+        let save = ui.text("Save", "Сохранить")
+        let ready = ui.text("Ready", "Готово")
+        let holdReady = root.appending(path: "hold-voice-ready")
+        let holdPCM = root.appending(path: "hold-voice-pcm")
+        try Data().write(to: holdReady)
+        try Data().write(to: holdPCM)
+        try await waitFor("gap below Examples") {
+            guard let examples = frame(named(ui.text("Examples", "Примеры"))),
+                  let field = frame(elements().first { attribute($0, "AXIdentifier") as? String == "voice-preview-text" })
+            else { return false }
+            return field.minY - examples.maxY >= 8
+        }
+        let saveBefore = frame(named(save))
+        func sheetSize() -> CGSize? { frame(elements().first { attribute($0, "AXRole") as? String == "AXSheet" })?.size }
+        let sheetBefore = sheetSize()
+        let phase = { (value: VoiceProcess.StartupPhase) in
+            VoiceStartup(backend: .silero, phase: value).message.localized(in: ui)
+        }
+        func stable(_ message: String) -> Bool {
+            guard named(message) != nil else { return false }
+            let matches = saveBefore != nil && frame(named(save)) == saveBefore && sheetBefore != nil && sheetSize() == sheetBefore
+            if !matches { print("Voice editor geometry: \(String(describing: saveBefore)) / \(String(describing: sheetBefore)) -> \(String(describing: frame(named(save)))) / \(String(describing: sheetSize()))") }
+            return matches
+        }
         try await press(play)
+        try await waitFor("loading preserves the voice editor layout") { stable(phase(.loading)) }
+        try FileManager.default.removeItem(at: holdReady)
+        try await waitFor("generation preserves the voice editor layout") { stable(phase(.generating)) }
+        try FileManager.default.removeItem(at: holdPCM)
         precondition(voice.activeTuning.pitch == 1 && reader.activeGame.voiceTunings == nil)
         let requests = root.appending(path: "requests")
         try await waitFor("custom sample reached the voice worker") {
             (try? String(contentsOf: requests, encoding: .utf8))?.contains(text) == true
         }
-        try await waitFor("sample playback completed") { reader.voiceAudition == nil }
+        try await waitFor("sample playback returns to Ready without moving the footer") { reader.voiceAudition == nil && stable(ready) }
         try await press(ui.text("Save", "Сохранить"))
         try await waitFor {
             reader.activeGame.voiceTunings?.values.first?.pitch == 1 && named(pitchLabel) == nil
@@ -989,13 +1156,16 @@ struct DialogueLibraryUICheck {
         try #"""
 import base64, json, sys, time
 from pathlib import Path
+root = Path(sys.argv[1])
+while (root / "hold-voice-ready").exists(): time.sleep(0.01)
 print('{"ready":true}', flush=True)
 for raw in sys.stdin:
     request = json.loads(raw)
     (Path(sys.argv[1]) / "last-direction").write_text(request.get("voiceDirection") or "")
     with (Path(sys.argv[1]) / "requests").open("a") as log:
         print(request["text"], file=log)
-    if not (Path(sys.argv[1]) / "fast-worker").exists(): time.sleep(0.5)
+    while (root / "hold-voice-pcm").exists(): time.sleep(0.01)
+    if not (root / "fast-worker").exists(): time.sleep(0.5)
     pcm = base64.b64encode(bytes(1024)).decode()
     print(json.dumps({"id": request["id"], "pcm": pcm, "finished": False}), flush=True)
     print(json.dumps({"id": request["id"], "finished": True}), flush=True)

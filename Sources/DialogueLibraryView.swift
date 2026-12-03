@@ -24,6 +24,9 @@ struct DialogueLibraryView: View {
     @State private var history = false
     @State private var importFile: DialogueImportFile?
     @State private var notice = ""
+    @State private var archiveImport: Task<Void, Never>?
+    @State private var cancellingArchive = false
+    @State private var archiveError = ""
     @ObservedObject private var preparation: DialoguePreparation
 
     init(reader: Reader, selection: DialogueLibrarySelection) {
@@ -33,6 +36,7 @@ struct DialogueLibraryView: View {
     }
 
     private var ui: AppLanguage { reader.interfaceLanguage }
+    private var supportsArchive: Bool { reader.activeGame.recognitionPreset == "GTA VI" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -42,18 +46,17 @@ struct DialogueLibraryView: View {
                     Text(reader.activeGame.name).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(ui.text("Import TSV…", "Импорт TSV…")) {
-                    let panel = NSOpenPanel()
-                    panel.allowedContentTypes = [.tabSeparatedText, .plainText]
-                    guard panel.runModal() == .OK, let url = panel.url,
-                          reader.activeGame.id == selection.profileID else { return }
-                    notice = ""
-                    importFile = DialogueImportFile(url: url)
-                }
+                Button(ui.text("Import subtitles…", "Импорт субтитров…")) { selectImport() }
+                    .disabled(archiveImport != nil)
                 Button(ui.text("Done", "Готово")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if selection.characterID == nil, reader.activeGame.recognitionPreset == "GTA VI" {
-                GTADialogueSourceView(reader: reader, profileID: selection.profileID)
+            if selection.characterID == nil, supportsArchive {
+                VStack(alignment: .leading, spacing: 5) {
+                    Link(ui.text("GTA VI subtitles on GitHub", "Субтитры GTA VI на GitHub"), destination: GTADialogueArchive.repository)
+                    Text(ui.text("Choose Code → Download ZIP on GitHub, then use Import subtitles to open the ZIP or extracted folder.",
+                                 "На GitHub выбери Code → Download ZIP, затем открой ZIP или распакованную папку через «Импорт субтитров»."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Picker(ui.text("Library view", "Раздел библиотеки"), selection: $history) {
                 Text(ui.text("Catalogue", "Каталог")).tag(false)
@@ -61,6 +64,20 @@ struct DialogueLibraryView: View {
             }.pickerStyle(.segmented).labelsHidden()
             if !notice.isEmpty {
                 Text(notice).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if !archiveError.isEmpty {
+                Text(archiveError).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+            }
+            if archiveImport != nil {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(ui.text("Importing both languages…", "Импортируются оба языка…")).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(ui.text("Cancel import", "Отменить импорт")) {
+                        cancellingArchive = true
+                        archiveImport?.cancel()
+                    }.disabled(cancellingArchive)
+                }
             }
             if history {
                 DialogueHistoryView(reader: reader, profileID: selection.profileID, preparation: preparation)
@@ -76,7 +93,11 @@ struct DialogueLibraryView: View {
                             Text("\(progress.done) / \(progress.total)").monospacedDigit()
                         } else { ProgressView().controlSize(.small) }
                     }
-                    Text(status.localized(in: ui)).lineLimit(2).textSelection(.enabled)
+                    if preparation.progress != nil, !preparation.stopping, let activity = reader.voiceStartup {
+                        VoiceStartupLabel(activity: activity, language: ui)
+                    } else {
+                        Text(status.localized(in: ui)).lineLimit(2).textSelection(.enabled)
+                    }
                     Spacer()
                     if preparation.progress != nil {
                         Button(ui.text("Cancel preparation", "Отменить подготовку")) { preparation.cancel() }
@@ -89,9 +110,49 @@ struct DialogueLibraryView: View {
         .frame(width: 780, height: 550)
         .environment(\.locale, ui.locale)
         .onChange(of: reader.activeGame.id) { dismiss() }
+        .onDisappear { archiveImport?.cancel() }
         .sheet(item: $importFile) { file in
             DialogueImportView(reader: reader, file: file, profileID: selection.profileID) { count in
                 notice = ui.text("Imported rows · \(count)", "Импортировано строк · \(count)")
+            }
+        }
+    }
+
+    private func selectImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = supportsArchive ? [.tabSeparatedText, .plainText, .zip] : [.tabSeparatedText, .plainText]
+        panel.canChooseDirectories = supportsArchive
+        panel.prompt = ui.text("Import", "Импортировать")
+        if supportsArchive {
+            panel.message = ui.text("Choose a TSV, the GTA VI ZIP, or the folder with en-US.tsv and ru-RU.tsv.",
+                                    "Выбери TSV, ZIP GTA VI или папку с en-US.tsv и ru-RU.tsv.")
+        }
+        Task {
+            guard await panel.begin() == .OK, let url = panel.url, reader.activeGame.id == selection.profileID else { return }
+            notice = ""
+            archiveError = ""
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            if supportsArchive, isDirectory || url.pathExtension.lowercased() == "zip" {
+                importArchive(url)
+            } else {
+                importFile = DialogueImportFile(url: url)
+            }
+        }
+    }
+
+    private func importArchive(_ url: URL) {
+        archiveImport = Task {
+            defer { archiveImport = nil; cancellingArchive = false }
+            do {
+                let result = try await reader.importGTADialogue(at: url, profileID: selection.profileID)
+                let english = (result.rows[.english] ?? 0).formatted()
+                let russian = (result.rows[.russian] ?? 0).formatted()
+                notice = ui.text("Imported lines · English \(english) · Russian \(russian)",
+                                 "Импортированы реплики · русский \(russian) · английский \(english)")
+            } catch is CancellationError {
+                notice = ui.text("Import cancelled.", "Импорт отменён.")
+            } catch {
+                archiveError = dialogueError(error, ui: ui)
             }
         }
     }
@@ -214,6 +275,17 @@ struct DialogueAssignmentView: View {
                 working = false
             }
         } catch { self.error = dialogueError(error, ui: ui) }
+    }
+}
+
+struct DialogueListPanel<Content: View>: View {
+    let ui: AppLanguage
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GroupBox(ui.text("Lines", "Список реплик")) {
+            content().scrollContentBackground(.hidden)
+        }
     }
 }
 

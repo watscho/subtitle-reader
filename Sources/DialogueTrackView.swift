@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private struct TrackEditorSelection: Identifiable {
     let id = UUID()
@@ -14,6 +15,8 @@ struct DialogueTrackView: View {
 
     @State private var editing: TrackEditorSelection?
     @State private var deleting: DialogueCachedTrack?
+    @State private var exporting = false
+    @State private var importing = false
     @State private var removing = false
     @State private var error = ""
 
@@ -26,11 +29,27 @@ struct DialogueTrackView: View {
             if tracks.isEmpty {
                 Text(ui.text("No audio for this line yet.", "Эта реплика ещё не озвучена."))
                     .font(.caption).foregroundStyle(.secondary)
-                Button(ui.text("Generate audio…", "Создать озвучку…")) { editing = TrackEditorSelection(track: nil) }
-            } else {
+            }
+            HStack {
+                if tracks.allSatisfy(\.isImported) {
+                    Button(ui.text("Generate audio…", "Создать озвучку…")) { editing = TrackEditorSelection(track: nil) }
+                }
+                let existing = tracks.first(where: \.isImported)
+                let title = existing == nil ? ui.text("Import audio file…", "Загрузить аудиофайл…")
+                                            : ui.text("Replace imported file…", "Заменить загруженный файл…")
+                Button { chooseFile(replacing: existing) } label: {
+                    Label(title, systemImage: existing == nil ? "plus" : "arrow.triangle.2.circlepath")
+                }
+                .labelStyle(.iconOnly).accessibilityLabel(title).help(title)
+            }.disabled(busy)
+            Group {
                 ForEach(tracks, id: \.routeKey) { track in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(track.speaker.title).font(.callout)
+                        if let name = track.importedFilename {
+                            Text(ui.text("Imported · ", "Из файла · ") + name).font(.callout)
+                            Text(ui.text("Used when the reader encounters this full line.", "Используется при чтении этой реплики целиком."))
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else { Text(track.speaker.title).font(.callout) }
                         if track.spokenText.split(whereSeparator: \.isWhitespace) != phrase.text.split(whereSeparator: \.isWhitespace) {
                             Text(ui.text("Recorded text · ", "Текст записи · ") + track.spokenText)
                                 .font(.caption).textSelection(.enabled)
@@ -62,8 +81,12 @@ struct DialogueTrackView: View {
                             } label: { Label(play, systemImage: playing ? "stop.fill" : "play.fill") }
                                 .labelStyle(.iconOnly).accessibilityLabel(play).help(play)
                                 .disabled(!playing && busy)
-                            Button(ui.text("Regenerate…", "Пересоздать…")) {
-                                editing = TrackEditorSelection(track: track)
+                            let exportTitle = ui.text("Export WAV…", "Экспорт в WAV…")
+                            Button { export(track) } label: { Label(exportTitle, systemImage: "square.and.arrow.up") }
+                                .labelStyle(.iconOnly).accessibilityLabel(exportTitle).help(exportTitle)
+                                .accessibilityIdentifier("export-track-" + track.key)
+                            if !track.isImported {
+                                Button(ui.text("Regenerate…", "Пересоздать…")) { editing = TrackEditorSelection(track: track) }
                             }
                             let remove = ui.text("Delete track…", "Удалить дорожку…")
                             Button(role: .destructive) { deleting = track } label: {
@@ -75,27 +98,62 @@ struct DialogueTrackView: View {
                     }
                 }
             }
-            if removing { ProgressView().controlSize(.small) }
+            if removing || importing || exporting { ProgressView().controlSize(.small) }
             if !error.isEmpty { Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
             if let playbackError = reader.cachedPlaybackError {
                 Text(playbackError.localized(in: ui)).font(.callout).foregroundStyle(.red).textSelection(.enabled)
             }
         }
-        .disabled(removing)
+        .disabled(removing || importing || exporting)
         .alert(ui.text("Delete this track?", "Удалить эту дорожку?"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), presenting: deleting) { track in
             Button(ui.text("Cancel", "Отмена"), role: .cancel) {}
             Button(ui.text("Delete track", "Удалить дорожку"), role: .destructive) { remove(track) }
         } message: { track in
-            Text(ui.text("Delete the recording of “\(track.spokenText)” in \(track.speaker.title)? This removes the track from the catalogue and all appearances of the line.",
+            if let name = track.importedFilename {
+                Text(ui.text("Remove the imported recording “\(name)” from this profile? The original file will be kept.",
+                             "Удалить загруженную запись «\(name)» из профиля? Исходный файл останется на месте."))
+            } else {
+                Text(ui.text("Delete the recording of “\(track.spokenText)” in \(track.speaker.title)? This removes the track from the catalogue and all appearances of the line.",
                          "Удалить запись реплики «\(track.spokenText)» голосом \(track.speaker.title)? Дорожка будет удалена из каталога и всех появлений этой реплики."))
+            }
         }
         .sheet(item: $editing) { target in
             DialogueTrackEditor(reader: reader, profileID: profileID, phrase: phrase,
                                 track: target.track, preparing: preparing)
         }
         .onDisappear { reader.stopCachedAudio() }
+    }
+
+    private func export(_ track: DialogueCachedTrack) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.wav]
+        panel.nameFieldStringValue = DialogueAudioExport.filename(for: track)
+        panel.canCreateDirectories = true
+        exporting = true
+        error = ""
+        Task {
+            defer { exporting = false }
+            guard await panel.begin() == .OK, let destination = panel.url else { return }
+            do { try await reader.exportAudio(track, profileID: profileID, to: destination) }
+            catch { self.error = dialogueError(error, ui: ui) }
+        }
+    }
+
+    private func chooseFile(replacing old: DialogueCachedTrack?) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.wav, .aiff, .mp3, .mpeg4Audio]
+        panel.prompt = old == nil ? ui.text("Import", "Загрузить") : ui.text("Replace", "Заменить")
+        panel.message = ui.text("Choose a recording for “\(phrase.text)”.", "Выбери запись для реплики «\(phrase.text)».")
+        importing = true
+        error = ""
+        Task {
+            defer { importing = false }
+            guard await panel.begin() == .OK, let url = panel.url else { return }
+            do { try await reader.importAudio(from: url, for: phrase, replacing: old, profileID: profileID) }
+            catch { self.error = dialogueError(error, ui: ui) }
+        }
     }
 
     private func remove(_ track: DialogueCachedTrack) {
@@ -120,6 +178,7 @@ private struct DialogueTrackEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var speaker: SubtitleSpeaker?
     @State private var tuning: VoiceTuning
+    @State private var previewID = UUID()
     @State private var generation: Task<Void, Never>?
     @State private var stopping = false
     @State private var cancelled = false
@@ -145,6 +204,9 @@ private struct DialogueTrackEditor: View {
         let voices = reader.availableSpeakers(for: phrase.language)
         let installed = speaker.map(voices.contains) ?? false
         let busy = reader.isRunning || reader.isBusy || reader.isPreparingCapture || preparing
+        let canUseTrack = installed && tuning.isValid && !busy && reader.activeGame.id == profileID
+        let preview = reader.voiceAudition.flatMap { $0.id == previewID ? $0 : nil }
+        let playing = preview != nil && preview?.error == nil
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
                 Text(ui.text("Track settings", "Настройки дорожки")).font(.title2.bold())
@@ -180,22 +242,43 @@ private struct DialogueTrackEditor: View {
                                "Для создания озвучки выбери установленный голос."))
                     .font(.callout).foregroundStyle(.secondary)
             } else if busy {
-                Text(ui.text("Finish reading or preparing audio before generating this track.",
-                             "Заверши чтение или подготовку озвучки перед созданием дорожки."))
+                Text(ui.text("Finish reading or preparing audio before previewing or generating this track.",
+                             "Заверши чтение или подготовку озвучки, чтобы прослушать или создать дорожку."))
                     .font(.callout).foregroundStyle(.secondary)
+            } else if !error.isEmpty {
+                Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+            } else if let previewError = preview?.error {
+                Text(previewError.localized(in: ui)).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+            } else {
+                VoiceStartupLabel(activity: !stopping && (generation != nil || playing) ? reader.voiceStartup : nil, language: ui,
+                                  fallback: stopping ? ui.text("Stopping…", "Остановка…")
+                                      : generation != nil ? ui.text("Generating…", "Создание…")
+                                      : playing ? ui.text("Playing preview", "Прослушивание")
+                                      : cancelled ? ui.text("Generation cancelled.", "Создание отменено.") : nil,
+                                  symbol: playing ? "speaker.wave.2" : "checkmark.circle", waiting: generation != nil)
             }
-            if !error.isEmpty { Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
-            if cancelled { Text(ui.text("Generation cancelled.", "Создание отменено.")).font(.callout) }
             HStack {
                 if generation != nil {
-                    ProgressView().controlSize(.small)
-                    Text(stopping ? ui.text("Stopping…", "Остановка…") : ui.text("Generating…", "Создание…"))
                     Spacer()
                     Button(ui.text("Cancel generation", "Отменить создание")) {
                         stopping = true
                         generation?.cancel()
                     }.disabled(stopping)
                 } else {
+                    if playing {
+                        Button(ui.text("Stop preview", "Остановить прослушивание")) { reader.stopVoiceAudition(previewID) }
+                    } else {
+                        Button {
+                            guard let speaker else { return }
+                            error = ""
+                            do {
+                                try reader.auditionTrack(for: phrase, replacing: track, speaker: speaker,
+                                                        tuning: tuning, profileID: profileID, id: previewID)
+                            } catch { self.error = dialogueError(error, ui: ui) }
+                        } label: {
+                            Label(ui.text("Preview", "Прослушать"), systemImage: "play.fill")
+                        }.disabled(!canUseTrack)
+                    }
                     Spacer()
                     Button(ui.text("Cancel", "Отмена")) { dismiss() }.keyboardShortcut(.cancelAction)
                     Button(track == nil ? ui.text("Generate track", "Создать дорожку")
@@ -203,14 +286,18 @@ private struct DialogueTrackEditor: View {
                         if let speaker { generate(speaker) }
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!installed || !tuning.isValid || busy
-                              || reader.activeGame.id != profileID)
+                    .disabled(!canUseTrack)
                 }
             }
         }
         .padding(20).frame(width: 460)
         .interactiveDismissDisabled(generation != nil)
-        .onDisappear { generation?.cancel() }
+        .onChange(of: speaker) { reader.stopVoiceAudition(previewID) }
+        .onChange(of: tuning) { reader.stopVoiceAudition(previewID) }
+        .onDisappear {
+            reader.stopVoiceAudition(previewID)
+            generation?.cancel()
+        }
     }
 
     private func generate(_ speaker: SubtitleSpeaker) {

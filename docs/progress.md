@@ -5,13 +5,41 @@
 | Item | Status |
 | --- | --- |
 | Release build | **1.5.2 (72)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.2) |
-| Local build | **1.5.2 (72)** on `main`. Speech loads on demand, reuses saved recordings and returns idle worker memory to macOS. [Voice memory and playback fixes](research/voice-memory-postmortem.md) |
+| Local build | **1.5.3 (78)** on `main`, unreleased. Import a recording for a line or export any saved track as WAV in the [dialogue library](dialogue-library.md#cached-recordings). |
 | Installer | `build/Subtitle Reader.dmg`. On first launch, GTA VI is selected. Its library imports the Russian and English TSVs together from a local archive. |
 | Minimum system requirements | Apple silicon (arm64) and macOS 15.0 or later. Screen capture requires Screen Recording permission. [Voice and storage requirements](../README.md#minimum-system-requirements) |
 | Working branch | `main` |
 | Experimental OCR | Branch `codex/remote-play-ocr2-experiment`, candidate commit `23415e8`. Build 33 uses the OCR from 1.4.0. |
 
 ## Verification results
+
+- **1.5.3 (78) regression checks.** All 24 Swift unit suites and 28 Python tests passed. Native integration checked bilingual track preview, session filters, audio import and WAV export, profile persistence, and cached playback. The live ScreenCaptureKit test read both subtitle regions and dismissed the picker in English and Russian.
+
+- **1.5.3 (78) local installer.** The mounted arm64 app reports version 1.5.3 and build 78, passes deep strict signature verification, and matches the local app bundle. The DMG passed image verification. SHA-256 is `db5b3253c07234a2ed254de7d4a2b8290b0161fb6eca145194b3c0bfe2636855`. The public download remains at 1.5.2 (72).
+
+- **Build 77 audio import and export.** Stereo 44.1 kHz samples in WAV, AIFF, MP3 and M4A each converted to 16,800 mono samples at 48 kHz for a 0.35-second clip. A test profile with no speech workers played an imported line through the live queue after the source WAV was removed. A failed replacement retained the previous recording. Removing an imported take preserved the generated take and the source file. Decoding exported WAV files reproduced the stored samples exactly for both a generated 22.05 kHz take and an imported 48 kHz take. A failed export preserved the existing destination.
+
+- **Build 77 UI and compatibility.** The catalogue opened the WAV save panel and audio file chooser in both languages, displayed an imported take alongside a generated one, and restored the import button after deletion. Both history views exposed the actions. A workspace and tuned recording written by the build 76 module reopened under build 77. All 24 Swift suites and 28 Python tests passed. The broader library window test timed out later in the Russian voice editor. A retry could not inspect even the first profile window while macOS reported a locked screen. A complete repeat of this UI suite requires an unlocked session.
+
+- **Build 77 installer.** The DMG passed checksum verification. The mounted app and local bundle matched, passed deep strict signature verification and reported 1.5.2 (77). DMG SHA-256 is `1ba5a5832a3fecce9e9ee6682ee125c2d25f813e4a33fc346f5f2728c383a91d`.
+
+- **Build 76 region preview.** In English and Russian, the native window test held stream startup, redrew the subtitle area and injected stale OCR text and errors. The replacement text stayed visible and the late stream stopped. Escape rejected later callbacks. A separate opt-in check opened a generated window via Reader, recognized two different regions with ScreenCaptureKit and Vision, then dismissed the picker without saving or starting live reading. Initial 12-second checks timed out during cold Vision startup. A process sample showed model compilation, and the check passed with a 90-second per-region timeout. [Test commands](README.md#build-and-test)
+
+- **Build 76 installer and regressions.** The standard Swift and native integration script and all 28 Python tests passed. The mounted DMG passed checksum verification. Its app matched the local bundle, passed deep strict signature verification and reported 1.5.2 (76). DMG SHA-256 is `6478c80020a3e248ca86c52f0a0b19a4f7d5633840ce4bcb36bc24cefa913ca8`.
+
+- **Build 75 status layout.** English and Russian UI checks held the speech worker before readiness and before its first audio packet. In the main window the capture message kept its frame. In Voice settings the sheet size and Save button frame stayed unchanged through loading, generation and return to Ready. Both languages had at least eight points between Examples and the editable phrase.
+
+- **Build 75 installer.** The mounted image passed checksum and deep strict signature verification. Its app matches the local bundle and reports 1.5.2 (75). DMG SHA-256 is `a92f8c333592abc5d1fbb49c32a09aaa8f0b436338489e5b0d3785c795ed9893`.
+
+- **Build 74 library checks.** The native English and Russian tests found one subtitle import button and the shaded list panel in both tabs. A fixture held back worker readiness and PCM to verify loading, cancellation, retry, generation and status clearance inside Track settings. The native integration also imported the GTA VI ZIP and extracted folder, checked both languages and verified rollback on invalid input. All native and Python checks passed.
+
+- **Build 74 Fish S2 Pro playback.** On the installed Russian Fish voice, the cold preview reported loading within 1 ms, switched to generating after 3.62 s and delivered first PCM after 4.22 s. A second preview skipped loading and delivered first PCM after 0.61 s. Both previews completed muted Core Audio playback. After saving a track and unloading the worker, cached playback completed with no startup status or worker.
+
+- **Build 74 installer.** The mounted DMG passed image checksum and deep strict signature verification. Its app reports 1.5.2 (74) and matches the local bundle. DMG SHA-256 is `03a024f7476f300b5715d380a548b4a274227d1c75e842d1cafb5df85d12108f`.
+
+- **Build 73 track preview and session filter.** The English and Russian library tests filtered by character and unknown speaker, combined the character and audio filters, and verified that Select all stayed within the filtered results. Track preview sent the selected model the original line and inferred delivery, finished playback, and left the existing PCM, track key and directory contents unchanged before regeneration.
+
+- **Build 73 installer.** The mounted DMG passed image checksum and deep strict signature verification. Its app reports 1.5.2 (73) and matches the local bundle. DMG SHA-256 is `27bf2e3cf3f9a446546a9c51a2ea2712c58a24553f8efe7c44846c9fcd575933`.
 
 - **1.5.2 (72) installer.** The mounted DMG passed checksum and deep strict signature verification. Its arm64 app reports **1.5.2 (72)** and matches the local bundle. DMG SHA-256 is `af78d0d7db3910bc04178d77137b0c9f53c356a6529d32c2ac3f598f027ef19a`. Build 72 carries the synthesis and playback changes benchmarked in build 71.
 
@@ -141,6 +169,8 @@
 - **Build integrity.** After a failure, the unpacked app was restored from a verified DMG. Checks confirmed the signature and contents. The build and test scripts were restored from Git, and all 25 Python tests passed again.
 
 ## Where to resume
+
+For the next Reader refactor, exercise starting live capture, stopping it during recognition preparation, and switching to a second profile with a saved source. Keep the order of these actions visible in Reader while moving ownership of the live stream. Region preview can now be tested independently.
 
 1. **Next PS Remote Play session.** Test a fast exchange with L2 enabled. In a separate run, select English subtitles on the console. To test the menu filter, reproduce the false positive on the “Джейсон и Лусия” pause screen.
 2. **VoxCPM2 volume.** Listen to the recordings of identical lines and choose how to compensate for variation in loudness. Use the release build for the live check with L2 and character dialogue priority enabled.

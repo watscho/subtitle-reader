@@ -49,8 +49,8 @@ enum DialogueAudioFile {
     /// Access each Reader/Writer on the serial disk queue. Audio playback requests bounded packets.
     final class Reader {
         private let handle: FileHandle
-        private let rate: Double
-        private var remaining: UInt64
+        let rate: Double
+        private(set) var remaining: UInt64
 
         init(_ url: URL) throws {
             let key = try checkName(url)
