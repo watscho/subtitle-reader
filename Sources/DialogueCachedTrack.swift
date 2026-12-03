@@ -12,6 +12,8 @@ struct DialogueCachedTrack: Identifiable, Sendable, Equatable {
     let tuning: VoiceTuning?
     let originalSpeakerID: String
 
+    var characterID: String? = nil
+
     var id: String { key }
 
     static func isValidKey(_ key: String) -> Bool {
@@ -26,6 +28,7 @@ struct DialogueCachedTrack: Identifiable, Sendable, Equatable {
         if let known = SubtitleSpeaker.allCases.first(where: { $0.rawValue == id && $0.language == speaker.language }) {
             return known.backend
         }
+        if MacSystemVoices.identifier(id, language: speaker.language) != nil { return .macos }
         return UUID(uuidString: id) == nil ? nil : .piper
     }
 
@@ -34,10 +37,34 @@ struct DialogueCachedTrack: Identifiable, Sendable, Equatable {
               validText(catalogueText), validText(spokenText),
               previousDialogue.map(validText) ?? true, validText(speaker.title),
               backend(for: speaker.rawValue) == speaker.backend, backend(for: originalSpeakerID) != nil,
+              characterID.map({ tuning != nil && validText($0) && $0.count <= 256 }) ?? true,
               tuning?.isValid != false else { throw Self.invalid }
     }
 
     fileprivate static let invalid = BilingualText("Invalid cached dialogue track.", "Повреждённая звуковая дорожка реплики.")
+}
+
+private struct RecordedVoiceSettings: Codable {
+    let tuning: VoiceTuning
+    let characterID: String?
+
+    private enum CodingKeys: String, CodingKey { case characterID }
+
+    init(tuning: VoiceTuning, characterID: String?) {
+        self.tuning = tuning
+        self.characterID = characterID
+    }
+
+    init(from decoder: Decoder) throws {
+        tuning = try VoiceTuning(from: decoder)
+        characterID = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(String.self, forKey: .characterID)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try tuning.encode(to: encoder)
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encodeIfPresent(characterID, forKey: .characterID)
+    }
 }
 
 extension DialogueStore {
@@ -72,10 +99,11 @@ extension DialogueStore {
         guard let language = AppLanguage(rawValue: row.string(0)), let backend = VoiceBackend(rawValue: row.string(7))
         else { throw DialogueCachedTrack.invalid }
         let speaker = SubtitleSpeaker(rawValue: row.string(5), title: row.string(6), language: language, backend: backend)
-        let tuning = try row.optional(10).map { try JSONDecoder().decode(VoiceTuning.self, from: Data($0.utf8)) }
+        let settings = try row.optional(10).map { try JSONDecoder().decode(RecordedVoiceSettings.self, from: Data($0.utf8)) }
         let track = DialogueCachedTrack(key: row.string(3), routeKey: row.string(2), catalogueText: row.string(1),
                                        spokenText: row.string(4), speaker: speaker, previousDialogue: row.optional(8),
-                                       compactPauses: row.integer(9) == 1, tuning: tuning, originalSpeakerID: row.string(11))
+                                       compactPauses: row.integer(9) == 1, tuning: settings?.tuning, originalSpeakerID: row.string(11),
+                                       characterID: settings?.characterID)
         try track.validate()
         return track
     }
@@ -202,30 +230,32 @@ extension DialogueStore {
     }
 
     func preferredTrack(catalogueText: String, spokenText: String, originalSpeakerID: String, language: AppLanguage,
-                        previousDialogue: String?, compactPauses: Bool) throws -> DialogueCachedTrack? {
+                        previousDialogue: String?, compactPauses: Bool, characterID: String? = nil) throws -> DialogueCachedTrack? {
         try preferredTrack(catalogueText: catalogueText, spokenText: spokenText, originalSpeakerID: originalSpeakerID,
-                           language: language, routeKey: nil, context: (previousDialogue, compactPauses))
+                           language: language, routeKey: nil, context: (previousDialogue, compactPauses), characterID: characterID)
     }
 
     private func preferredTrack(catalogueText: String, spokenText: String, originalSpeakerID: String, language: AppLanguage,
-                                routeKey: String?, context: (String?, Bool)?) throws -> DialogueCachedTrack? {
+                                routeKey: String?, context: (String?, Bool)?, characterID: String? = nil) throws -> DialogueCachedTrack? {
         let db = try DialogueDatabase(file.path, readOnly: true)
         var sql = "SELECT " + Self.trackColumns + """
              FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.spoken_text=?
              AND t.original_speaker=?
             """
         var values: [DialogueSQLValue] = [.text(language.rawValue), .text(catalogueText), .text(spokenText), .text(originalSpeakerID)]
+        sql += " AND (json_extract(t.tuning,'$.characterID') IS NULL OR json_extract(t.tuning,'$.characterID')=?)"
+        values.append(.optional(characterID))
         if let routeKey {
             sql += " AND t.route_key=?"
             values.append(.text(routeKey))
         }
         if let (previous, compact) = context {
-            sql += " ORDER BY (t.previous_dialogue IS ? AND t.compact_pauses=?) DESC"
+            sql += " ORDER BY (json_extract(t.tuning,'$.characterID') IS NOT NULL) DESC, (t.previous_dialogue IS ? AND t.compact_pauses=?) DESC"
             values += [.optional(previous), .integer(compact ? 1 : 0)]
         }
         let matches = try db.query(sql + " LIMIT 2", values, Self.readTrack)
         guard let first = matches.first, first.tuning != nil else { return nil }
-        if matches.count == 1 { return first }
+        if matches.count == 1 || first.characterID != matches[1].characterID { return first }
         guard let (previous, compact) = context,
               first.previousDialogue == previous, first.compactPauses == compact,
               matches[1].previousDialogue != previous || matches[1].compactPauses != compact else { return nil }
@@ -277,7 +307,7 @@ extension DialogueStore {
                 if old == track { return false }
                 try db.run("DELETE FROM cached_tracks AS t WHERE " + Self.trackRoute, Self.routeValues(old))
             }
-            let tuning = try track.tuning.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+            let tuning = try track.tuning.map { String(decoding: try JSONEncoder().encode(RecordedVoiceSettings(tuning: $0, characterID: track.characterID)), as: UTF8.self) }
             // A late cache hit or preparation completion must preserve a track manually replaced in the meantime.
             try db.run("""
                 INSERT INTO cached_tracks(language,catalogue_text,route_key,pcm_key,spoken_text,speaker,title,backend,

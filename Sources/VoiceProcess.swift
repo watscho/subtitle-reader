@@ -57,6 +57,7 @@ final class VoiceProcess {
     private let installedModels: URL?
     private let developmentRuntime: URL
     private let script: URL?
+    private let scheduleIdleCheck: (TimeInterval, DispatchWorkItem) -> Void
 
     private var runtime: URL {
         Self.resolveRuntime(for: backend, installedModels: installedModels, developmentRuntime: developmentRuntime)
@@ -64,6 +65,11 @@ final class VoiceProcess {
 
     convenience init(_ backend: VoiceBackend) {
         let bundle = Bundle.main
+        if backend == .macos {
+            self.init(backend, installedModels: nil, developmentRuntime: bundle.bundleURL,
+                      script: bundle.url(forAuxiliaryExecutable: "MacSpeechWorker"))
+            return
+        }
         let project = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
         let developmentRuntime = backend == .silero ? project.appendingPathComponent(".silero", isDirectory: true)
             : project.appendingPathComponent(".voice-models").appendingPathComponent(backend.rawValue, isDirectory: true)
@@ -72,11 +78,16 @@ final class VoiceProcess {
                   script: bundle.url(forResource: worker, withExtension: "py"))
     }
 
-    init(_ backend: VoiceBackend, installedModels: URL?, developmentRuntime: URL, script: URL?) {
+    init(_ backend: VoiceBackend, installedModels: URL?, developmentRuntime: URL, script: URL?,
+         scheduleIdleCheck: @escaping (TimeInterval, DispatchWorkItem) -> Void = {
+             // An already-idle model whose minute elapses during Mac sleep is due on wake.
+             DispatchQueue.main.asyncAfter(wallDeadline: .now() + $0, execute: $1)
+         }) {
         self.backend = backend
         self.installedModels = installedModels
         self.developmentRuntime = developmentRuntime
         self.script = script
+        self.scheduleIdleCheck = scheduleIdleCheck
     }
 
     private var process: Process?
@@ -86,6 +97,11 @@ final class VoiceProcess {
     private var pending: (id: UUID, receive: (Event, @escaping () -> Void) -> Void)?
     private var resumeOutput: (() -> Void)?
     private var timeout: DispatchWorkItem?
+    private var idleExpiry: DispatchWorkItem?
+    // The worker is serial. Its newest submitted request includes all preceding work,
+    // even when a soft Silero cancellation has detached the playback callback.
+    private var generatingID: UUID?
+    private var trimQueued = false
     private var ready = false
 
     static var installedModelsDirectory: URL? {
@@ -105,6 +121,7 @@ final class VoiceProcess {
 
     var availableSpeakers: [SubtitleSpeaker] {
         guard script != nil else { return [] }
+        if backend == .macos { return MacSystemVoices.speakers }
         let runtime = runtime
         if backend == .piper {
             let store = PiperVoiceStore(runtime: runtime)
@@ -150,6 +167,7 @@ final class VoiceProcess {
             ["model/config.json", "model/model.safetensors", "model/codec.safetensors", "model/tokenizer.json", "model/tokenizer_config.json"]
         case .piper:
             ["runtime-ready"]
+        case .macos: []
         }
     }
 
@@ -157,6 +175,7 @@ final class VoiceProcess {
     /// Piper models have immutable voice UUIDs. Include the actual voice assets and worker
     /// as well so custom references, model configurations and changes in delivery invalidate PCM.
     func synthesisAssets(for speaker: SubtitleSpeaker) -> [URL] {
+        if backend == .macos { return [script].compactMap { $0 } }
         let runtime = runtime
         var modelNames = Self.modelFiles(for: backend, language: speaker.language)
         if backend == .piper {
@@ -185,10 +204,33 @@ final class VoiceProcess {
 
     var isWarming: Bool { process?.isRunning == true && !ready }
     var isReady: Bool { process?.isRunning == true && ready }
+    var isGenerating: Bool { generatingID != nil }
+    var releaseOnIdle = false
+
+    private func scheduleIdleExpiry() {
+        idleExpiry?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.unloadIfIdle() }
+        idleExpiry = work
+        scheduleIdleCheck(60, work)
+    }
+
+    func unloadIfIdle() {
+        if !isGenerating { closeProcess() }
+    }
+
+    /// The MLX bootstrap consumes this control between utterances. It never clears active arrays.
+    func trimFreeMemory() {
+        guard isGenerating, !trimQueued, backend == .voxcpm2 || backend == .fish,
+              let arguments = process?.arguments, arguments.count > 2,
+              URL(fileURLWithPath: arguments[2]).lastPathComponent == "mlx_worker_bootstrap.py",
+              let input else { return }
+        // A failed advisory write does not invalidate PCM already waiting on stdout.
+        if (try? input.write(contentsOf: Data("{\"control\":\"trimFreeMemory\"}\n".utf8))) != nil { trimQueued = true }
+    }
 
     func prewarm() {
         let runtime = runtime
-        if process?.isRunning == true, processRuntime == runtime || pending != nil { return }
+        if process?.isRunning == true, processRuntime == runtime || isGenerating { return }
         guard !availableSpeakers.isEmpty, let script else { return }
         closeProcess()
 
@@ -197,10 +239,16 @@ final class VoiceProcess {
         let output = Pipe()
         let outputHandle = output.fileHandleForReading
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        process.executableURL = runtime.appendingPathComponent("venv/bin/python")
-        process.arguments = ["-I", "-B", script.path, runtime.path]
-        if backend != .silero {
-            process.arguments?.append(backend.rawValue)
+        if backend == .macos {
+            process.executableURL = script
+        } else {
+            process.executableURL = runtime.appendingPathComponent("venv/bin/python")
+            process.arguments = ["-I", "-B", script.path, runtime.path]
+            if (backend == .voxcpm2 || backend == .fish), script.lastPathComponent == "experimental_worker.py" {
+                let bootstrap = script.deletingLastPathComponent().appendingPathComponent("mlx_worker_bootstrap.py")
+                process.arguments?.insert(bootstrap.path, at: 2)
+            }
+            if backend != .silero { process.arguments?.append(backend.rawValue) }
         }
         process.standardInput = input
         process.standardOutput = output
@@ -214,6 +262,7 @@ final class VoiceProcess {
             self.input = input.fileHandleForWriting
             self.output = outputHandle
             readOutput(outputHandle, from: process)
+            scheduleIdleExpiry()
         } catch {
             try? outputHandle.close()
         }
@@ -257,6 +306,10 @@ final class VoiceProcess {
             return
         }
         message.append(0x0A)
+        idleExpiry?.cancel()
+        idleExpiry = nil
+        generatingID = id
+        trimQueued = false
         pending = (id, receive)
         do {
             try input.write(contentsOf: message)
@@ -271,7 +324,7 @@ final class VoiceProcess {
     private func startTimeout(for id: UUID) {
         timeout?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.pending?.id == id else { return }
+            guard let self, self.generatingID == id else { return }
             self.closeProcess()
         }
         timeout = work
@@ -279,13 +332,12 @@ final class VoiceProcess {
     }
 
     func cancel(interruptImmediately: Bool = false) {
-        let wasPending = pending != nil
+        guard let id = generatingID else { return }
         pending = nil
         resumeOutput?()
         resumeOutput = nil
-        timeout?.cancel()
-        timeout = nil
-        if wasPending, interruptImmediately || backend != .silero { closeProcess() }
+        if interruptImmediately || backend != .silero { closeProcess() }
+        else { startTimeout(for: id) }
     }
 
     func unload() {
@@ -294,6 +346,19 @@ final class VoiceProcess {
 
     private func receive(_ response: Response, consumed: @escaping () -> Void) {
         if response.ready == true { ready = true }
+        let finishedChild = response.id != nil && response.id == generatingID && response.pcm?.isEmpty != false ? process : nil
+        if finishedChild != nil {
+            generatingID = nil
+            timeout?.cancel()
+            timeout = nil
+        }
+        defer {
+            // The terminal event can synchronously dispatch the next request or replace
+            // the child. This also runs when a detached request has no callback left.
+            if let finishedChild, process === finishedChild, !isGenerating {
+                if releaseOnIdle { closeProcess() } else { scheduleIdleExpiry() }
+            }
+        }
         guard let pending, response.id == pending.id else { consumed(); return }
         timeout?.cancel()
         timeout = nil
@@ -316,6 +381,10 @@ final class VoiceProcess {
     private func closeProcess() {
         let pending = pending
         self.pending = nil
+        generatingID = nil
+        trimQueued = false
+        idleExpiry?.cancel()
+        idleExpiry = nil
         resumeOutput?()
         resumeOutput = nil
         timeout?.cancel()

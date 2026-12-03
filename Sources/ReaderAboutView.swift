@@ -17,8 +17,8 @@ struct ReaderAboutView: View {
             Text(language.text("Minimum system requirements", "Минимальные системные требования")).font(.headline)
             Text(language.text("Mac with Apple silicon (arm64), macOS \(minimum) or later.",
                                "Mac с чипом Apple (arm64) и macOS \(minimum) или новее."))
-            Text(language.text("Allow Screen Recording to read subtitles. Install at least one voice for the subtitle language. Voice setup needs internet access. Reading works offline.",
-                               "Разреши запись экрана для чтения субтитров. Установи хотя бы один голос для языка субтитров. Интернет нужен для установки голоса. Читалка работает офлайн."))
+            Text(language.text("Allow Screen Recording to read subtitles. Choose an installed macOS voice or download a voice pack. Reading works offline.",
+                               "Разреши запись экрана для чтения субтитров. Выбери установленный голос macOS или скачай пакет голосов. Читалка работает офлайн."))
             Text(language.text("The app uses about 10 MB. With Silero and its runtime, allow about 1 GB after installation, plus temporary space during setup. Other packs and cached audio use additional space.",
                                "Приложение занимает около 10 МБ. Вместе с Silero и средой выполнения оно занимает около 1 ГБ. Во время установки нужно дополнительное временное место. Другие голоса и аудиокэш занимают место отдельно."))
                 .foregroundStyle(.secondary)

@@ -142,7 +142,7 @@ struct DialogueAssignmentView: View {
         let roster = reader.characters
         return (roster.games[roster.profile] ?? [:]).values
             .filter { !$0.isHidden && $0.language == assignment.language && (name.isEmpty || $0.matchesName(name)) }
-            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+            .sorted { $0.displayName.compare($1.displayName, options: [.caseInsensitive, .numeric], locale: $0.language.locale) == .orderedAscending }
     }
 
     var body: some View {
@@ -169,7 +169,7 @@ struct DialogueAssignmentView: View {
             }
             TextField(ui.text("Find or enter a name", "Найти или ввести имя"), text: $search)
                 .textFieldStyle(.roundedBorder)
-            List(candidates, selection: $owner) { entry in Text(entry.label).tag(entry.id) }
+            List(candidates, selection: $owner) { entry in Text(entry.displayName).tag(entry.id) }
                 .onChange(of: search) { owner = nil }
             if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             HStack {

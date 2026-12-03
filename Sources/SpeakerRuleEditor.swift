@@ -7,7 +7,7 @@ struct SpeakerRuleEditor: View {
     @State private var fieldWidth: CGFloat = 288
 
     private func example(for format: SpeakerRule.Format) -> String {
-        let name = language.text("Alex", "Саша")
+        let name = language.text("Jason", "Джейсон")
         let speech = language.text("Over here!", "Сюда!")
         switch format {
         case .colon: return "\(name): \(speech)"

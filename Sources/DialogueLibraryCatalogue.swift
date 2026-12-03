@@ -9,15 +9,15 @@ final class DialoguePreparation: ObservableObject {
 
     func start(reader: Reader, character: GameCharacter, profileID: UUID) {
         guard reader.activeGame.id == profileID else { return }
-        let label = BilingualText("Preparing · \(character.label)", "Подготовка · \(character.label)")
-        let stopped = BilingualText("Preparation stopped · \(character.label)", "Подготовка остановлена · \(character.label)")
+        let label = BilingualText("Preparing · \(character.displayName)", "Подготовка · \(character.displayName)")
+        let stopped = BilingualText("Preparation stopped · \(character.displayName)", "Подготовка остановлена · \(character.displayName)")
         run(label, stopped: stopped) { progress in
             var count = 0
             try await reader.prepareDialogue(characterID: character.id, profileID: profileID) { done, total in
                 count = done
                 progress(done, total)
             }
-            return BilingualText("Ready · \(character.label) · \(count)", "Готово · \(character.label) · \(count)")
+            return BilingualText("Ready · \(character.displayName) · \(count)", "Готово · \(character.displayName) · \(count)")
         }
     }
 
@@ -145,8 +145,8 @@ struct DialogueCatalogueView: View {
             HStack {
                 Picker(ui.text("Character", "Персонаж"), selection: $characterID) {
                     Text(ui.text("All characters", "Все персонажи")).tag(nil as String?)
-                    ForEach(roster.values.filter { !$0.isHidden }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }) { entry in
-                        Text(entry.label + " · " + entry.language.rawValue.uppercased()).tag(Optional(entry.id))
+                    ForEach(roster.values.filter { !$0.isHidden && $0.language == ui }.sorted { $0.displayName.compare($1.displayName, options: [.caseInsensitive, .numeric], locale: $0.language.locale) == .orderedAscending }) { entry in
+                        Text(entry.displayName + " · " + entry.language.rawValue.uppercased()).tag(Optional(entry.id))
                     }
                 }
                 .frame(maxWidth: 350)
@@ -212,6 +212,7 @@ struct DialogueCatalogueView: View {
         .onChange(of: search) { resetSelection() }
         .onChange(of: audioFilter) { resetSelection() }
         .onChange(of: page) { rows = []; selectedID = nil }
+        .onChange(of: ui) { if let characterID, roster[characterID]?.language != ui { self.characterID = nil } }
         .task(id: query) { await load(query) }
         .task(id: audioFilter) { await indexOlderRecordings() }
         .task(id: selectAllRequest) {

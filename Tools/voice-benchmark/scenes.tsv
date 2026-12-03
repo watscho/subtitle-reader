@@ -1,0 +1,24 @@
+scene	at	role	ru	en
+station	0	jason	Люсия, наш поезд уже на платформе.	Lucia, our train is already at the platform.
+station	3.5	lucia	Подожди, я оставила сумку в кафе.	Wait, I left my bag at the cafe.
+station	7	jason	У нас три минуты. Я подержу дверь.	Three minutes left. I'll hold the door.
+station	10.5	lucia	Нашла! Билеты у тебя?	Found it! Do you have the tickets?
+station	14	jason	Да, оба здесь. Пойдём.	Yes, I have both. Let's go.
+junction	0	jason	Смотри, мост закрывают!	Look, the bridge is closing!
+junction	0.55	lucia	Направо!	Turn right!
+junction	1.1	jason	Здесь тупик!	It's a dead end!
+junction	1.65	lucia	Вижу другой выезд.	I see another exit.
+junction	2.2	jason	Где именно?	Where exactly?
+junction	2.75	lucia	За синим автобусом!	Behind the blue bus!
+junction	3.3	jason	Вижу, держись!	I see it, hold on!
+junction	4	lucia	Проехали. Теперь прямо.	We made it. Straight ahead now.
+market	0	background	Свежие персики! Подходите!	Fresh peaches! Come and get them!
+market	0.65	background	Следующая остановка у рынка.	Next stop is the market.
+market	1.3	jason	Люсия, ты видишь часы на башне?	Lucia, can you see the clock on the tower?
+market	1.95	background	Две коробки ещё на складе.	There are two more boxes in the warehouse.
+market	2.6	background	Кому ещё кофе?	Anyone else want coffee?
+market	3.25	lucia	Да, встречаемся под часами.	Yes, meet me under the clock.
+market	3.9	background	Осторожно, тележка!	Watch out for the cart!
+market	4.55	background	Спасибо за покупку!	Thank you for shopping here!
+market	5.2	jason	Я уже здесь. Помаши мне рукой.	I'm here already. Give me a wave.
+market	6	lucia	Вижу тебя!	I see you!

@@ -97,7 +97,7 @@ extension DialogueStore {
 
     static func isSpeakerOverlay(_ source: String) -> Bool { overlaySources.contains(source) }
 
-    func verifiedExplorerRows(_ directory: DialogueSpeakerDirectory) throws
+    func verifiedExplorerRows(_ directory: DialogueSpeakerDirectory, language: AppLanguage? = nil) throws
         -> [(DialogueSpeakerSource, DialogueSpeakerDirectory.Key)] {
         let db = try DialogueDatabase(file.path, readOnly: true)
         return try db.transaction(write: false) {
@@ -107,6 +107,7 @@ extension DialogueStore {
                 """)
             return try directory.explorer.compactMap { item in
                 try Task.checkCancellation()
+                guard language == nil || item.language == language else { return nil }
                 try entry.bind([.text(directory.source), .text(item.rowID), .text(item.language.rawValue)])
                 guard try entry.next() else { return nil }
                 let phrase = entry.integer(0)
@@ -146,7 +147,7 @@ extension DialogueStore {
 
     func refreshSpeakerOverlays(explorer: [DialogueSpeakerAttribution]?,
                                 history: [DialogueSpeakerAttribution],
-                                historySource: String = DialogueStore.historyOverlay) throws -> (explorer: Int, history: Int) {
+                                historySource: String = DialogueStore.historyOverlay, language: AppLanguage? = nil) throws -> (explorer: Int, history: Int) {
         precondition(historySource == Self.historyOverlay || historySource == Self.bundledHistoryOverlay)
         let db = try DialogueDatabase(file.path)
         return try db.transaction {
@@ -162,14 +163,16 @@ extension DialogueStore {
                                     AND m.speaker<>w.owner)
                 """)
             func replace(_ source: String, with links: [DialogueSpeakerAttribution]) throws -> Int {
-                try db.run("DELETE FROM source_rows WHERE source=?", [.text(source)])
-                for link in links {
+                let scope = language == nil ? "source=?" : "source=? AND language=?"
+                let args: [DialogueSQLValue] = [.text(source)] + (language.map { [.text($0.rawValue)] } ?? [])
+                try db.run("DELETE FROM source_rows WHERE " + scope, args)
+                for link in links where language == nil || link.row.language == language {
                     try Task.checkCancellation()
                     try insert.run([.text(source), .text(link.name), .text(link.owner), .text(link.owner),
                                     .text(link.row.source), .text(link.row.rowID), .text(link.row.language.rawValue),
                                     .integer(link.row.phrase)])
                 }
-                return Int(try db.query("SELECT count(*) FROM source_rows WHERE source=?", [.text(source)]) { $0.integer(0) }.first ?? 0)
+                return Int(try db.query("SELECT count(*) FROM source_rows WHERE " + scope, args) { $0.integer(0) }.first ?? 0)
             }
             let explorerCount = try explorer.map { try replace(Self.explorerOverlay, with: $0) } ?? 0
             let historyCount = try replace(historySource, with: history)

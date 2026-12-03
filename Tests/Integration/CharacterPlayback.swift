@@ -40,6 +40,23 @@ struct CharacterPlaybackCheck {
             precondition(restored.entry(for: lucia)?.voiceID == SubtitleSpeaker.xenia.rawValue)
             precondition(restored.defaultVoiceID(.male, language: .russian) == SubtitleSpeaker.eugene.rawValue)
         }
+        reader.setCharacterStatus(.pending, ids: ids)
+        let before = defaults.workspaceWrites
+        reader.assignCharacterVoice(.aidar, ids: ids)
+        reader.assignCharacterVoice(.aidar, ids: ids)
+        precondition(defaults.workspaceWrites == before + 1)
+        for id in ids {
+            let entry = GameWorkspace.load(from: defaults).characters.games[reader.activeGame.rosterKey]?[id]
+            precondition(entry?.voiceID == SubtitleSpeaker.aidar.rawValue && entry?.status == .approved)
+        }
+        reader.setCharacterStatus(.blocked, ids: ids)
+        reader.setCharacterStatus(.blocked, ids: ids)
+        reader.assignCharacterVoice(nil, ids: ids)
+        precondition(defaults.workspaceWrites == before + 2)
+        for id in ids {
+            let entry = GameWorkspace.load(from: defaults).characters.games[reader.activeGame.rosterKey]?[id]
+            precondition(entry?.voiceID == SubtitleSpeaker.aidar.rawValue && entry?.status == .blocked)
+        }
         print("PASS Reader bulk playback and profile persistence")
     }
 }

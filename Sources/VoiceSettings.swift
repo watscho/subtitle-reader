@@ -4,9 +4,9 @@ enum VoiceBackend: String, CaseIterable {
     case qwenDesign = "qwen-design"
     case voxcpm2
     case fish = "fish-s2-pro"
-    case silero, kokoro, qwen, piper
+    case silero, kokoro, qwen, piper, macos
 
-    static let downloadablePacks = allCases.filter { $0 != .piper }
+    static let downloadablePacks = allCases.filter { $0 != .piper && $0 != .macos }
 
     var supportsVoiceDirection: Bool { self == .qwenDesign || self == .voxcpm2 }
 
@@ -19,6 +19,7 @@ enum VoiceBackend: String, CaseIterable {
         case .voxcpm2: "VoxCPM2"
         case .fish: "Fish Audio S2 Pro"
         case .piper: "Piper"
+        case .macos: "macOS"
         }
     }
 
@@ -30,7 +31,7 @@ enum VoiceBackend: String, CaseIterable {
         case .qwenDesign: BilingualText("2 Russian · 2 English · 2.3 GB model", "2 русских · 2 английских · модель 2,3 ГБ")
         case .voxcpm2: BilingualText("2 Russian · 2 English · 2.3 GB model", "2 русских · 2 английских · модель 2,3 ГБ")
         case .fish: BilingualText("2 Russian · 2 English · 6.7 GB model", "2 русских · 2 английских · модель 6,7 ГБ")
-        case .piper: nil
+        case .piper, .macos: nil
         }
     }
 }
@@ -46,6 +47,34 @@ struct VoiceTuning: Codable, Equatable, Sendable {
     var tempo = 1.0
     var gain = 0.0
     var direction = ""
+    // Older builds omitted the flag for both an unset direction and a saved prompt.
+    // An explicitly cleared prompt is stored as false from build 62 onward.
+    private(set) var automaticDirection: Bool? = nil
+    var usesAutomaticDirection: Bool { direction.isEmpty && automaticDirection != false }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.pitch == rhs.pitch && lhs.tempo == rhs.tempo && lhs.gain == rhs.gain
+            && lhs.direction == rhs.direction && lhs.usesAutomaticDirection == rhs.usesAutomaticDirection
+    }
+
+    mutating func selectAutomaticDirection() {
+        direction = ""
+        automaticDirection = true
+    }
+
+    mutating func setManualDirection(_ text: String) {
+        direction = String(text.prefix(Self.directionLimit))
+        automaticDirection = direction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? false : nil
+    }
+
+    mutating func normalizeDirection(for backend: VoiceBackend) {
+        guard backend.supportsVoiceDirection else {
+            direction = ""
+            automaticDirection = nil
+            return
+        }
+        if !usesAutomaticDirection { setManualDirection(Self.modelDirection(direction, for: backend) ?? "") }
+    }
 
     var isValid: Bool {
         Self.pitchRange.contains(pitch) && Self.tempoRange.contains(tempo) && Self.gainRange.contains(gain)

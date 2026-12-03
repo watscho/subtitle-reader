@@ -36,7 +36,7 @@ struct DialogueTrackView: View {
                                 .font(.caption).textSelection(.enabled)
                         }
                         if track.originalSpeakerID != track.speaker.rawValue {
-                            let original = SubtitleSpeaker.allCases.first { $0.rawValue == track.originalSpeakerID }
+                            let original = (reader.availableSpeakers(for: phrase.language) + SubtitleSpeaker.allCases).first { $0.rawValue == track.originalSpeakerID }
                             Text(ui.text("Original voice · ", "Исходный голос · ") + (original?.title ?? track.originalSpeakerID))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -56,7 +56,7 @@ struct DialogueTrackView: View {
                                 else {
                                     do {
                                         error = ""
-                                        try reader.playCachedAudio(track, profileID: profileID)
+                                        try reader.playCachedAudio(track, profileID: profileID, phrase: phrase)
                                     } catch { self.error = dialogueError(error, ui: ui) }
                                 }
                             } label: { Label(play, systemImage: playing ? "stop.fill" : "play.fill") }
@@ -138,7 +138,7 @@ private struct DialogueTrackEditor: View {
             voices.first { $0.rawValue == track.speaker.rawValue && $0.backend == track.speaker.backend } ?? track.speaker
         } ?? reader.defaultTrackSpeaker(for: phrase, available: voices)
         _speaker = State(initialValue: initial)
-        _tuning = State(initialValue: track?.tuning ?? initial.map { reader.activeGame.tuning(for: $0) } ?? VoiceTuning())
+        _tuning = State(initialValue: track?.tuning ?? initial.map { reader.trackTuning(for: $0, phrase: phrase) } ?? VoiceTuning())
     }
 
     var body: some View {
@@ -146,7 +146,13 @@ private struct DialogueTrackEditor: View {
         let installed = speaker.map(voices.contains) ?? false
         let busy = reader.isRunning || reader.isBusy || reader.isPreparingCapture || preparing
         VStack(alignment: .leading, spacing: 12) {
-            Text(ui.text("Track settings", "Настройки дорожки")).font(.title2.bold())
+            HStack(spacing: 4) {
+                Text(ui.text("Track settings", "Настройки дорожки")).font(.title2.bold())
+                InfoPopoverButton(title: ui.text("About track settings", "О настройках дорожки"),
+                                  paragraphs: [ui.text("These controls apply to this recording. Generating it keeps the profile and character voice settings unchanged.",
+                                                       "Эти настройки действуют для этой дорожки. Создание записи сохранит настройки голосов профиля и персонажа без изменений.")],
+                                  invertedExclamation: true)
+            }
             ScrollView {
                 Text(track?.spokenText ?? phrase.text).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
             }.frame(height: 52)
@@ -157,10 +163,10 @@ private struct DialogueTrackEditor: View {
                     } else if speaker == nil {
                         Text(ui.text("Choose a voice", "Выбери голос")).tag(nil as SubtitleSpeaker?)
                     }
-                    ForEach(voices, id: \.self) { Text($0.title).tag(Optional($0)) }
+                    ForEach(MacSystemVoices.menuChoices(voices, keeping: speaker?.rawValue), id: \.self) { Text($0.title).tag(Optional($0)) }
                 }.disabled(voices.isEmpty)
                 if let speaker {
-                    VoiceTuningControls(ui: ui, speaker: speaker, tuning: $tuning)
+                    VoiceTuningControls(ui: ui, speaker: speaker, line: track?.spokenText ?? phrase.text, tuning: $tuning)
                     let profileTuning = reader.activeGame.tuning(for: speaker)
                     Button(ui.text("Use profile settings", "Взять настройки профиля")) { tuning = profileTuning }
                         .disabled(tuning == profileTuning)
@@ -213,7 +219,7 @@ private struct DialogueTrackEditor: View {
         cancelled = false
         stopping = false
         var settings = tuning
-        if !speaker.backend.supportsVoiceDirection { settings.direction = "" }
+        settings.normalizeDirection(for: speaker.backend)
         generation = Task {
             defer { generation = nil; stopping = false }
             do {

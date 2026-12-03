@@ -4,6 +4,35 @@
 
 ## Unreleased
 
+## [1.5.2](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.2) · 2026-12-03
+
+- VoxCPM2 and Fish S2 Pro retain a smaller pool of unused MLX buffers during speech. Voice engines start on demand and unload after 60 seconds without generation. Stop releases unused engines immediately. If macOS remains critically low on memory, the reader skips unfinished live speech, continues to play saved recordings and waits for recovery before generating more. Existing recording keys and profile assignments are unchanged. [Memory fixes and measurements](docs/research/voice-memory-postmortem.md)
+
+- The character roster’s **Actions** menu can set playback or voice, approve names, or ignore all checked characters in one operation. Each group action asks for confirmation and shows the selected character count.
+
+- Character cards show the selection checkbox, name and gender on the top row with shorter Merge, Approve and Ignore actions. Playback and voice follow below. The dialogue counts now appear at the bottom of each card.
+
+- Profile settings can delete the selected game profile after confirmation. Its dialogue files move to the Trash and the reader switches to a remaining profile.
+
+- Character names follow the roster language, including Russian spellings for Dimez and Tip Dollaz. Reset, delete and TSV sync in the character window now affect only the current language. Original subtitle names, voice assignments and history links remain intact.
+
+- Added a help button beside **Prioritize character dialogue** to explain the Game mode queue and what changes when priority is on or off.
+
+- Shortened the English macOS voice menus to Samantha, Daniel and Tessa where available. Existing selections keep working, including voices outside the shortlist.
+
+- Installed Russian and English macOS voices are available for live reading, characters, previews and saved recordings without a separate voice pack. Existing voice selections are preserved.
+
+- Profile settings now use Jason in the speaker-format examples and subtitle preview in both interface languages.
+
+- VoiceDesign and VoxCPM2 now use **Auto** by default when no delivery instruction was saved. Existing presets and custom prompts take precedence. **No instruction** explicitly opts out. The editor shows the inferred preset and its English prompt. Choose a preset or edit the prompt to override it.
+
+- VoiceDesign and VoxCPM2 have ten delivery presets in the voice and track editors. Selecting a localized name fills the direction field with an editable English prompt.
+
+- The sliders beside a character now save pitch, speed, volume and delivery for that character and voice in the current game. The main window and **Default voices** keep shared settings. Choose **Use profile settings** on a character to restore inheritance.
+- The **¡** buttons explain which voice or recording you are editing and how to write delivery instructions for VoiceDesign and VoxCPM2.
+- The character window groups Name, Gender, Voice and Playback in one row, with search and the three roster actions below. Group playback controls sit on their own row on New and Approved. A labeled group box now separates the scrolling character list from the fixed controls.
+- Russian and English voice controls in the reader window share the same native group box style as the default character voices.
+
 ## [1.5.1](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.1) · 2026-12-03
 
 ### Dialogue recordings

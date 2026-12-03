@@ -55,6 +55,19 @@ final class ProfileDialogueFiles: @unchecked Sendable {
         directory(for: id).appendingPathComponent("audio", isDirectory: true)
     }
 
+    @MainActor func trashLibrary(for id: UUID) throws {
+        let url = directory(for: id)
+        // Finish writes queued by the last capture before moving its directory.
+        try writes.sync {
+            do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+            catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                // A profile may never have opened its dialogue library.
+                if FileManager.default.fileExists(atPath: url.path) { throw error }
+            }
+        }
+        if current?.id == id { current = nil }
+    }
+
     @MainActor func store(for id: UUID) throws -> DialogueStore {
         if let current, current.id == id { return current.store }
         let store = try DialogueStore(directory: directory(for: id))

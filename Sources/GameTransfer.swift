@@ -10,6 +10,8 @@ struct SharedCharacter: Codable {
     let voiceID: String?
     let playback: GameCharacter.Playback?
 
+    let voiceTunings: [String: VoiceTuning]?
+
     init(_ entry: GameCharacter) {
         label = entry.label
         language = entry.language
@@ -17,12 +19,13 @@ struct SharedCharacter: Codable {
         aliases = entry.aliases
         gender = entry.gender
         voiceID = entry.voiceID
+        voiceTunings = entry.voiceTunings
         playback = entry.playback
     }
 
     var entry: GameCharacter {
         GameCharacter(id: "", label: label, language: language, example: "", status: status,
-                      voiceID: voiceID, playback: playback, aliases: aliases, gender: gender)
+                      voiceID: voiceID, playback: playback, aliases: aliases, gender: gender, voiceTunings: voiceTunings)
     }
 }
 
@@ -106,6 +109,7 @@ enum GameTransfer {
         for entry in entries {
             guard validLabel(entry.label), (entry.aliases ?? []).allSatisfy(validLabel),
                   entry.voiceID.map(validID) ?? true, entry.example.count <= 220,
+                  entry.voiceTunings?.allSatisfy({ validID($0.key) && $0.value.isValid }) != false,
                   canonicalNames.insert(entry.language.rawValue + "/" + CharacterDialogue.key(entry.label)).inserted
             else { throw invalid }
         }
@@ -205,7 +209,7 @@ struct RosterImportPlan {
                 let new = GameCharacter(id: target, label: canonical(entry.label), language: entry.language,
                                         example: entry.example, status: entry.status, voiceID: entry.voiceID,
                                         playback: entry.playback, gender: entry.gender,
-                                        hiddenFromRoster: entry.hiddenFromRoster)
+                                        hiddenFromRoster: entry.hiddenFromRoster, voiceTunings: entry.voiceTunings)
                 entries[target] = new
                 added.append(new)
             } else if !entry.isHidden {

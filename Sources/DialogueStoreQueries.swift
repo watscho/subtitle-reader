@@ -39,11 +39,13 @@ struct CatalogueLineSelection: Sendable {
 
 extension DialogueStore {
     static let catalogueVisible = "NOT EXISTS(SELECT 1 FROM catalogue_state c WHERE c.phrase=p.id AND c.visible=0)"
-    func importedCharacterIDs() throws -> Set<String> {
+    func importedCharacterIDs(language: AppLanguage? = nil) throws -> Set<String> {
         let db = try DialogueDatabase(file.path, readOnly: true)
+        let scope = language == nil ? "" : " AND language=?"
+        let args = Self.overlayValues + (language.map { [.text($0.rawValue)] } ?? [])
         return try Set(db.query("""
-            SELECT DISTINCT speaker FROM source_rows WHERE speaker IS NOT NULL AND source NOT IN (\(Self.overlayParameters))
-            """, Self.overlayValues) { $0.string(0) })
+            SELECT DISTINCT speaker FROM source_rows WHERE speaker IS NOT NULL AND source NOT IN (\(Self.overlayParameters))\(scope)
+            """, args) { $0.string(0) })
     }
 
     private static func page(_ limit: Int, _ offset: Int) -> [DialogueSQLValue] {

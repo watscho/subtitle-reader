@@ -11,6 +11,8 @@ To pick up work after a break, start with [project progress](progress.md).
 | How did the OCR methods compare, and why did we keep the current one? | [PS Remote Play OCR evaluation](remote-play-ocr.md) |
 | How did we check L2, duplicate lines, speech queue behavior, and pronunciation? | [NPC dialogue and voice comparisons](npc-dialogue-audio.md) |
 | How did earlier scenes perform with different capture regions? | [Gameplay scenes and baseline measurements](research/gta-vi-game-optimization-ru.md) |
+| How much memory does each voice use during dense game dialogue? | [Build 71 comparison and playback checks](research/voice-memory-build71.md) · [Build 70 baseline](research/voice-memory-queues.md) |
+| What caused the speech memory spikes, and how did 1.5.2 fix them? | [Voice memory and playback fixes](research/voice-memory-postmortem.md) |
 | How long does it take to schedule the first audio buffer after a subtitle appears? | [GTA speech latency](remote-play-audio.md) |
 | What changed in each release, and how did the voice models compare on speed? | [Changelog and voice benchmarks](../CHANGELOG.md) |
 | What stages and acceptance criteria did we use for OCR and bulk character playback settings? | [Validation plan and results](superpowers/plans/2026-12-02-remote-play-ocr-character-playback.md) |
@@ -39,7 +41,7 @@ Run these commands from the project root on an Apple Silicon Mac with the Xcode 
 
 To test recognition on gameplay frames, see [Reproducing the tests in the OCR report](remote-play-ocr.md#reproducing-the-tests). It lists the baseline versions, annotation format, and replay commands.
 
-For the 1.5.1 installer, platform checks and test results, see the [release verification record](progress.md#verification-results).
+For the 1.5.2 installer, platform checks and test results, see the [release verification record](progress.md#verification-results).
 
 ### Historical checks for version 1.5.0 (39)
 

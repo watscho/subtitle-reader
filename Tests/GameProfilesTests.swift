@@ -59,6 +59,9 @@ struct GameProfilesTests {
         let actor = roster.characters.first { $0.id == "ru/джейсон" }!
         precondition(roster.characters.count == 18)
         precondition(actor.voiceID == "fish_male_ru" && actor.playback == .muted && actor.aliases!.contains("Джейсо"))
+        precondition(actor.voiceTunings == nil)
+        let personal = VoiceTuning(pitch: 2, gain: -3, direction: "More urgent.")
+        world.characters.setTuning(personal, for: .qwenDesignRussian, id: actor.id)
         precondition(actor.aliases!.contains("Джейсон Дюваль"))
         precondition(roster.characters.contains { $0.id == "en/lucia" && $0.status == .approved })
         precondition(world.characters.roster(for: other.rosterKey).characters.isEmpty)
@@ -84,6 +87,10 @@ struct GameProfilesTests {
         precondition(restored.active.tuning(for: .qwenDesignRussian) == tuned)
         let transferred = try GameTransfer.export(restored.active, library: restored.characters, full: true).encode()
         guard case .fullProfile(let shared) = try GameTransfer.decode(transferred) else { preconditionFailure() }
+        precondition(shared.roster.characters.first { $0.id == actor.id }?.tuning(for: .qwenDesignRussian) == personal)
+        let pack = try GameTransfer.export(restored.active, library: restored.characters, full: false).encode()
+        guard case .characterPack(let sharedCast) = try GameTransfer.decode(pack) else { preconditionFailure() }
+        precondition(sharedCast.characters.first { $0.label == actor.label }?.entry.tuning(for: .qwenDesignRussian) == personal)
         precondition(shared.profile.missingRecordingModel == .voxcpm2)
         precondition(shared.profile.tuning(for: .qwenDesignRussian) == tuned)
         precondition(restored.profiles.first { $0.id == other.id }?.settings.backgroundVolume == 0.37)

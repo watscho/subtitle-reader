@@ -4,7 +4,7 @@ struct VoiceSelectionMenu<Value: Hashable, Choices: View>: View {
     let title: String
     let selectedTitle: String
     let selection: Binding<Value>
-    var labelWidth: CGFloat = 240
+    var labelWidth: CGFloat? = 240
     @ViewBuilder let choices: () -> Choices
 
     var body: some View {
@@ -14,7 +14,7 @@ struct VoiceSelectionMenu<Value: Hashable, Choices: View>: View {
         } label: {
             Text(selectedTitle)
                 .lineLimit(1)
-                .frame(width: labelWidth, alignment: .leading)
+                .frame(minWidth: labelWidth ?? 46, maxWidth: labelWidth ?? .infinity, alignment: .leading)
         }
         .accessibilityLabel(title)
         .accessibilityValue(selectedTitle)
