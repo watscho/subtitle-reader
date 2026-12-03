@@ -65,13 +65,18 @@ struct DialogueLibraryUICheck {
                                  "Mac с чипом Apple (arm64) и macOS 15.0 или новее.")) != nil
         }
         show(ReaderVoiceGroup(reader: reader), in: window)
-        try await waitFor("both language rows inside the main voice group") {
-            let heading = ui.text("Subtitle voices", "Голоса субтитров")
-            guard let headingElement = named(heading), attribute(headingElement, "AXRole") as? String == "AXHeading" else { return false }
-            return [ui.text("Russian voice", "Русский голос"), ui.text("English voice", "Английский голос"),
-                    ui.text("Test Russian voice", "Проверить русский голос"), ui.text("Test English voice", "Проверить английский голос"),
-                    ui.text("Import Russian voice", "Добавить русский голос"), ui.text("Import English voice", "Добавить английский голос")]
-                    .allSatisfy { named($0) != nil }
+        for language in [ui, ui == .english ? AppLanguage.russian : .english, ui] {
+            reader.setInterfaceLanguage(language)
+            try await waitFor("only the active language has voice controls") {
+                let heading = language.text("Subtitle voices", "Голоса субтитров")
+                guard let headingElement = named(heading), attribute(headingElement, "AXRole") as? String == "AXHeading" else { return false }
+                return [language.text("English voice", "Русский голос"),
+                        language.text("Test English voice", "Проверить русский голос"),
+                        language.text("Import English voice", "Добавить русский голос")].allSatisfy { named($0) != nil }
+                    && [language.text("Russian voice", "Английский голос"),
+                        language.text("Test Russian voice", "Проверить английский голос"),
+                        language.text("Import Russian voice", "Добавить английский голос")].allSatisfy { named($0) == nil }
+            }
         }
         show(VStack(alignment: .leading) {
             ReaderVoiceGroup(reader: reader)
@@ -137,18 +142,31 @@ struct DialogueLibraryUICheck {
         try await checkVoiceEditor(ui, reader: reader, voice: voice, root: root)
         try await checkCharacterTuning(ui, reader: reader, voice: voice, defaults: defaults)
         try FileManager.default.removeItem(at: root.appending(path: "requests"))
+        let readyProfiles = ui.text("Ready-made profiles", "Готовые профили")
+        let comingSoon = ui.text("Coming soon", "Скоро")
+        let profileBeforePreview = reader.activeGame.id
+        try await press(readyProfiles)
+        try await waitFor("ready-made profiles preview") { named(comingSoon) != nil }
+        try await press(ui.text("Close", "Закрыть"))
+        try await waitFor("close ready-made profiles") { named(comingSoon) == nil }
+        precondition(reader.activeGame.id == profileBeforePreview)
         let gtaSource = ui.text("GTA VI subtitles on GitHub", "Субтитры GTA VI на GitHub")
+        func hasDownloadHint() -> Bool {
+            named(gtaSource) != nil || elements().contains {
+                (attribute($0, "AXValue") as? String)?.contains("Download ZIP") == true
+            }
+        }
         let gtaImport = ui.text("Import subtitles…", "Импорт субтитров…")
         let oldArchiveImport = ui.text("Import Russian and English…", "Импорт русского и английского…")
         precondition(named(gtaSource) == nil && named(gtaImport) == nil)
         try await press(ui.text("Dialogue library", "Библиотека реплик"))
-        try await waitFor("one subtitle import button, source link and catalogue frame") {
-            named(gtaSource) != nil && named(gtaImport, actionable: true) != nil && named(oldArchiveImport) == nil
+        try await waitFor("subtitle import and catalogue without the GitHub download hint") {
+            !hasDownloadHint() && named(gtaImport, actionable: true) != nil && named(oldArchiveImport) == nil
                 && named(ui.text("Lines", "Список реплик")) != nil
         }
         try await openLibraryTab(ui, history: true)
         try await waitFor("history frame and unified import") {
-            named(ui.text("Lines", "Список реплик")) != nil && named(gtaImport, actionable: true) != nil
+            !hasDownloadHint() && named(ui.text("Lines", "Список реплик")) != nil && named(gtaImport, actionable: true) != nil
         }
         try await press(ui.text("Done", "Готово"))
         try await waitFor { named(gtaImport) == nil }
@@ -358,10 +376,11 @@ struct DialogueLibraryUICheck {
         try await press(ui.text("Save", "Сохранить"))
         try await waitFor("explicitly disabled direction survives save") {
             !GameWorkspace.load(from: defaults).active.tuning(for: speaker).usesAutomaticDirection
-                && named(ui.text("Save", "Сохранить")) == nil
+                && window.attachedSheet == nil && named(ui.text("Save", "Сохранить")) == nil
         }
         let oldTuning = VoiceTuning(pitch: 2, gain: -3, direction: "An existing custom direction.")
         relaunched.setVoiceTuning(oldTuning, for: speaker, profileID: profileID)
+        precondition(relaunched.activeGame.tuning(for: speaker) == oldTuning)
         show(VoiceTuningButton(reader: relaunched, speaker: speaker), in: window)
         let open = ui.text("Voice settings", "Настроить голос")
         let save = ui.text("Save", "Сохранить")
@@ -683,7 +702,7 @@ struct DialogueLibraryUICheck {
         precondition(before == after && reader.cachedPlaybackError == nil)
 
         try await waitFor("history recording import and export actions") {
-            named(ui.text("Import audio file…", "Загрузить аудиофайл…"), actionable: true) != nil
+            named(ui.text("Replace track with file…", "Заменить дорожку файлом…"), actionable: true) != nil
                 && named(ui.text("Export WAV…", "Экспорт в WAV…"), actionable: true) != nil
         }
 
@@ -949,7 +968,7 @@ struct DialogueLibraryUICheck {
         try await waitFor("cached playback finished") { reader.playingTrackKey == nil }
         let afterPlayback = try Data(contentsOf: log)
         precondition(before == afterPlayback && reader.cachedPlaybackError == nil)
-        let upload = ui.text("Import audio file…", "Загрузить аудиофайл…")
+        let upload = ui.text("Replace track with file…", "Заменить дорожку файлом…")
         let export = ui.text("Export WAV…", "Экспорт в WAV…")
         try await press(export)
         var save: NSSavePanel?
@@ -972,11 +991,14 @@ struct DialogueLibraryUICheck {
         try await reader.importAudio(from: recording, for: phrase, replacing: nil, profileID: profileID)
         try await waitFor("imported recording is available beside the generated track") {
             named(ui.text("Imported · Recording.wav", "Из файла · Recording.wav")) != nil
-                && named(ui.text("Replace imported file…", "Заменить загруженный файл…"), actionable: true) != nil
+                && named(upload, actionable: true) != nil
         }
         let imported = try store.tracks(for: phrase).first { $0.isImported }!
         try await reader.deleteCachedAudio(imported, for: phrase, profileID: profileID)
-        try await waitFor("remove only the imported copy") { named(upload, actionable: true) != nil }
+        try await waitFor("remove only the imported copy") {
+            named(ui.text("Imported · Recording.wav", "Из файла · Recording.wav")) == nil
+                && named(upload, actionable: true) != nil
+        }
         try await press(ui.text("Regenerate…", "Пересоздать…"))
         try await waitFor("per-track voice model and settings") {
             named(ui.text("Model and voice", "Модель и голос")) != nil && named(ui.text("Pitch", "Высота")) != nil

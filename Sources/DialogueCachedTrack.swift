@@ -226,6 +226,20 @@ extension DialogueStore {
                             [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importRoute)], Self.readTrack).first
     }
 
+    /// A transferred recording can play without a local model. Never guess between alternate takes.
+    func soleFullRecording(for text: String, language: AppLanguage, characterID: String?) throws -> DialogueCachedTrack? {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let tracks = try db.query("""
+            SELECT \(Self.trackColumns) FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.route_key<>?
+              AND (json_extract(t.tuning,'$.characterID') IS NULL OR json_extract(t.tuning,'$.characterID')=?)
+            LIMIT 2
+            """, [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importRoute), .optional(characterID)], Self.readTrack)
+        guard tracks.count == 1, let track = tracks.first,
+              track.spokenText.split(whereSeparator: \.isWhitespace) == text.split(whereSeparator: \.isWhitespace)
+        else { return nil }
+        return track
+    }
+
     func customTracks(forOriginalSpeaker id: String, language: AppLanguage) throws -> [DialogueCachedTrack] {
         let db = try DialogueDatabase(file.path, readOnly: true)
         return try db.query("SELECT " + Self.trackColumns + """
@@ -316,9 +330,15 @@ extension DialogueStore {
                 }
             }
             if let old {
-                guard old.routeKey == track.routeKey, old.catalogueText.utf8.elementsEqual(track.catalogueText.utf8),
-                      old.speaker.language == track.speaker.language, old.spokenText == track.spokenText,
-                      old.originalSpeakerID == track.originalSpeakerID else { throw Self.trackChanged }
+                guard old.catalogueText.utf8.elementsEqual(track.catalogueText.utf8),
+                      old.speaker.language == track.speaker.language else { throw Self.trackChanged }
+                if track.isImported && !old.isImported {
+                    // Changing routes must not displace another import or lose the old row on conflict.
+                    guard phrase != nil, try Self.currentTrack(track, in: db) == nil else { throw Self.trackChanged }
+                } else {
+                    guard old.routeKey == track.routeKey, old.spokenText == track.spokenText,
+                          old.originalSpeakerID == track.originalSpeakerID else { throw Self.trackChanged }
+                }
                 guard try Self.currentTrack(old, in: db) == old else { throw Self.trackChanged }
                 if old == track { return false }
                 try db.run("DELETE FROM cached_tracks AS t WHERE " + Self.trackRoute, Self.routeValues(old))
@@ -350,6 +370,65 @@ extension DialogueStore {
             }
             guard try Self.currentTrack(track, in: db) == track else { throw Self.trackChanged }
             try db.run("DELETE FROM cached_tracks AS t WHERE " + Self.trackRoute, Self.routeValues(track))
+        }
+    }
+}
+
+struct RecordingConflict: Identifiable, Sendable {
+    struct ID: Hashable, Sendable {
+        let language: AppLanguage
+        let text: String
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.language == rhs.language && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+        }
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(language)
+            hasher.combine(text)
+        }
+    }
+    let id: ID
+    let local: [DialogueCachedTrack]
+    let incoming: [DialogueCachedTrack]
+}
+
+extension DialogueStore {
+    static func recordingConflicts(local: URL, package: URL) throws -> [RecordingConflict] {
+        let database = local.appending(path: filename)
+        guard FileManager.default.fileExists(atPath: database.path) else { return [] }
+        let db = try DialogueDatabase(database.path, readOnly: true)
+        try db.run("ATTACH DATABASE ? AS incoming", [.text(package.appending(path: filename).path)])
+        guard try !db.query("SELECT 1 FROM main.sqlite_schema WHERE name='cached_tracks'", [], { $0.integer(0) }).isEmpty,
+              try !db.query("SELECT 1 FROM incoming.sqlite_schema WHERE name='cached_tracks'", [], { $0.integer(0) }).isEmpty
+        else { return [] }
+        return try db.transaction(write: false) {
+            try recordingConflicts(in: db, audio: local.appending(path: "audio"))
+        }
+    }
+
+    static func recordingConflicts(in db: DialogueDatabase, audio: URL) throws -> [RecordingConflict] {
+        func tracks(_ table: String, matching other: String) throws -> [DialogueCachedTrack] {
+            try db.query("SELECT " + trackColumns + " FROM " + table + " t WHERE EXISTS(SELECT 1 FROM " + other +
+                         " o WHERE o.language=t.language AND o.catalogue_text=t.catalogue_text) ORDER BY t.language,t.catalogue_text,t.route_key") {
+                try Task.checkCancellation()
+                return try readTrack($0)
+            }
+        }
+        func key(_ track: DialogueCachedTrack) -> RecordingConflict.ID {
+            .init(language: track.speaker.language, text: track.catalogueText)
+        }
+        let local = try tracks("main.cached_tracks", matching: "incoming.cached_tracks").filter {
+            FileManager.default.fileExists(atPath: audio.appending(path: $0.key + ".pcm").path)
+        }
+        guard !local.isEmpty else { return [] }
+        let incoming = try tracks("incoming.cached_tracks", matching: "main.cached_tracks")
+        let groups = Dictionary(grouping: local, by: key)
+        let imported = Dictionary(grouping: incoming, by: key)
+        var seen = Set<RecordingConflict.ID>()
+        return local.compactMap {
+            let id = key($0)
+            guard seen.insert(id).inserted, let ours = groups[id], let theirs = imported[id] else { return nil }
+            return RecordingConflict(id: id, local: ours, incoming: theirs)
         }
     }
 }

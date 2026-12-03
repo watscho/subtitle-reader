@@ -96,6 +96,7 @@ final class VoiceProcess {
 
     private var process: Process?
     private var processRuntime: URL?
+    private var loadedSileroLanguages = Set<AppLanguage>()
     private var input: FileHandle?
     private var output: FileHandle?
     private var pending: (id: UUID, progress: ((StartupPhase) -> Void)?, receive: (Event, @escaping () -> Void) -> Void)?
@@ -144,7 +145,10 @@ final class VoiceProcess {
     }
 
     private static func isCompletePack(at runtime: URL, backend: VoiceBackend) -> Bool {
-        AppLanguage.allCases.allSatisfy { hasRuntime(at: runtime, backend: backend, language: $0) }
+        if backend == .silero && FileManager.default.fileExists(atPath: runtime.appendingPathComponent(".single-language").path) {
+            return AppLanguage.allCases.contains { hasRuntime(at: runtime, backend: backend, language: $0) }
+        }
+        return AppLanguage.allCases.allSatisfy { hasRuntime(at: runtime, backend: backend, language: $0) }
     }
 
     private static func hasRuntime(at runtime: URL, backend: VoiceBackend, language: AppLanguage) -> Bool {
@@ -234,7 +238,8 @@ final class VoiceProcess {
 
     func prewarm() {
         let runtime = runtime
-        if process?.isRunning == true, processRuntime == runtime || isGenerating { return }
+        let languages = backend == .silero ? Set(availableSpeakers.map(\.language)) : []
+        if process?.isRunning == true, (processRuntime == runtime && languages == loadedSileroLanguages) || isGenerating { return }
         guard !availableSpeakers.isEmpty, let script else { return }
         closeProcess()
 
@@ -263,6 +268,7 @@ final class VoiceProcess {
             try process.run()
             self.process = process
             processRuntime = runtime
+            loadedSileroLanguages = languages
             self.input = input.fileHandleForWriting
             self.output = outputHandle
             readOutput(outputHandle, from: process)

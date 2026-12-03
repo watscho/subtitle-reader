@@ -8,7 +8,7 @@ root="${2:-}"
 operation="${3:-install}"
 if [[ -z "$root" || ( "$backend" != silero && "$backend" != kokoro && "$backend" != qwen \
       && "$backend" != qwen-design && "$backend" != voxcpm2 && "$backend" != fish-s2-pro && "$backend" != piper ) \
-      || ( "$operation" != install && "$operation" != --remove ) \
+      || ( "$operation" != install && "$operation" != --remove && ! ( "$backend" == silero && ( "$operation" == install-ru || "$operation" == install-en ) ) ) \
       || ( "$operation" == --remove && "$backend" == piper ) ]]; then
     echo "Usage: $0 silero|kokoro|qwen|qwen-design|voxcpm2|fish-s2-pro|piper /path/to/voice-models [--remove (except Piper)]" >&2
     exit 64
@@ -39,7 +39,11 @@ phase() {
 download_percent() { phase "download $1"; }
 
 if [[ "$backend" == silero ]]; then
-    required=(v5_6_ru.pt v3_en.pt)
+    case "$operation" in
+        install-ru) required=(v5_6_ru.pt) ;;
+        install-en) required=(v3_en.pt) ;;
+        *) required=(v5_6_ru.pt v3_en.pt) ;;
+    esac
 elif [[ "$backend" == kokoro ]]; then
     required=(kokoro-v1.0.int8.onnx voices-v1.0.bin)
 elif [[ "$backend" == piper ]]; then
@@ -60,7 +64,9 @@ complete() {
     done
 }
 
-if complete "$destination"; then exit 0; fi
+if complete "$destination"; then
+    if [[ "$backend" != silero || "$operation" == install || -f "$destination/.single-language" || ( -s "$destination/v5_6_ru.pt" && -s "$destination/v3_en.pt" ) ]]; then exit 0; fi
+fi
 staging="$root/.$backend.download"
 mkdir -p "$staging"
 bootstrap="$(mktemp -d "$root/.$backend.setup.XXXXXX")"
@@ -101,7 +107,43 @@ checksum_matches() {
     [[ "$(/usr/bin/shasum -a 256 "$1" | /usr/bin/cut -d ' ' -f 1)" == "$2" ]]
 }
 
+silero_weights() {
+    local folder="$1" upstream='https://models.silero.ai/models/tts'
+    local ru_size=147664410 en_size=57194546
+    if [[ "$operation" == install-en ]]; then ru_size=0; fi
+    if [[ "$operation" == install-ru ]]; then en_size=0; fi
+    local total=$((ru_size + en_size))
+    if (( ru_size )); then
+        download_verified "$upstream/ru/v5_6_ru.pt" "$folder/v5_6_ru.pt" \
+            04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e "$ru_size" 0 "$total"
+    fi
+    if (( en_size )); then
+        download_verified "$upstream/en/v3_en.pt" "$folder/v3_en.pt" \
+            02b71034d9f13bc4001195017bac9db1c6bb6115e03fea52983e8abcff13b665 "$en_size" "$ru_size" "$total"
+    fi
+    download_percent 100
+}
+
+verify_single() {
+    # Normal startup loads and synthesizes a warm-up for the sole model in this folder.
+    "$1" -I -B "$resources/silero_worker.py" "$2" </dev/null | grep -q '"ready":true'
+}
+
 phase preparing
+if [[ "$backend" == silero && -f "$destination/.single-language" && -x "$destination/venv/bin/python" ]]; then
+    # Reuse PyTorch when adding the second language. Publish only a verified model.
+    if [[ -s "$destination/v5_6_ru.pt" ]]; then operation=install-en
+    elif [[ -s "$destination/v3_en.pt" ]]; then operation=install-ru
+    fi
+    if [[ "$operation" != install ]]; then
+        phase weights
+        silero_weights "$bootstrap"
+        phase verifying
+        verify_single "$destination/venv/bin/python" "$bootstrap"
+        mv -f "$bootstrap"/*.pt "$destination/"
+        exit 0
+    fi
+fi
 archive="$bootstrap/uv.tar.gz"
 download_verified 'https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-apple-darwin.tar.gz' \
     "$archive" 743f85035a1996ecb350659e01cd9faea9709829be09b1b4b03c73eaf3c9cd73
@@ -118,15 +160,7 @@ phase dependencies
 if [[ "$backend" == silero ]]; then
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'torch==2.15.0'
     phase weights
-    upstream='https://models.silero.ai/models/tts'
-    russian_size=147664410
-    english_size=57194546
-    total=$((russian_size + english_size))
-    download_verified "$upstream/ru/v5_6_ru.pt" "$staging/v5_6_ru.pt" \
-        04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e "$russian_size" 0 "$total"
-    download_verified "$upstream/en/v3_en.pt" "$staging/v3_en.pt" \
-        02b71034d9f13bc4001195017bac9db1c6bb6115e03fea52983e8abcff13b665 "$english_size" "$russian_size" "$total"
-    download_percent 100
+    silero_weights "$staging"
 elif [[ "$backend" == kokoro ]]; then
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'kokoro-onnx==0.6.1'
     phase weights
@@ -220,7 +254,14 @@ fi
 phase verifying
 complete "$staging"
 if [[ "$backend" == silero ]]; then
-    "$python" -I -B "$resources/silero_worker.py" "$staging" --verify </dev/null >/dev/null
+    if [[ "$operation" == install ]]; then
+        "$python" -I -B "$resources/silero_worker.py" "$staging" --verify </dev/null >/dev/null
+    else
+        # A cancelled bilingual download may have left a second, unverified model.
+        if [[ "$operation" == install-ru ]]; then rm -f "$staging/v3_en.pt"; else rm -f "$staging/v5_6_ru.pt"; fi
+        verify_single "$python" "$staging"
+        touch "$staging/.single-language"
+    fi
 elif [[ "$backend" != piper ]]; then
     "$python" -I -B "$resources/experimental_worker.py" "$staging" "$backend" </dev/null >/dev/null
 fi

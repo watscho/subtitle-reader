@@ -24,6 +24,12 @@ enum SubtitleTextSelector {
         options: .caseInsensitive
     )
 
+    // In chase footage the cropped plate can be just "99V". Vision also inserts
+    // spaces and stray marks between the groups on a full plate ("CW6 $ 75D").
+    private static let gamePlatePattern = try! NSRegularExpression(
+        pattern: #"^(?:[0-9]{2,4}[A-Z]|(?:[A-Z]{1,3}[0-9]|[0-9][A-Z]{1,3})[0-9 .%$-]{0,8}[0-9]{1,3}[A-Z])$"#
+    )
+
     private static let inkCoverage = 0.055...0.72
 
     static func recognize(from observations: [Observation], frameSize: CGSize,
@@ -44,7 +50,7 @@ enum SubtitleTextSelector {
             let height = line.bounds.height * frameSize.height
             return height >= minHeight && (width >= height || line.text.filter(\.isLetter).count <= 2)
                 && line.text.contains(where: \.isLetter)
-                && !isPlate(line.text)
+                && !isPlate(line.text, game: detectSpeakers)
                 && hasSubtitleInk(line, width: width, height: height, isSigned: isSigned(line.text))
         }
         let anchors = candidates.filter { line in
@@ -96,7 +102,7 @@ enum SubtitleTextSelector {
             let tail = observations.filter { line in
                 guard let ink = line.inkFraction, (0.004..<inkCoverage.lowerBound).contains(ink),
                       line.confidence >= 0.5, (3...7).contains(line.text.filter(\.isLetter).count),
-                      line.text.last?.isPunctuation == true, !isPlate(line.text) else { return false }
+                      line.text.last?.isPunctuation == true, !isPlate(line.text, game: detectSpeakers) else { return false }
                 let distance = bottom.bounds.midY - line.bounds.midY
                 return distance > 0 && distance <= bottom.bounds.height * 1.8
                     && abs(bottom.bounds.midX - line.bounds.midX) < 0.035 && adjacent(line, to: bottom)
@@ -204,8 +210,11 @@ enum SubtitleTextSelector {
         return neighbors.sorted { $0.bounds.minX < $1.bounds.minX }
     }
 
-    private static func isPlate(_ text: String) -> Bool {
+    static func isPlate(_ text: String, game: Bool) -> Bool {
+        guard text.utf8.contains(where: { (48...57).contains($0) }) else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return platePattern.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)) != nil
+        let range = NSRange(trimmed.startIndex..., in: trimmed)
+        return platePattern.firstMatch(in: trimmed, range: range) != nil
+            || (game && gamePlatePattern.firstMatch(in: trimmed, range: range) != nil)
     }
 }

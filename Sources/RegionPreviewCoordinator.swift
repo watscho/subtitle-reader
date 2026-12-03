@@ -81,5 +81,5 @@ final class ScreenRegionPreview: RegionPreviewStream {
     }
 
     func start() async throws { try await stream.startCapture() }
-    func stop() async { try? await stream.stopCapture() }
+    func stop() async { capture.stopRecognition(); try? await stream.stopCapture() }
 }

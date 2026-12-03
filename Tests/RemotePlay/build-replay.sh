@@ -41,4 +41,5 @@ if [[ "$tag" == v1.4.0 ]]; then
 else
     swiftc -D RELEASE_BASELINE -O -module-cache-path "$target/modules" "${old[@]}" Tests/RemotePlay/Replay.swift -o "$target/baseline"
 fi
-swiftc -O -module-cache-path "$target/modules" "${new[@]}" Sources/RemotePlayFrames.swift Tests/RemotePlay/Replay.swift -o "$target/candidate"
+swiftc -parse-as-library -O Sources/OCRWire.swift OCR/ReaderOCR.swift -o "$target/ReaderOCR"
+swiftc -O -module-cache-path "$target/modules" Sources/OCRWire.swift Sources/OCRWorker.swift "${new[@]}" Sources/RemotePlayFrames.swift Tests/RemotePlay/Replay.swift -o "$target/candidate"

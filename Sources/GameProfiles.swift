@@ -101,6 +101,15 @@ struct GameProfile: Codable, Identifiable {
         set { missingRecordingModelID = newValue?.rawValue }
     }
 
+    mutating func adoptReadingSettings(from other: GameProfile) {
+        settings = other.settings
+        mode = other.mode
+        prioritizeCast = other.prioritizeCast
+        voiceTunings = other.voiceTunings
+        missingRecordingModelID = other.missingRecordingModelID
+        rule = other.rule
+    }
+
     func tuning(for speaker: SubtitleSpeaker) -> VoiceTuning {
         guard let tuning = voiceTunings?[speaker.rawValue], tuning.isValid else { return VoiceTuning() }
         return tuning
@@ -210,6 +219,16 @@ struct GameWorkspace: Codable {
         activeID = id
         characters.selectProfile(profile.rosterKey)
         characters.setRecognitionPreset(profile.recognitionPreset, for: profile.rosterKey)
+    }
+
+    mutating func applyImportedSettings(_ source: GameProfile, to id: UUID, reading: Bool, screen: Bool) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        if reading { profiles[index].adoptReadingSettings(from: source) }
+        if screen, let capture = source.capture {
+            profiles[index].capture = capture
+            profiles[index].remotePlay = source.remotePlay
+            profiles[index].requiresSourceConfirmation = true
+        }
     }
 
     mutating func removeInactiveProfile(_ id: UUID) {

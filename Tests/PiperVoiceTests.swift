@@ -29,7 +29,7 @@ struct PiperVoiceTests {
         settings.select(source.voice.speaker)
         settings.save(to: defaults)
         precondition(VoiceSettings.load(from: defaults, importedSpeakers: [source.voice.speaker]) == settings)
-        precondition(VoiceSettings.load(from: defaults).speaker(for: .russian) == .kseniya)
+        precondition(VoiceSettings.load(from: defaults).speaker(for: .russian) == .voxFemaleRU)
         print("Piper language validation, voice identity, and persisted selection passed.")
     }
 }

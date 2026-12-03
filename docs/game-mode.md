@@ -2,7 +2,7 @@
 
 1. Enable subtitles and speaker names in the game. Choose **Game** mode in Subtitle Reader.
 2. With PS Remote Play, select its window and wait for dialogue in the preview. Draw a capture region that includes speaker names and all rows of overlapping subtitles.
-3. Open **Characters…**, select your profile, and set the default male and female voices. **EN / RU** in either window changes the interface and the character roster together.
+3. Open **Characters…**, select your profile, and set the default male and female voices. **EN / RU** in either window changes the interface, the single voice row in the main window and the character roster together. Both default menus and each character card offer all installed voices for that language. **Auto** prefers a matching VoxCPM2 voice, then VoiceDesign. Explicit profile and character assignments take priority.
 
 Subtitle Reader adds confirmed speaker names to **New**. Approve a character to keep the entry in **Approved**, or select an installed voice in that row. **Ignore** moves an incorrect OCR label to **Ignored names** and reads its lines with the regular reader voice. **Restore name** returns it to **New**. Use **Muted** to skip a character’s lines.
 
@@ -16,7 +16,7 @@ In Game mode, **Ready** means recognition has finished preparing and a voice is 
 
 ## GTA VI starter cast
 
-GTA VI is selected on first launch in Game mode with **PS Remote Play OCR** and **Prioritize character dialogue** enabled. In **Characters… → Dialogue library**, follow **GTA VI subtitles on GitHub** and use **Code → Download ZIP**. Then select **Import subtitles…** and choose the ZIP or a folder containing `en-US.tsv` and `ru-RU.tsv`. Both languages and the speaker names are imported into the selected profile. The dump is credited to CyberLeek. [Subtitle source](https://github.com/psviethoa/gta6-text-lang)
+GTA VI is selected on first launch in Game mode with **PS Remote Play OCR** and **Prioritize character dialogue** enabled. Open a prepared `.srpack` file if you have one. For a local subtitle archive, use **Characters… → Dialogue library → Import subtitles…** and choose the ZIP or a folder containing `en-US.tsv` and `ru-RU.tsv`. Both languages and the speaker names are imported into the selected profile. The dump is credited to CyberLeek. [Subtitle source](https://github.com/psviethoa/gta6-text-lang)
 
 Open **Dialogue library** to browse the indexed subtitles. Choose a capture source and subtitle area on your Mac. You can add more dialogue sources through **Dialogue library → Import subtitles…**. Session history and generated audio are stored locally as you play.
 
@@ -30,9 +30,9 @@ In **Characters**, the automatic gender estimate uses the local name dictionary.
 
 ## Share a character pack or a profile
 
-Open **Characters… → Transfer** to export or import a JSON file. A character pack includes names, aliases, routing decisions, voice references and the speaker format. It omits sample dialogue and capture settings. Import it into an existing profile, review new names, and resolve any conflicting aliases. Existing local decisions take precedence. You can choose whether to adopt the pack’s speaker format.
+Open **Characters… → Transfer** to share a character pack as JSON or a [profile with audio](dialogue-library.md#transfer) as a single `.srpack` file. A character pack includes names, aliases, routing decisions, voice references and the speaker format. It omits sample dialogue and capture settings. Choose a new or existing profile, review new names and resolve any conflicting aliases. Existing local decisions take precedence. You can choose whether to adopt the pack’s speaker format.
 
-A full profile includes game settings, capture and the roster. Import creates a separate copy. Confirm its source on this Mac before reading. Missing voice references remain saved, and an installed voice of the same language can read until you pick a replacement or install the desired voice.
+Profile export selects characters and recorded lines by default. Use **Select all** to include the entire dialogue catalogue, capture settings and OCR history. Choose which parts to import into a new or existing profile. Existing profiles retain their reading and capture settings unless you select those options. For matching language and text, **Compare recordings** plays both versions. Keep local takes by default or select incoming audio per line or for all matches. Confirm any imported source on this Mac before reading. Missing voice references remain saved, and an installed voice of the same language can read until you pick a replacement or install the desired voice.
 
 ## Combine duplicate names
 
@@ -58,7 +58,7 @@ Drag an edge or corner of the **Characters** window to see more entries. Search 
 
 **Background voice volume** is relative to the main voice level and starts at **25%**. At **0%**, Subtitle Reader skips new background lines, removes waiting background lines, and stops a background line already playing. The reset arrow restores **25%** for the selected profile.
 
-**Prioritize character dialogue** is on by default for GTA VI. The reader finishes the current line. When waiting dialogue would delay a GTA cast member or an explicitly foreground character beyond about three seconds, it keeps the most recent preceding lines that can fit. Objectives keep their places. An L2 match brings an NPC to foreground volume for that exchange. With ordinary spacing the queue reads the conversation in order. With priority off, Game mode can still trim stale dialogue to catch up. Hover over or click **¡** beside the checkbox for an explanation in the current interface language.
+**Prioritize character dialogue** is on by default for GTA VI. The reader finishes the current line. When waiting dialogue would delay a GTA cast member or an explicitly foreground character beyond about three seconds, it keeps the most recent preceding lines that can fit. Objectives keep their places. An L2 match brings an NPC to foreground volume for that exchange. With ordinary spacing the queue reads the conversation in order. With priority off, Game mode can still trim stale dialogue to catch up. Hover over or click the **ⓘ** button beside the checkbox for an explanation in the current interface language.
 
 When **PS Remote Play OCR** is enabled, the active capture samples at 8 Hz. See the [capture timings](remote-play-audio.md#window-capture-with-speech-at-5-and-8-hz) and [NPC replay results](npc-dialogue-audio.md) for the recording setup and trade-offs.
 

@@ -3,15 +3,14 @@ import CoreMedia
 import CoreText
 import OSLog
 import ScreenCaptureKit
-import Vision
+import CoreVideo
 
 // Stream image state is protected by imageLock. The live OCR request, history, and gate
 // are confined to recognitionQueue.
 final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    // The prepared request is handed off once to the live capture's serial queue.
+    // The prepared helper is handed off once to the live capture's serial queue.
     struct PreparedRecognition: @unchecked Sendable {
-        fileprivate let request: VNRecognizeTextRequest
-        let size: CGSize
+        fileprivate let worker: OCRWorker
     }
 
     private static let timing = Logger(subsystem: "local.subtitlesreader.reader", category: "OCRTiming")
@@ -31,13 +30,14 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     private(set) var visionMS = 0.0
     private(set) var visionPasses = 0
     private(set) var usedRemoteRetry = false
-    private let request: VNRecognizeTextRequest
-    private let retryRequest = VNRecognizeTextRequest()
+    private let worker: OCRWorker
     private var orientation = SubtitleOrientation()
     private var detectSpeakers: Bool
     private let characterProfile: String
     private var gate: SubtitleGate
     private var consecutiveErrors = 0
+    private var retryAfter = -Double.infinity
+    private let onRecovery: (@Sendable (Bool) -> Void)?
     private var latestImage: (pixels: CVPixelBuffer, content: CGRect?, at: TimeInterval, generation: UInt64)?
     private var lastPreview: String?
     private var timer: DispatchSourceTimer?
@@ -52,6 +52,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
          detectSpeakers: Bool = false, characterProfile: String = "GTA VI",
          characterAliases: CharacterAliases = [:], remotePlay: Bool = false, speakerRule: SpeakerRule = .init(),
          recognitionPreset: String? = nil, preparedRecognition: PreparedRecognition? = nil,
+         onRecovery: (@Sendable (Bool) -> Void)? = nil,
          onFrame: @escaping @Sendable (SubtitleFrame, TimeInterval) -> Void,
          onFailure: @escaping @Sendable (BilingualText) -> Void,
          onPreview: (@Sendable (String) -> Void)? = nil) throws {
@@ -63,36 +64,17 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         self.onFrame = onFrame
         self.onFailure = onFailure
         self.onPreview = onPreview
+        self.onRecovery = onRecovery
         self.windowRegion = windowRegion
         self.npcRegion = npcRegion
-        self.request = try preparedRecognition?.request ?? Self.makeRecognitionRequest()
+        self.worker = preparedRecognition?.worker ?? OCRWorker()
         super.init()
-        retryRequest.recognitionLevel = .accurate
-        retryRequest.usesLanguageCorrection = true
         let timer = DispatchSource.makeTimerSource(queue: recognitionQueue)
         let interval = remotePlay && onPreview == nil ? 125 : 200
         timer.schedule(deadline: .now(), repeating: .milliseconds(interval), leeway: .milliseconds(20))
         timer.setEventHandler { [weak self] in self?.sampleSubtitle() }
         self.timer = timer
         timer.resume()
-    }
-
-    private static func makeRecognitionRequest() throws -> VNRecognizeTextRequest {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        let languages = try request.supportedRecognitionLanguages()
-        request.recognitionLanguages = ["en-US", "ru-RU"].compactMap { preferred in
-            let code = preferred.prefix(2)
-            return languages.first(where: { $0 == preferred })
-                ?? languages.first(where: { $0 == code || $0.hasPrefix(code + "-") })
-        }
-        guard request.recognitionLanguages.count == 2 else {
-            throw BilingualText("This version of macOS cannot recognize both subtitle languages.",
-                                "Эта версия macOS не распознаёт оба языка субтитров.")
-        }
-        request.automaticallyDetectsLanguage = true
-        request.usesLanguageCorrection = true
-        return request
     }
 
     func setSpeakerDetection(_ enabled: Bool) {
@@ -108,41 +90,50 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         recognitionQueue.async { self.gate.updateCharacterAliases(aliases) }
     }
 
-    deinit {
+    func stopRecognition() {
         timer?.cancel()
+        worker.close()
     }
+
+    deinit { stopRecognition() }
 
     /// Exercise Vision with both subtitle alphabets before releasing the live stream.
     /// The sample never enters the subtitle gate or preview.
     static func prepareRecognition(size: CGSize) async -> PreparedRecognition? {
-        await withCheckedContinuation { (done: CheckedContinuation<PreparedRecognition?, Never>) in
-            preparationQueue.async {
-                guard let image = preparationImage(size: size) else {
-                    done.resume(returning: nil)
-                    return
-                }
-                let start = ProcessInfo.processInfo.systemUptime
-                do {
-                    let request = try makeRecognitionRequest()
-                    try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-                    let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
-                    timing.info("Vision prepared in \(ms, privacy: .public) ms")
-                    done.resume(returning: PreparedRecognition(request: request, size: size))
-                } catch {
-                    timing.warning("Vision preparation failed: \(error.localizedDescription, privacy: .public)")
-                    done.resume(returning: nil)
+        let worker = OCRWorker()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                preparationQueue.async {
+                    guard let image = preparationImage(size: size) else {
+                        done.resume(returning: nil)
+                        return
+                    }
+                    let start = ProcessInfo.processInfo.systemUptime
+                    do {
+                        _ = try worker.perform(image)
+                        let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                        timing.info("Vision prepared in \(ms, privacy: .public) ms")
+                        done.resume(returning: PreparedRecognition(worker: worker))
+                    } catch {
+                        timing.warning("Vision preparation failed: \(error.localizedDescription, privacy: .public)")
+                        done.resume(returning: nil)
+                    }
                 }
             }
-        }
+        } onCancel: { worker.close() }
     }
 
-    private static func preparationImage(size: CGSize) -> CGImage? {
+    private static func preparationImage(size: CGSize) -> CVPixelBuffer? {
         guard size.width.isFinite, size.height.isFinite,
               size.width >= 32, size.height >= 12, size.width * size.height <= 6_000_000 else { return nil }
         let width = Int(size.width), height = Int(size.height)
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
+        var buffer: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess,
+              let buffer, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
         context.setFillColor(CGColor(gray: 0.1, alpha: 1))
         context.fill(CGRect(origin: .zero, size: size))
         let caption = "Готово. Всё хорошо? Ready to play."
@@ -155,7 +146,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         let textWidth = CTLineGetTypographicBounds(line, nil, nil, nil)
         context.textPosition = CGPoint(x: max(0, (size.width - textWidth) / 2), y: (size.height - CTFontGetSize(font)) / 2)
         CTLineDraw(line, context)
-        return context.makeImage()
+        return buffer
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
@@ -203,6 +194,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     }
 
     private func sampleSubtitle() {
+        guard ProcessInfo.processInfo.systemUptime >= retryAfter else { return }
         let pending = imageLock.withLock {
             defer { latestImage = nil }
             return latestImage
@@ -237,7 +229,6 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                 resetHistory()
                 return
             }
-            consecutiveErrors = 0
             if let onPreview {
                 let text = recognized?.line.text ?? ""
                 if lastPreview != text {
@@ -260,25 +251,31 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                 gate = nextGate
                 publish(frame, at: observedAt)
             }
+            if consecutiveErrors > 0 { onRecovery?(false) }
+            consecutiveErrors = 0
+        } catch let permanent as BilingualText {
+            timer?.cancel()
+            onFailure(permanent)
         } catch {
+            resetHistory()
             publish(SubtitleFrame(hasDialogue: nil), at: observedAt)
             consecutiveErrors += 1
-            if consecutiveErrors == 3 {
-                onFailure(BilingualText("Text recognition stopped. \(error.localizedDescription)",
-                                        "Распознавание остановлено. \(error.localizedDescription)"))
+            if consecutiveErrors == 1 { onRecovery?(true) }
+            let delay = min(8, 1 << min(consecutiveErrors - 1, 3))
+            retryAfter = ProcessInfo.processInfo.systemUptime + Double(delay)
+            Self.timing.warning("OCR failed. Retrying in \(delay, privacy: .public) s: \(error.localizedDescription, privacy: .public)")
+            imageLock.withLock {
+                if generation == image.generation && !lastSuspended && latestImage == nil { latestImage = image }
             }
         }
     }
 
     func recognizeNPCName(in crop: CVPixelBuffer) -> String? {
-        let handler = VNImageRequestHandler(cvPixelBuffer: crop, orientation: orientation.mirrored ? .upMirrored : .up)
-        guard (try? perform(request, with: handler)) != nil else { return nil }
+        guard let rows = try? perform(crop, mirrored: orientation.mirrored) else { return nil }
         // The target name is on the bottom row under any action prompts included in the selection.
-        // Ignore the button if Vision returns it as a separate observation.
-        let names = (request.results ?? []).compactMap { observation -> (name: String, bounds: CGRect)? in
-            guard let text = observation.topCandidates(1).first?.string else { return nil }
-            let name = SubtitleGate.npcLabel(text)
-            return name.contains(where: \.isLetter) ? (name, observation.boundingBox) : nil
+        let names = rows.compactMap { observation -> (name: String, bounds: CGRect)? in
+            let name = SubtitleGate.npcLabel(observation.text)
+            return name.contains(where: \.isLetter) ? (name, observation.bounds) : nil
         }
         guard let bottom = names.min(by: { $0.bounds.midY < $1.bounds.midY }) else { return nil }
         return names.filter { $0.bounds.minY <= bottom.bounds.midY && $0.bounds.maxY >= bottom.bounds.midY }
@@ -321,7 +318,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         let primary = try recognition(in: pixels, original: original, mirrored: mirrored)
         let checkMirror = orientation.shouldCheckOpposite(primary: primary)
         guard remotePlay else {
-            let opposite = checkMirror ? try? recognition(in: pixels, original: original, mirrored: !mirrored) : nil
+            let opposite = checkMirror ? try recognition(in: pixels, original: original, mirrored: !mirrored) : nil
             return orientation.select(primary: primary, opposite: opposite)
         }
         let knownOrientation = orientation.hasReliableDirection
@@ -338,11 +335,11 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
            sample?.hasTextEdges == true, timeForRetry,
            let enhanced = remotePlayVariant(original) {
             usedRemoteRetry = true
-            let alternative = try? recognition(in: enhanced, original: original, mirrored: mirrored)
+            let alternative = try recognition(in: enhanced, original: original, mirrored: mirrored)
             let selected = history.select(raw: primary, filtered: alternative, detectSpeakers: detectSpeakers, rule: speakerRule)
             result = orientation.select(primary: selected, opposite: nil)
         } else {
-            let opposite = checkMirror && timeForRetry ? try? recognition(in: pixels, original: original, mirrored: !mirrored) : nil
+            let opposite = checkMirror && timeForRetry ? try recognition(in: pixels, original: original, mirrored: !mirrored) : nil
             result = orientation.select(primary: primary, opposite: opposite)
         }
         history.finish(result)
@@ -380,7 +377,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         return output
     }
 
-    private func perform(_ request: VNRecognizeTextRequest, with handler: VNImageRequestHandler) throws {
+    private func perform(_ pixels: CVPixelBuffer, mirrored: Bool, language: AppLanguage? = nil) throws -> [OCRRow] {
         visionPasses += 1
         let start = ProcessInfo.processInfo.systemUptime
         defer {
@@ -388,40 +385,39 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             visionMS += ms
             if ms >= 500 { Self.timing.info("Vision request took \(Int(ms), privacy: .public) ms") }
         }
-        try handler.perform([request])
+        return try worker.perform(pixels, mirrored: mirrored, language: language)
     }
 
     private func recognition(in pixels: CVPixelBuffer, original: CVPixelBuffer, mirrored: Bool) throws -> SubtitleRecognition? {
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: mirrored ? .upMirrored : .up)
-        try perform(request, with: handler)
-        let results = request.results ?? []
+        let results = try perform(pixels, mirrored: mirrored)
         guard let match = subtitle(from: results, in: original, mirrored: mirrored) else { return nil }
         let line = match.line
 
         // A short lookalike can be assigned to the wrong alphabet by automatic detection.
         guard line.text.count <= 12, !line.text.contains(where: \.isWhitespace),
               let original = results.first(where: {
-                  $0.topCandidates(1).first?.string == line.text && $0.confidence <= 0.5
+                  $0.text == line.text && $0.confidence <= 0.5
               }) else { return match }
 
         let alternative: AppLanguage = line.language == .russian ? .english : .russian
-        retryRequest.recognitionLanguages = [request.recognitionLanguages[alternative == .russian ? 1 : 0]]
-        guard timeForRetry, (try? perform(retryRequest, with: handler)) != nil else { return match }
-        let bounds = original.boundingBox
-        for result in retryRequest.results ?? [] where result.confidence >= 0.9 {
-            let candidateBounds = result.boundingBox
+        guard timeForRetry else { return match }
+        let rows = try perform(pixels, mirrored: mirrored, language: alternative)
+        let bounds = original.bounds
+        for result in rows where result.confidence >= 0.9 {
+            let candidateBounds = result.bounds
             let overlap = bounds.intersection(candidateBounds)
             let area = max(bounds.width * bounds.height, candidateBounds.width * candidateBounds.height)
+            let text = result.text
             guard !overlap.isNull, overlap.width * overlap.height >= area * 0.8,
-                  let text = result.topCandidates(1).first?.string,
                   !text.contains(where: \.isWhitespace),
+                  !SubtitleTextSelector.isPlate(text, game: detectSpeakers),
                   let corrected = SubtitleLine(text: text), corrected.language == alternative else { continue }
             return SubtitleRecognition(line: corrected, confidence: result.confidence, bounds: candidateBounds)
         }
         return match
     }
 
-    private func subtitle(from results: [VNRecognizedTextObservation], in pixels: CVPixelBuffer,
+    private func subtitle(from results: [OCRRow], in pixels: CVPixelBuffer,
                           mirrored: Bool) -> SubtitleRecognition? {
         let width = CVPixelBufferGetWidth(pixels)
         let height = CVPixelBufferGetHeight(pixels)
@@ -432,9 +428,8 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         let base = locked ? CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) : nil
         let stride = CVPixelBufferGetBytesPerRow(pixels)
         let lines = results.compactMap { result -> SubtitleTextSelector.Observation? in
-            guard let candidate = result.topCandidates(1).first else { return nil }
-            let text = candidate.string
-            let rect = result.boundingBox
+            let text = result.text
+            let rect = result.bounds
             let appearance = base.map { bytes in
                 // Vision returns upright bounds, but the pixel buffer still contains the original frame.
                 let pixelRect = mirrored
@@ -444,7 +439,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                                                            width: width, height: height, stride: stride)
             }
             return SubtitleTextSelector.Observation(text: text, bounds: rect, inkFraction: appearance?.inkFraction,
-                                                    confidence: remotePlay ? min(result.confidence, candidate.confidence) : result.confidence,
+                                                    confidence: remotePlay ? min(result.confidence, result.candidateConfidence) : result.confidence,
                                                     hasObjectiveHighlight: appearance?.hasObjectiveHighlight ?? false)
         }
         return SubtitleTextSelector.recognize(from: lines, frameSize: CGSize(width: width, height: height),

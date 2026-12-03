@@ -12,7 +12,7 @@ struct GameCharacter: Codable, Identifiable {
     let id: String
     let label: String
     let language: AppLanguage
-    let example: String
+    var example: String
     var status = Status.pending
     var voiceID: String?
     var playback: Playback?
@@ -447,12 +447,7 @@ struct CharacterLibrary: Codable {
 
     func automaticVoice(_ gender: CharacterGender, language: AppLanguage, available: [SubtitleSpeaker]) -> SubtitleSpeaker? {
         let options = available.lazy.filter { $0.language == language && $0.characterGender == gender }
-        return options.first { $0.backend == .qwenDesign } ?? options.first
-    }
-
-    func voiceOptions(for character: GameCharacter, in game: String, available: [SubtitleSpeaker]) -> [SubtitleSpeaker] {
-        let gender = effectiveGender(character, in: game)
-        return available.filter { $0.language == character.language && (gender == nil || $0.characterGender == gender) }
+        return options.first { $0.backend == .voxcpm2 } ?? options.first { $0.backend == .qwenDesign } ?? options.first
     }
 
     func playback(for line: SubtitleLine) -> GameCharacter.Playback {

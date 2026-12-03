@@ -10,7 +10,10 @@ struct RegionPreviewLiveCheck {
         app.setActivationPolicy(.accessory)
         Task {
             do {
-                for language in AppLanguage.allCases { try await run(language) }
+                for language in AppLanguage.allCases {
+                    try await run(language)
+                    try await run(language, stall: true)
+                }
                 exit(0)
             } catch {
                 print("Live check failed", error)
@@ -19,7 +22,7 @@ struct RegionPreviewLiveCheck {
         }
         app.run()
     }
-    static func run(_ language: AppLanguage) async throws {
+    static func run(_ language: AppLanguage, stall: Bool = false) async throws {
         let suite = "RegionPreviewLive-" + UUID().uuidString
         let root = URL.temporaryDirectory.appending(path: suite)
         let defaults = UserDefaults(suiteName: suite)!
@@ -31,12 +34,14 @@ struct RegionPreviewLiveCheck {
         defer { window.close() }
         window.backgroundColor = .black
         let words = [language.text("First subtitle", "Первая строка"), language.text("Second subtitle", "Вторая строка")]
+        var captionLabels: [NSTextField] = []
         for (index, text) in words.enumerated() {
             let label = NSTextField(labelWithString: text)
             label.font = .systemFont(ofSize: 32, weight: .bold)
             label.textColor = .white
             label.alignment = .center
             label.frame = CGRect(x: 40, y: index == 0 ? 170 : 65, width: 570, height: 50)
+            captionLabels.append(label)
             window.contentView!.addSubview(label)
         }
         // Keep the window producing frames even while the picker covers it.
@@ -103,6 +108,77 @@ struct RegionPreviewLiveCheck {
             guard labels(selection).contains(text) else {
                 throw fail("Expected \(text), saw \(labels(selection))")
             }
+        }
+        // Change only the lettering at the same location, without redrawing the crop.
+        let empty = language.text("No subtitles yet. Wait for a line or redraw the region.",
+                                  "Субтитры пока не найдены. Дождись реплики или выдели область заново.")
+        for (value, expected) in [("99V", empty), (words[1], words[1])] {
+            captionLabels[1].stringValue = value
+            window.display()
+            let end = ContinuousClock.now + .seconds(10)
+            while !labels(selection).contains(expected) && ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            guard labels(selection).contains(expected) else { throw fail("Plate-to-dialogue check: \(labels(selection))") }
+        }
+        if stall {
+            // Commit the real picker and stall only its live OCR child. The fixture is
+            // a separate Reader instance with its own defaults, library and window.
+            captionLabels[1].stringValue = "99V"
+            window.display()
+            reader.setVolume(0)
+            if let voice = reader.availableSpeakers(for: language).first(where: { $0.backend == .macos }) {
+                reader.setSpeaker(voice)
+            }
+            selection.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: picker.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+            defer { reader.stop(prepareForNextStart: false) }
+            let ready = ContinuousClock.now + .seconds(60)
+            while !reader.isRunning && ContinuousClock.now < ready { try await Task.sleep(for: .milliseconds(100)) }
+            guard reader.isRunning else { throw fail("Live capture failed to start") }
+            let profileID = reader.activeGame.id
+            let store = try reader.dialogueStore(for: profileID)
+            let text = language.text("Listen to this.", "Послушай это.")
+            try store.record(sessionID: UUID(), occurrenceID: UUID(), date: Date(), rawText: text,
+                             finalText: text, language: language, characterID: nil)
+            let phrase = try store.catalog().first { $0.text == text }!
+            let source = URL(fileURLWithPath: "Voice/qwen-reference.wav")
+            try await reader.importAudio(from: source, for: phrase, replacing: nil, profileID: profileID)
+            let original = try store.tracks(for: phrase)[0]
+            try reader.playCachedAudio(original, profileID: profileID, phrase: phrase)
+            precondition(reader.playingTrackKey == original.key)
+            try await reader.importAudio(from: source, for: phrase, replacing: original, profileID: profileID)
+            let replacement = try store.tracks(for: phrase)[0]
+            precondition(reader.playingTrackKey == nil && replacement.key != original.key)
+            try await reader.deleteCachedAudio(replacement, for: phrase, profileID: profileID)
+            guard reader.isRunning, try store.tracks(for: phrase).isEmpty else { throw fail("Live track editing failed") }
+            print("PASS live import, preview, replacement and deletion", language.rawValue)
+            let lookup = Process(), ids = Pipe()
+            lookup.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+            lookup.arguments = ["-P", String(getpid()), "-x", "ReaderOCR"]
+            lookup.standardOutput = ids
+            try lookup.run()
+            lookup.waitUntilExit()
+            let pids = String(decoding: ids.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+            guard pids.count == 1, kill(pids[0], SIGSTOP) == 0 else {
+                throw fail("Live recognition has no isolated worker to restart when Vision blocks")
+            }
+            defer { _ = kill(pids[0], SIGCONT) }
+            let next = language.text("We are back home.", "Мы уже дома.")
+            captionLabels[1].stringValue = next
+            window.display()
+            let limit = ContinuousClock.now + .seconds(35)
+            while (!reader.subtitle.contains(next) || !reader.canReplaySubtitle) && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            guard reader.isRunning, reader.subtitle.contains(next), reader.canReplaySubtitle,
+                  kill(pids[0], 0) == -1 && errno == ESRCH else {
+                throw fail("Capture or playback did not recover from stalled OCR: \(reader.subtitle), \(reader.status)")
+            }
+            print("PASS stalled OCR worker replaced, next live subtitle played", language.rawValue)
+            return
         }
         selection.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                                 windowNumber: picker.windowNumber, context: nil, characters: "\u{1b}",

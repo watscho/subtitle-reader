@@ -18,6 +18,7 @@ struct CharacterSettingsView: View {
     @State private var status = GameCharacter.Status.pending
     @State private var showsSettings = false
     @State private var showsNewProfile = false
+    @State private var showsReadyProfiles = false
     @State private var showsResetCharacters = false
     @State private var showsRemoveCharacters = false
     @State private var pendingAction: PendingRosterAction?
@@ -102,7 +103,7 @@ struct CharacterSettingsView: View {
                                             "Если приоритет включён, читалка может пропустить ожидающие реплики, в том числе фоновые разговоры, чтобы ты раньше услышал главных героев GTA VI или персонажа с озвучкой «Основная речь». Игровые задания сохраняют место в очереди."),
                                     ui.text("With priority off, no character gets preference. If speech falls behind, the reader can still skip older lines to catch up.",
                                             "Если приоритет выключен, у персонажей равные условия. Когда озвучка отстаёт, читалка всё равно может пропустить старые реплики, чтобы догнать происходящее.")
-                                  ], width: 350, invertedExclamation: true)
+                                  ], width: 350)
             }
             HStack(spacing: 14) {
                 let title = ui.text("Background voice volume", "Громкость фоновых голосов")
@@ -119,7 +120,7 @@ struct CharacterSettingsView: View {
                 SliderResetButton(title: ui.text("Reset background volume", "Сбросить громкость фона"),
                                   value: volume, defaultValue: VoiceSettings.defaultBackgroundVolume)
             }
-            VoiceGroup(title: ui.text("Default voices", "Голоса по умолчанию")) {
+            VoiceGroup(title: ui.text("Default voices", "Голоса по умолчанию") + " · " + language.rawValue.uppercased()) {
                 ForEach(CharacterGender.allCases, id: \.self) { gender in
                     defaultVoiceRow(gender, library: library, voices: voices)
                 }
@@ -239,6 +240,22 @@ struct CharacterSettingsView: View {
                          "Очистятся все три вкладки русского списка, настройки карточек сбросятся. У записанных реплик сохранятся имена. Персонажи могут появиться снова в игре или при синхронизации с TSV."))
         }
         .sheet(isPresented: $showsSettings) { GameProfileSettingsView(reader: reader) }
+        .sheet(isPresented: $showsReadyProfiles) {
+            VStack(spacing: 12) {
+                Image(systemName: "tray.full").font(.largeTitle).foregroundStyle(.secondary)
+                Text(ui.text("Ready-made profiles", "Готовые профили")).font(.title2.bold())
+                Text(ui.text("Coming soon", "Скоро"))
+                    .font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                Text(ui.text("You’ll be able to download game profiles with characters and recorded dialogue here.",
+                             "Здесь можно будет скачать игровые профили с персонажами и озвученными репликами."))
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(ui.text("Close", "Закрыть")) { showsReadyProfiles = false }
+                    .keyboardShortcut(.cancelAction).padding(.top, 6)
+            }
+            .padding(24).frame(width: 390)
+        }
         .sheet(item: $dialogueLibrary) { selection in
             DialogueLibraryView(reader: reader, selection: selection)
         }
@@ -323,7 +340,7 @@ struct CharacterSettingsView: View {
                 }
                 Menu(ui.text("Voice", "Голос")) {
                     Button(ui.text("Auto", "Авто")) { request(.voice(nil)) }
-                    ForEach(MacSystemVoices.menuChoices(voices, keeping: nil), id: \.self) { speaker in
+                    ForEach(voices, id: \.self) { speaker in
                         Button(speaker.title) { request(.voice(speaker)) }
                     }
                 }
@@ -404,6 +421,10 @@ struct CharacterSettingsView: View {
             }
             .help(addProfileTitle)
             GameTransferMenu(reader: reader)
+            Button { showsReadyProfiles = true } label: {
+                Label(ui.text("Ready-made profiles", "Готовые профили"), systemImage: "tray.full")
+            }
+            .fixedSize()
         }
         .disabled(reader.isPickingSource)
     }
@@ -426,10 +447,11 @@ struct CharacterSettingsView: View {
                 if let storedID, storedVoice == nil, let unavailableTitle {
                     Text(unavailableTitle).tag(storedID)
                 }
-                ForEach(MacSystemVoices.menuChoices(voices, keeping: storedID).filter { $0.characterGender == gender || $0.characterGender == nil || $0.rawValue == storedID }, id: \.self) {
+                ForEach(voices, id: \.self) {
                     Text($0.title).tag($0.rawValue)
                 }
             }
+            .accessibilityIdentifier("default-voice-" + gender.rawValue)
             let speaker = library.defaultVoice(gender, language: language, available: voices) ?? reader.selectedSpeaker(for: language)
             preview(speaker)
             VoiceTuningButton(reader: reader, speaker: speaker)
@@ -451,8 +473,6 @@ struct CharacterSettingsView: View {
     @ViewBuilder private func characterRow(_ entry: GameCharacter, voices: [SubtitleSpeaker], canMerge: Bool) -> some View {
         let library = reader.characters
         let personal = voices.first { $0.rawValue == entry.voiceID }
-        let matching = library.voiceOptions(for: entry, in: library.profile, available: voices)
-        let options = matching + [personal].compactMap { $0 }.filter { !matching.contains($0) }
         let gender = library.effectiveGender(entry, in: library.profile)
         let auto = gender.flatMap { library.defaultVoice($0, language: language, available: voices) }
             ?? reader.voiceSettings.speaker(for: language, available: voices)
@@ -504,7 +524,7 @@ struct CharacterSettingsView: View {
                 }
             }
             if entry.status != .blocked {
-                characterVoiceControls(entry, voices: options, personal: personal, auto: auto, playback: playback)
+                characterVoiceControls(entry, voices: voices, personal: personal, auto: auto, playback: playback)
             }
             if let aliases = entry.aliases, !aliases.isEmpty {
                 Text(ui.text("Also recognized as ", "Также распознаётся как ") + aliases.joined(separator: ", "))
@@ -572,7 +592,7 @@ struct CharacterSettingsView: View {
                         Button { reader.assignCharacterVoice(nil, id: entry.id) } label: {
                             voiceChoiceTitle(autoVoice, selected: entry.voiceID == nil)
                         }
-                        ForEach(MacSystemVoices.menuChoices(voices, keeping: entry.voiceID), id: \.self) { speaker in
+                        ForEach(voices, id: \.self) { speaker in
                             Button { reader.assignCharacterVoice(speaker, id: entry.id) } label: {
                                 voiceChoiceTitle(speaker.title, selected: entry.voiceID == speaker.rawValue)
                             }

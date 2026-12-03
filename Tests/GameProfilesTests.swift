@@ -12,6 +12,9 @@ struct GameProfilesTests {
         precondition(firstLaunch.profiles.count == 1 && starter.name == "GTA VI" && starter.recognitionPreset == "GTA VI")
         precondition(starter.mode == .game && starter.prioritizeCast && starter.remotePlay,
                      "A fresh GTA VI profile should be ready for PS Remote Play")
+        precondition(starter.settings.russianVoiceID == SubtitleSpeaker.voxFemaleRU.rawValue)
+        precondition(starter.settings.englishVoiceID == SubtitleSpeaker.voxMale.rawValue)
+        precondition(starter.settings.voxSpeed == 1.15 && starter.settings.volume == 1.3)
         let starterCharacters = firstLaunch.characters.roster(for: starter.rosterKey).characters
         precondition(starterCharacters.filter { $0.language == .russian && $0.status == .approved }.count == 9)
         precondition(starterCharacters.filter { $0.language == .english && $0.status == .approved }.count == 9)
@@ -27,6 +30,8 @@ struct GameProfilesTests {
         "aliases":["Джейсо"]}},"Portal":{}},"defaultVoices":{"ru/male":"aidar"}}
         """
         defaults.set(Data(oldData.utf8), forKey: CharacterLibrary.storageKey)
+        defaults.set(1.0, forKey: "subtitleVoiceVolume")
+        defaults.set(0.98, forKey: "subtitleVoxCPM2Speed")
         defaults.set("piper-missing", forKey: "subtitleVoiceRussianSpeaker")
         defaults.set(0.0, forKey: "subtitleBackgroundVoiceVolume")
         defaults.set(false, forKey: "subtitleReaderPrioritizeGTACast")
@@ -82,6 +87,7 @@ struct GameProfilesTests {
         precondition(world.active.recognitionPreset == "GTA VI" && !world.active.remotePlay)
         world.save(to: defaults)
         let restored = GameWorkspace.load(from: defaults)
+        precondition(restored.active.settings.volume == 1.0 && restored.active.settings.voxSpeed == 0.98)
         precondition(restored.active.missingRecordingModel == .voxcpm2)
         precondition(restored.active.id == gta.id && restored.active.name == "Лос-Сантос")
         precondition(restored.active.tuning(for: .qwenDesignRussian) == tuned)

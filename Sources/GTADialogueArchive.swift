@@ -1,7 +1,6 @@
 import Foundation
 
 enum GTADialogueArchive {
-    static let repository = URL(string: "https://github.com/psviethoa/gta6-text-lang")!
     private static let source = "gta6-text-lang"
     private static let files: [(AppLanguage, String)] = [(.english, "en-US.tsv"), (.russian, "ru-RU.tsv")]
     private static let fileLimit = 256 * 1024 * 1024

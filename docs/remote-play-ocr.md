@@ -10,6 +10,18 @@ One additional request can check a mirrored orientation, the script of a short l
 
 The reader compares line positions, Vision confidence, speaker labels, objective text and agreement with the previous fresh line. It uses Vision's normalized coordinates to measure the objective color and the proportion of bright pixels in the original region. The two passes count as one observation for confirmation. A normal line needs two independently captured frames. A sequence in which every confidence score is below 0.5 needs three. The existing additional checks apply when the language changes. Short words without a speaker label or punctuation must match letter for letter. This prevents two different fragments of a fading-in objective from being confirmed as a separate line.
 
+## Recovery after a stalled request
+
+In a silent PS Remote Play session on build 78, a process sample showed the live Vision text detector waiting on a semaphore in Apple's TextRecognition framework. The preparation request was waiting for detector capacity in the same process. Neither call had a deadline. Restarting the stream could leave the old request in flight, and starting a new session could wait indefinitely for preparation. The sample does not identify what triggered the semaphore wait inside macOS.
+
+Build 80 sends the selected BGRA crop through private pipes to a local helper, `ReaderOCR`. It returns text, bounds and confidence scores. The app retains capture, subtitle confirmation, session history and the speech queue. A separate timer kills an unresponsive helper after five seconds for a warmed request or sixty seconds for its first request, which can include model compilation. The deadline covers both writing the crop and receiving the result. Quiet scenes with no pending OCR request do not trigger a timeout.
+
+After a failed live request the reader discards incomplete observations, then retries the latest available frame. Repeated failures space retries at one, two, four and up to eight seconds. Successful recognition clears the delay. If preparation times out, live capture starts with a fresh helper. Pressing Stop closes the active helper and cancels unfinished preparation. Missing helper binaries and unsupported recognition languages are reported as setup errors. Loss of screen recording permission and a stopped screen capture stream still require separate attention.
+
+The replay tool’s per-frame wall time includes IPC and Vision execution. Its historical CPU field measures the parent process only and omits helper CPU on build 80.
+
+The opt-in native window test (`SUBTITLE_TEST_LIVE_PREVIEW=1 bash Tests/Integration/check-dialogue-library.sh`) freezes the test reader's OCR process with SIGSTOP while capture is active. It checks that the process disappears, the same reader continues capturing and the next fixture subtitle completes playback in English and Russian.
+
 ## Recordings and methods
 
 Tests ran on a Mac17,9 with macOS 27.2.1, build 26B131, using an optimized Swift build and Vision with Russian and English enabled. Both versions received the same capture regions and annotations at 5 Hz. The baseline was built from the `v1.3.0` tag. The new version was tested with Remote Play on and off. The source frames came from user recordings of gameplay. The recordings do not identify the network codec settings or the connection conditions between the Mac and the console.
