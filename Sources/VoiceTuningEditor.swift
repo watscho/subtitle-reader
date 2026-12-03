@@ -66,7 +66,7 @@ struct VoiceTuningButton: View {
                 ui.text("These sliders change this voice only for \(entry.label) in this profile. Choose Use profile settings and save to follow shared changes again.",
                         "Ползунки меняют этот голос только у персонажа «\(entry.label)» в этом профиле. Чтобы снова использовать общие настройки, нажми «Как в профиле» и сохрани.")
             } ?? ui.text("These sliders change this voice throughout the current profile. Characters with personal settings for this voice keep them.",
-                         "Ползунки меняют этот голос во всём текущем профиле. Если у персонажа есть личные настройки этого голоса, они сохранятся.")], invertedExclamation: true)
+                         "Ползунки меняют этот голос во всём текущем профиле. Если у персонажа есть личные настройки этого голоса, они сохранятся.")])
         }
         .sheet(item: $target) { target in VoiceTuningEditor(reader: reader, target: target) }
         .onChange(of: reader.activeGame.id) { target = nil }
@@ -218,7 +218,7 @@ struct VoiceTuningControls: View {
                                                 "По умолчанию «Авто» подбирает подачу каждой русской или английской реплики по словам и пунктуации. Свой текст или готовый вариант заменит автовыбор. Чтобы вернуть его, снова выбери «Авто»."),
                                         ui.text("Try a short instruction in English, even for Russian dialogue. For example, “Firm and urgent, with clear diction.” You can also try Russian. Leave this blank to use the built-in delivery.",
                                                 "Начни с короткой фразы на английском, даже для русской реплики. Например, «Firm and urgent, with clear diction» — «Твёрдо и срочно, с чёткой дикцией». Можно попробовать и по-русски. Оставь поле пустым для встроенной подачи.")
-                                      ], invertedExclamation: true)
+                                      ])
                     Spacer()
                     directionPicker
                 }

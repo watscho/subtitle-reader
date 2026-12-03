@@ -36,6 +36,12 @@ struct DialogueAudioTransferCheck {
         let tracks = try store.tracks(for: phrase)
         let imported = tracks.first { $0.isImported }!
         precondition(tracks.contains(generated) && imported.importedFilename == "Studio.wav")
+        do {
+            try await reader.importAudio(from: source, for: phrase, replacing: generated, profileID: id)
+            preconditionFailure("An existing imported take was displaced")
+        } catch {}
+        let unchanged = try store.tracks(for: phrase)
+        precondition(unchanged == tracks)
         let persisted = try DialogueStore(directory: reader.dialogueFiles.directory(for: id)).tracks(for: phrase)
         precondition(persisted.contains(imported))
         // Live playback cannot synthesize or reuse the generated voice in this fixture.
@@ -43,6 +49,9 @@ struct DialogueAudioTransferCheck {
         try FileManager.default.removeItem(at: source)
         reader.receive(SubtitleFrame(hasDialogue: true, subtitles: [line]), at: ProcessInfo.processInfo.systemUptime)
         precondition(voice.isSpeaking)
+        try reader.playCachedAudio(imported, profileID: id, phrase: phrase)
+        reader.stopCachedAudio()
+        precondition(voice.isSpeaking && reader.playingTrackKey == nil)
         let deadline = ContinuousClock.now + .seconds(6)
         while voice.isSpeaking && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         precondition(reader.queue.lastCompleted?.text == line.text)
@@ -80,6 +89,14 @@ struct DialogueAudioTransferCheck {
         let remaining = try store.tracks(for: phrase)
         let sourceAfter = try Data(contentsOf: source)
         precondition(remaining == [generated] && initialSource == sourceAfter)
+        try await reader.importAudio(from: source, for: phrase, replacing: generated, profileID: id)
+        let final = try store.tracks(for: phrase)
+        precondition(final.count == 1 && final[0].isImported && !FileManager.default.fileExists(atPath: generatedURL.path))
+        try reader.playCachedAudio(final[0], profileID: id, phrase: phrase)
+        precondition(reader.playingTrackKey == final[0].key)
+        try await reader.deleteCachedAudio(final[0], for: phrase, profileID: id)
+        let empty = try store.tracks(for: phrase).isEmpty
+        precondition(empty && reader.playingTrackKey == nil)
         print("PASS audio import, live playback without voices, safe replacement, deletion and sample-exact WAV export")
     }
 

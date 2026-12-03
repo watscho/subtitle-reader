@@ -2,7 +2,7 @@
 
 ## Speech models
 
-The Silero pack downloads the original, unmodified **Silero Team** speech models under [Creative Commons Attribution–NonCommercial–ShareAlike 4.0](Silero.txt).
+The 23 short WAV previews in `VoiceSamples` were synthesized locally with the corresponding packs described here. Eight use the Silero Team models listed below. The Silero pack downloads the original, unmodified **Silero Team** speech models under [Creative Commons Attribution–NonCommercial–ShareAlike 4.0](Silero.txt).
 
 | Model | Upstream speakers used by the app | Original download |
 | --- | --- | --- |

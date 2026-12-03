@@ -6,7 +6,38 @@ enum VoiceBackend: String, CaseIterable {
     case fish = "fish-s2-pro"
     case silero, kokoro, qwen, piper, macos
 
-    static let downloadablePacks = allCases.filter { $0 != .piper && $0 != .macos }
+    static let downloadablePacks: [Self] = [.voxcpm2, .qwenDesign, .silero, .fish, .qwen, .kokoro]
+
+    static func packOrder(installed: Set<Self>, language: AppLanguage) -> [Self] {
+        // Keep the recommendation order within each installation group.
+        let otherLanguage: Self = language == .russian ? .kokoro : .qwen
+        let ranked = downloadablePacks.filter { $0 != otherLanguage } + [otherLanguage]
+        return ranked.filter(installed.contains) + ranked.filter { !installed.contains($0) }
+    }
+
+    var packTip: BilingualText? {
+        switch self {
+        case .voxcpm2:
+            BilingualText("For conversations and cutscenes. Let the voice follow the mood of each line or describe the delivery yourself.",
+                          "Для диалогов и сюжетных сцен. Интонация подбирается по тексту, но её можно задать и своими словами.")
+        case .qwenDesign:
+            BilingualText("For fast exchanges between characters. Give each voice a style, from calm conversation to stern commands.",
+                          "Для сцен, где персонажи быстро обмениваются репликами. Каждому голосу можно задать свою манеру речи.")
+        case .silero:
+            BilingualText("For fast gameplay with frequent subtitles. Speech starts quickly. Preview the eight voices and keep the ones you like.",
+                          "Для динамичных игр с частыми субтитрами. Быстро начинает говорить. Можно послушать восемь голосов и выбрать нужные.")
+        case .fish:
+            BilingualText("For preparing character dialogue in advance. Streams longer lines in chunks and needs 6.7 GB for the model.",
+                          "Подходит, если хочешь заранее озвучить диалоги. Длинные фразы читает по частям. Модель занимает 6,7 ГБ.")
+        case .qwen:
+            BilingualText("For Russian narration with one female voice. The delivery changes for calm, tense or sharp lines.",
+                          "Для чтения русского текста одним женским голосом. В зависимости от реплики голос звучит спокойно, напряжённо или резко.")
+        case .kokoro:
+            BilingualText("For English subtitles and narration. Choose between two female voices.",
+                          "Для английских субтитров и закадрового текста. На выбор два женских голоса.")
+        case .piper, .macos: nil
+        }
+    }
 
     var supportsVoiceDirection: Bool { self == .qwenDesign || self == .voxcpm2 }
 
@@ -23,16 +54,37 @@ enum VoiceBackend: String, CaseIterable {
         }
     }
 
-    var downloadDescription: BilingualText? {
+    // Rounded decimal sizes of the pinned model files, excluding Python and runtime dependencies.
+    func modelSize(in ui: AppLanguage, languages: Set<AppLanguage> = []) -> String? {
         switch self {
-        case .silero: BilingualText("4 Russian · 4 English", "4 русских · 4 английских")
-        case .kokoro: BilingualText("2 English voices", "2 английских голоса")
-        case .qwen: BilingualText("1 Russian voice", "1 русский голос")
-        case .qwenDesign: BilingualText("2 Russian · 2 English · 2.3 GB model", "2 русских · 2 английских · модель 2,3 ГБ")
-        case .voxcpm2: BilingualText("2 Russian · 2 English · 2.3 GB model", "2 русских · 2 английских · модель 2,3 ГБ")
-        case .fish: BilingualText("2 Russian · 2 English · 6.7 GB model", "2 русских · 2 английских · модель 6,7 ГБ")
-        case .piper, .macos: nil
+        case .silero:
+            let mb = languages == [.russian] ? 148 : languages == [.english] ? 57 : 205
+            return String(mb) + ui.text(" MB", " МБ")
+        case .kokoro: return ui.text("121 MB", "121 МБ")
+        case .qwen: return ui.text("2 GB", "2 ГБ")
+        case .qwenDesign, .voxcpm2: return ui.text("2.3 GB", "2,3 ГБ")
+        case .fish: return ui.text("6.7 GB", "6,7 ГБ")
+        case .piper, .macos: return nil
         }
+    }
+
+    func packCaption(in ui: AppLanguage, installedLanguages: Set<AppLanguage>, enabled: Int?, total: Int) -> String? {
+        guard let size = modelSize(in: ui, languages: installedLanguages) else { return nil }
+        let voices: String
+        if let enabled, enabled != total {
+            voices = ui.text("Voices enabled", "Выбрано голосов") + " · \(enabled)/\(total)"
+        } else {
+            switch self {
+            case .silero:
+                if installedLanguages == [.russian] { voices = ui.text("4 Russian voices", "4 русских голоса") }
+                else if installedLanguages == [.english] { voices = ui.text("4 English voices", "4 английских голоса") }
+                else { voices = ui.text("4 Russian · 4 English", "4 русских · 4 английских") }
+            case .kokoro: voices = ui.text("2 English voices", "2 английских голоса")
+            case .qwen: voices = ui.text("1 Russian voice", "1 русский голос")
+            default: voices = ui.text("2 Russian · 2 English", "2 русских · 2 английских")
+            }
+        }
+        return voices + " · " + ui.text(size + " model", "модель " + size)
     }
 }
 
@@ -171,7 +223,7 @@ struct VoiceSettings: Equatable {
     static let speedRange = 0.75...1.75
     static let volumeRange = 0.0...2.0
     static let backgroundVolumeRange = 0.0...1.0
-    static let defaultVolume = 1.0
+    static let defaultVolume = 1.3
     static let defaultBackgroundVolume = 0.25
     private static let speedKey = "subtitleVoiceSpeed"
     private static let gameQwenSpeedKey = "subtitleGameQwenSpeed"
@@ -189,11 +241,11 @@ struct VoiceSettings: Equatable {
     private var fishSpeed = VoiceSpeedProfile.fish.defaultSpeed
     private(set) var volume = Self.defaultVolume
     private(set) var backgroundVolume = Self.defaultBackgroundVolume
-    private(set) var russianSpeaker: SubtitleSpeaker = .kseniya
-    private(set) var englishSpeaker: SubtitleSpeaker = .alex
+    private(set) var russianSpeaker: SubtitleSpeaker = .voxFemaleRU
+    private(set) var englishSpeaker: SubtitleSpeaker = .voxMale
 
     init(speed: Double = VoiceSpeedProfile.standard.defaultSpeed, volume: Double = VoiceSettings.defaultVolume,
-         russianSpeaker: SubtitleSpeaker = .kseniya, englishSpeaker: SubtitleSpeaker = .alex) {
+         russianSpeaker: SubtitleSpeaker = .voxFemaleRU, englishSpeaker: SubtitleSpeaker = .voxMale) {
         setSpeed(speed)
         setVolume(volume)
         if russianSpeaker.language == .russian { select(russianSpeaker) }
@@ -209,6 +261,8 @@ struct VoiceSettings: Equatable {
         if available.contains(selected) { return selected }
         let standard = VoiceSettings().speaker(for: language)
         if available.contains(standard) { return standard }
+        let silero: SubtitleSpeaker = language == .russian ? .kseniya : .alex
+        if available.contains(silero) { return silero }
         return available.first { $0.language == language }
     }
 
@@ -269,8 +323,8 @@ struct VoiceSettings: Equatable {
         }
         var settings = VoiceSettings(speed: (defaults.object(forKey: speedKey) as? NSNumber)?.doubleValue ?? VoiceSpeedProfile.standard.defaultSpeed,
                                      volume: (defaults.object(forKey: volumeKey) as? NSNumber)?.doubleValue ?? Self.defaultVolume,
-                                     russianSpeaker: storedSpeaker(russianSpeakerKey, language: .russian, defaultSpeaker: .kseniya),
-                                     englishSpeaker: storedSpeaker(englishSpeakerKey, language: .english, defaultSpeaker: .alex))
+                                     russianSpeaker: storedSpeaker(russianSpeakerKey, language: .russian, defaultSpeaker: .voxFemaleRU),
+                                     englishSpeaker: storedSpeaker(englishSpeakerKey, language: .english, defaultSpeaker: .voxMale))
         if let saved = defaults.object(forKey: gameQwenSpeedKey) as? NSNumber {
             settings.setSpeed(saved.doubleValue, for: .gameQwen)
         }

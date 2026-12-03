@@ -50,14 +50,6 @@ struct DialogueLibraryView: View {
                     .disabled(archiveImport != nil)
                 Button(ui.text("Done", "Готово")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if selection.characterID == nil, supportsArchive {
-                VStack(alignment: .leading, spacing: 5) {
-                    Link(ui.text("GTA VI subtitles on GitHub", "Субтитры GTA VI на GitHub"), destination: GTADialogueArchive.repository)
-                    Text(ui.text("Choose Code → Download ZIP on GitHub, then use Import subtitles to open the ZIP or extracted folder.",
-                                 "На GitHub выбери Code → Download ZIP, затем открой ZIP или распакованную папку через «Импорт субтитров»."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
             Picker(ui.text("Library view", "Раздел библиотеки"), selection: $history) {
                 Text(ui.text("Catalogue", "Каталог")).tag(false)
                 Text(ui.text("Session history", "История сеансов")).tag(true)

@@ -364,20 +364,19 @@ struct CharacterVoiceTests {
         let andy = GameCharacter(id: "ru/энди", label: "Энди", language: .russian, example: "",
                                  status: .approved, voiceID: SubtitleSpeaker.voxMaleRU.rawValue)
         library.installRoster(CharacterRoster(characters: [andy], defaultVoices: [:]), for: game)
-        precondition(library.voiceOptions(for: andy, in: game, available: voices) ==
-                     [.voxFemaleRU, .voxMaleRU, .qwenDesignRussian, .qwenDesignMaleRussian, custom])
 
         library.setGender(.female, id: andy.id)
         let female = library.games[game]![andy.id]!
-        precondition(library.voiceOptions(for: female, in: game, available: voices) == [.voxFemaleRU, .qwenDesignRussian])
         precondition(library.voice(for: female, in: game, available: voices, fallback: nil) == .voxMaleRU,
-                     "Filtering the menu keeps a prior explicit assignment")
+                     "An explicit assignment overrides automatic gender selection")
         library.assign(nil, id: andy.id)
         let automatic = library.games[game]![andy.id]!
-        precondition(library.voice(for: automatic, in: game, available: voices, fallback: nil) == .qwenDesignRussian)
+        precondition(library.voice(for: automatic, in: game, available: voices, fallback: nil) == .voxFemaleRU)
         precondition(library.automaticVoice(.female, language: .english, available: voices) == .qwenDesignEnglish)
         precondition(library.automaticVoice(.female, language: .russian, available: [.voxFemaleRU]) == .voxFemaleRU)
 
+        precondition(library.automaticVoice(.male, language: .english, available: SubtitleSpeaker.allCases) == .voxMale)
+        precondition(library.automaticVoice(.male, language: .russian, available: SubtitleSpeaker.allCases) == .voxMaleRU)
         library.setDefault(.voxFemaleRU, language: .russian, gender: .female)
         precondition(library.voice(for: automatic, in: game, available: voices, fallback: nil) == .voxFemaleRU)
         library.assign(.qwenDesignRussian, id: andy.id)
@@ -386,7 +385,6 @@ struct CharacterVoiceTests {
 
         library.assign(custom, id: andy.id)
         let customOwner = library.games[game]![andy.id]!
-        precondition(library.voiceOptions(for: customOwner, in: game, available: voices) == [.voxFemaleRU, .qwenDesignRussian])
         precondition(library.voice(for: customOwner, in: game, available: voices, fallback: nil) == custom)
     }
 }

@@ -4,6 +4,27 @@
 
 ## Unreleased
 
+## [1.6.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.6.0) · 2026-12-04
+
+### Share game profiles
+
+- Export a single `.srpack` file with characters and recorded lines. The full text catalogue, recognition history and screen settings are optional. The file includes the profile name and reading settings. Voice models are installed separately.
+- Open a profile from Finder or **Transfer → Import from file…**. Choose which parts to import into a new or existing profile. Older `.srprofile` packages and JSON files still work.
+- Compare local and incoming audio when language and text match. Keep either version per line or apply one choice to all matches. Local recordings are kept by default. Fixed playback when different recordings share a filename.
+- **Ready-made profiles** shows a preview of the planned catalogue. Downloads are not available yet. The GTA VI library still accepts local ZIP files, folders and TSV files.
+
+### Choose voices and manage recordings
+
+- Listen to all 23 offline samples across six packs before installation. Select voices by language and change them later with the settings gear. Silero downloads only the selected language models.
+- Installed packs appear first. Each pack shows its model size and a help button explaining where it works best. Help buttons use the same information icon as Reading mode.
+- Switch between **EN** and **RU** to see the enabled voices for that language in subtitle and character menus. New profiles prefer VoxCPM2 Female for Russian and Male for English, with VoxCPM2 speed at 1.15× and main volume at 130%. Saved settings remain intact.
+- Play, import, replace and delete recordings while reading. **Replace…** can replace a generated take with your own file.
+
+### Recognition and reliability
+
+- If macOS text recognition stops responding, the reader restarts the OCR helper and resumes the current capture and speech queue. The session and selected region stay in place.
+- Game mode filters partial licence plates before they reach history or speech. Plate numbers within spoken dialogue are preserved.
+
 ## [1.5.3](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.3) · 2026-12-03
 
 - Import a WAV, AIFF, MP3 or M4A recording for a line in the catalogue or session history. The reader plays it when the complete line appears. Export any saved take as a WAV.

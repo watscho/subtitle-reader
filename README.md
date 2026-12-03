@@ -17,11 +17,11 @@ Use it with **GTA VI through PS Remote Play** or another game visible on your Ma
 
 PS Remote Play video can look blurry or heavily compressed, especially when the connection is unstable. Small letters may be misread or missed entirely. **If the game has a subtitle size setting, choose a larger size.** Then check the preview in Subtitle Reader and redraw the capture region if the larger text extends outside it.
 
-On a fresh installation, the built-in **GTA VI** profile opens in Game mode with **PS Remote Play OCR** enabled. In **Characters… → Dialogue library**, the GTA VI source link opens the subtitle repository. Choose **Code → Download ZIP** on GitHub, then choose **Import subtitles…** in the profile and select the ZIP or its extracted folder. Select your PS Remote Play window and mark the subtitle area on your Mac. You can change the OCR option in **Characters… → Settings**. [OCR comparison](docs/remote-play-ocr.md)
+On a fresh installation, the built-in **GTA VI** profile opens in Game mode with **PS Remote Play OCR** enabled. If you have a prepared profile, open its `.srpack` file. To add local subtitles manually, choose **Characters… → Dialogue library → Import subtitles…**. Select your PS Remote Play window and mark the subtitle area on your Mac. You can change the OCR option in **Characters… → Settings**. [OCR comparison](docs/remote-play-ocr.md)
 
 ## Record and manage dialogue
 
-Open **Characters… → Dialogue library** in your game profile. Both **Catalogue** and **Session history** show which lines already have audio. Select a line to listen to a recording, change its voice or model, or generate its first take. Use **+** to import your own recording for the line. To save a take outside the app, click **Export WAV…** beside its play button.
+Open **Characters… → Dialogue library** in your game profile. Both **Catalogue** and **Session history** show which lines already have audio. Select a line to listen to a recording, change its voice or model, or generate its first take. Use **Import…** for a line without audio or **Replace…** to substitute your own file for a saved take. To save a take outside the app, click **Export WAV…** beside its play button.
 
 To fill gaps, choose **Without audio → Select all**, choose a model and click **Record selected**. The selection includes matching lines on every page. Both views remember the model for this game after you quit. Use **With audio** to review, regenerate or delete existing takes. [Dialogue library guide](docs/dialogue-library.md#cached-recordings)
 
@@ -36,7 +36,7 @@ If a movie or series has Russian subtitles and plays with its original audio, tu
 | Mac | Apple silicon (arm64), macOS 15.0 or later |
 | Capture | Screen Recording permission for Subtitle Reader |
 | Speech | An installed macOS voice or an optional voice pack for the subtitle language. Reading and synthesis work offline. |
-| Storage | About 10 MB for the app. With the bilingual Silero pack and its runtime, the installed footprint is about 1 GB. Allow extra temporary space during installation and additional storage for other packs, imported subtitles and cached audio. |
+| Storage | About 17 MB for the app. With the bilingual Silero pack and its runtime, the installed footprint is about 1 GB. Allow extra temporary space during installation and additional storage for other packs, imported subtitles and cached audio. |
 
 The same requirements appear under **Subtitle Reader → About Subtitle Reader**.
 
@@ -44,7 +44,7 @@ The same requirements appear under **Subtitle Reader → About Subtitle Reader**
 
 1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
 2. Enable subtitles in your game or video player and keep them visible on your Mac.
-3. Choose an installed **macOS** voice, or download an optional pack under **Offline voice packs**. Choose a voice for each language and click a speaker button to hear a sample. Click **EN** or **RU** in the upper-right corner to change the interface language.
+3. Choose an installed **macOS** voice, or download an optional pack under **Offline voice packs**. Use **EN** or **RU** in the upper-right corner to choose which language to configure. Select a voice and click the speaker button to hear a sample. Each language keeps its own voice.
 4. Click **Window…** and choose the game, player, or browser window. When a subtitle appears in the live window preview, draw a box around it. Check the recognized text, then press **Enter** or click **Start reading**. Use **Screen region** to draw directly on a display.
 
 In Game mode, **Ready** means recognition is prepared. Speech starts from a matching saved recording when available. A new line loads only the voice engine it needs. An engine unloads after 60 seconds without generation, even while recordings play. The first new line after that pause can take a few seconds to start. The reader shows when the voice model is loading and when speech generation begins. **Stop** releases idle engines immediately. If macOS remains critically low on memory after cleanup, the reader skips unfinished live speech and plays saved audio until memory recovers. [Voice memory and playback fixes](docs/research/voice-memory-postmortem.md)
@@ -57,7 +57,13 @@ To update, quit Subtitle Reader and replace it in **Applications** using the new
 
 ## Download voices
 
-English macOS voice menus offer Samantha (US), Daniel (UK) and Tessa (South Africa) when installed, using the highest installed quality of each. If none are installed, the menu offers one available English system voice. A previously assigned voice stays visible for that selection. Russian voices and downloaded packs remain available as before. They support pitch, speed and volume, and work without downloading a pack. To use newly installed system voices, reopen Subtitle Reader.
+The main window and character menus show all enabled voices for the selected language. Reopen Subtitle Reader after installing additional macOS voices. The track editor offers a shorter list of English system voices.
+
+New profiles prefer VoxCPM2 Female for Russian and VoxCPM2 Male for English, with VoxCPM2 speed at 1.15× and main volume at 130%. Existing profiles keep their saved choices.
+
+If the preferred VoxCPM2 voice is missing or disabled, **Subtitle voices** shows **Fallback** beside the temporary voice. The reader tries Silero Female 1 for the same language, then the first enabled voice in that language. If none is available, the menu shows **Unavailable**. Installing and enabling the preferred voice restores it unless you chose another voice in the meantime.
+
+Under **Offline voice packs**, installed packs come first. Each caption shows the approximate model size, excluding runtime dependencies. For Silero, the list shows both languages before installation and the installed languages afterwards. The selection window shows the size of any additional model files. Within each group, the suggested order for game dialogue is VoxCPM2, VoiceDesign, Silero and Fish Audio, followed by Qwen and Kokoro. The single-language pack that matches **RU** or **EN** comes first among those last two. Hover over the **ⓘ** button for a short description or click it to keep the description open.
 
 You can also download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed. The app shows download progress by bytes, followed by a voice check. If you quit and reopen the app during setup, it reconnects to the active installation.
 
@@ -66,9 +72,13 @@ You can also download a voice pack from inside Subtitle Reader. Each pack needs 
 | **VoiceDesign 1.7B** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with per-line delivery cues and a 1.25× default in Game mode. |
 | **VoxCPM2** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with a 1.15× default relative to the tuned tempo. |
 | **Fish Audio S2 Pro** | 2 | 2 | One female and one male voice per language. A 6.7 GB streaming model with a 1.00× default. [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro) |
-| **Silero** | 4 | 4 | Two female and two male voices per language. Setup also installs PyTorch. |
-| **Kokoro** | — | 2 | Two female English voices. |
+| **Silero** | 4 | 4 | Two female and two male voices per language. About 148 MB for Russian, 57 MB for English or 205 MB for both. Setup also installs PyTorch. |
+| **Kokoro** | — | 2 | Two female English voices. About 121 MB. |
 | **Qwen** | 1 | — | One Russian female voice with calm, tense, and sharp delivery. About 2 GB and a 1.25× default in Game mode. |
+
+Click a pack’s download button to hear its voices before installation. All 23 samples across the six packs work offline. Switch languages where available, check the voices you want and click **Install**. Silero downloads a separate model for each selected language. The other packs share one download across their voices.
+
+After installation, click the **Voice settings** gear beside the pack to change the list for all profiles. Unchecking a voice hides it and keeps the shared model on disk. If a saved voice is hidden, the reader can use another enabled voice in the same language until you enable it again.
 
 The voice menus use the model name, voice type, and language, with a number when a pack has multiple voices of the same type. See the [latency comparison for all 23 built-in voices](CHANGELOG.md#voice-latency).
 
@@ -101,6 +111,20 @@ log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND c
 
 **PS Remote Play OCR** samples the selected window at 8 Hz during reading. See the [Game mode guide](docs/game-mode.md) for the GTA VI L2 box and the [benchmark reports](docs/README.md) for measurements and verification.
 
+### Move a voiced profile to another Mac
+
+**Ready-made profiles** currently shows **Coming soon**. You can already share profiles directly as files.
+
+Choose **Characters… → Transfer → Export profile…**. By default, the file includes characters, aliases, voice assignments and recorded lines with their audio. The profile name and reading settings are always included. Select the entire text catalogue, recognition history or capture settings separately. History includes raw OCR text and can contain names even if you exclude the character roster. Capture settings may include the window title, display and selected regions.
+
+For a complete backup, click **Select all**. Click **Save…** and copy the single `.srpack` file to the other Mac.
+
+Double-click the file on a Mac with Subtitle Reader installed or choose **Transfer → Import from file…**. Review the file counts and choose **New profile** or an existing game under **Import into**. Select the characters, recordings, catalogue text, history, reading settings and capture settings you want. Click **Import**. Install missing voice models separately to generate new lines.
+
+When adding to an existing game, reading and capture settings start unchecked. When the language and exact text match, click **Compare recordings** to play each take under **Mine** and **From file**. Choose one side per line. **Keep mine for all** and **Use file for all** set the entire list, and you can still change individual lines afterwards. The default keeps local audio.
+
+**Done** returns to the preview. Check the replacement count before clicking **Import**. Replacing a line replaces all its local takes with the takes from the file. Choose a new profile to keep both versions separately. Confirm any imported capture source on this Mac before reading.
+
 ## Build from source
 
 Install the Xcode Command Line Tools and build the app:
@@ -119,8 +143,10 @@ Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Vo
 
 The Subtitle Reader application code and project documentation are available under the [MIT License](LICENSE). Copyright © 2026 Vacho Aivazov.
 
+Voice models have separate terms. In particular, [Silero](https://github.com/snakers4/silero-models/blob/master/LICENSE) is licensed under CC BY-NC-SA 4.0, and [Fish Audio S2 Pro](https://huggingface.co/fishaudio/s2-pro) requires a separate commercial license. Before sharing a profile, check that you can redistribute its subtitles and recordings.
+
 ## Third-party credits
 
-The Silero voice pack downloads the original Russian and English [Silero Models](https://github.com/snakers4/silero-models) under **CC BY-NC-SA 4.0** for noncommercial use. It also installs Python Build Standalone, PyTorch, and their dependencies. See the [third-party notices](Licenses/README.md) for license details.
+The Silero voice pack downloads the original Russian and English [Silero Models](https://github.com/snakers4/silero-models). It also installs Python Build Standalone, PyTorch, and their dependencies. See the [third-party notices](Licenses/README.md) for model sources and license details.
 
 Subtitle Reader is an independent project inspired by the launch of [Grand Theft Auto VI](https://www.rockstargames.com/VI), a Rockstar Games title.

@@ -7,6 +7,18 @@ struct VoiceSettingsTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
+        for ui in AppLanguage.allCases {
+            for backend in VoiceBackend.downloadablePacks {
+                let size = backend.modelSize(in: ui)!
+                for enabled in [nil, 1] as [Int?] {
+                    let caption = backend.packCaption(in: ui, installedLanguages: [], enabled: enabled, total: 4)
+                    precondition(caption?.contains(size) == true)
+                }
+            }
+            precondition(VoiceBackend.silero.modelSize(in: ui, languages: [.russian]) == ui.text("148 MB", "148 МБ"))
+            precondition(VoiceBackend.silero.modelSize(in: ui, languages: [.english]) == ui.text("57 MB", "57 МБ"))
+            precondition(VoiceBackend.silero.modelSize(in: ui, languages: [.russian, .english]) == ui.text("205 MB", "205 МБ"))
+        }
         let original = VoiceSettings.load(from: defaults)
         precondition(original == VoiceSettings())
         for backend in VoiceBackend.allCases {
@@ -34,7 +46,9 @@ struct VoiceSettingsTests {
             precondition(restored.speed(for: profile) == 1.47 && restored.speed == 1.38)
         }
         defaults.removePersistentDomain(forName: suite)
-        precondition(original.speaker(for: .russian) == .kseniya && original.speaker(for: .english) == .alex)
+        precondition(original.speaker(for: .russian) == .voxFemaleRU && original.speaker(for: .english) == .voxMale)
+        precondition(original.volume == 1.3 && original.speed(for: .voxcpm2) == 1.15)
+        precondition(original.speaker(for: .english, available: [.alex, .voxMale]) == .voxMale)
         defaults.set("milena", forKey: "subtitleVoiceSpeaker")
         precondition(VoiceSettings.load(from: defaults) == original)
         defaults.set("en_1", forKey: "subtitleVoiceSpeaker")
@@ -48,7 +62,7 @@ struct VoiceSettingsTests {
         precondition(VoiceSettings.load(from: defaults) == custom)
         precondition(custom.gainDecibels() > 3.5 && custom.gainDecibels() < 3.6)
         precondition(original.backgroundVolume == 0.25)
-        precondition(abs(original.gainDecibels(background: true) + 12) < 0.05)
+        precondition(abs(original.gainDecibels(background: true) + 9.76) < 0.05)
         custom.setBackgroundVolume(0.5)
         precondition(custom.playbackVolume(background: true) == 0.75)
         precondition(custom.playbackVolume(background: false) == 1.5)
@@ -94,7 +108,19 @@ struct VoiceSettingsTests {
         experimental.select(.qwenDesignRussian)
         experimental.save(to: defaults)
         let restoredDesign = VoiceSettings.load(from: defaults)
-        precondition(VoiceBackend.downloadablePacks == [.qwenDesign, .voxcpm2, .fish, .silero, .kokoro, .qwen])
+        let packs = VoiceBackend.downloadablePacks
+        precondition(Set(packs) == Set(VoiceBackend.allCases).subtracting([.macos, .piper]))
+        for language in AppLanguage.allCases {
+            let ranked: [VoiceBackend] = [.voxcpm2, .qwenDesign, .silero, .fish]
+                + (language == .russian ? [.qwen, .kokoro] : [.kokoro, .qwen])
+            for mask in 0..<(1 << packs.count) {
+                let installed = Set(packs.indices.filter { mask & (1 << $0) != 0 }.map { packs[$0] })
+                let result = VoiceBackend.packOrder(installed: installed, language: language)
+                precondition(result == ranked.filter(installed.contains) + ranked.filter { !installed.contains($0) })
+            }
+            let tips = packs.compactMap { $0.packTip?.localized(in: language) }
+            precondition(Set(tips).count == packs.count && tips.allSatisfy { !$0.isEmpty })
+        }
         precondition(VoiceBackend.allCases.first == .qwenDesign)
         precondition(SubtitleSpeaker.allCases.filter { $0.language == .english }.prefix(2) == [.qwenDesignEnglish, .qwenDesignMaleEnglish])
         precondition(SubtitleSpeaker.allCases.filter { $0.language == .russian }.prefix(2) == [.qwenDesignRussian, .qwenDesignMaleRussian])

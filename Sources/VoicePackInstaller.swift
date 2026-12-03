@@ -35,10 +35,11 @@ enum VoicePackInstaller {
         }
     }
 
-    static func install(_ backend: VoiceBackend, in root: URL, script: URL,
+    static func install(_ backend: VoiceBackend, in root: URL, script: URL, sileroLanguage: AppLanguage? = nil,
                         progress: (Progress) -> Void) async throws {
-        let status = try await run(URL(fileURLWithPath: "/bin/bash"),
-                                   arguments: [script.path, backend.rawValue, root.path]) { line in
+        var arguments = [script.path, backend.rawValue, root.path]
+        if backend == .silero, let sileroLanguage { arguments.append("install-" + sileroLanguage.rawValue) }
+        let status = try await run(URL(fileURLWithPath: "/bin/bash"), arguments: arguments) { line in
             if let update = Progress(line: line) { progress(update) }
         }
         guard status == 0 else {

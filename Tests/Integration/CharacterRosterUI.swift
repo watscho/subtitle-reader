@@ -65,6 +65,24 @@ struct CharacterRosterUICheck {
             window.contentView = NSHostingView(rootView: CharacterSettingsView(reader: reader))
             window.makeKeyAndOrderFront(nil)
             try await Task.sleep(for: .milliseconds(400))
+            for gender in CharacterGender.allCases {
+                guard let menuButton = find({ $0 == "default-voice-" + gender.rawValue }) else { throw failure("Missing voice menu") }
+                var choices = [String]()
+                let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                    guard let menu = note.object as? NSMenu else { return }
+                    choices = menu.items.map(\.title)
+                    DispatchQueue.main.async { menu.cancelTracking() }
+                }
+                _ = AXUIElementPerformAction(menuButton, "AXPress" as CFString)
+                try await Task.sleep(for: .milliseconds(350))
+                NotificationCenter.default.removeObserver(observer)
+                let expected = reader.availableSpeakers(for: ui).map(\.title)
+                let other = reader.availableSpeakers(for: ui == .english ? .russian : .english).map(\.title)
+                guard !expected.isEmpty, expected.allSatisfy(choices.contains), !other.contains(where: choices.contains) else {
+                    throw failure("Unexpected voice choices: " + choices.joined(separator: ", "))
+                }
+                print("PASS", ui.rawValue, gender.rawValue, expected.count, "voices in the selected language")
+            }
             guard let picker = find({ $0 == "roster-name" }) else { throw failure("Missing name menu") }
             var names = [String]()
             let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
@@ -118,7 +136,9 @@ struct CharacterRosterUICheck {
     }
 
     private static func checkBulk(_ reader: Reader, ui: AppLanguage) async throws {
+        reader.setVolume(0.42)
         reader.createGame("Group " + ui.rawValue)
+        precondition(reader.voiceSettings.volume == 1.3 && reader.voiceSettings.speed(for: .voxcpm2) == 1.15)
         reader.setInterfaceLanguage(ui)
         let game = reader.activeGame
         let ids = try ["Ali", "Bob", "Zed"].map { try reader.ensureDialogueCharacter(named: $0, language: ui, profileID: game.id) }

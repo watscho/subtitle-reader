@@ -18,20 +18,17 @@ struct ReaderVoiceGroup: View {
     var body: some View {
         let language = reader.interfaceLanguage
         VoiceGroup(title: language.text("Subtitle voices", "Голоса субтитров")) {
-            voiceRow(.russian, language: language)
-            voiceRow(.english, language: language)
+            voiceRow(language).id(language)
         }
     }
 
-    private func voiceRow(_ voiceLanguage: AppLanguage, language: AppLanguage) -> some View {
-        let russian = voiceLanguage == .russian
-        let title = russian ? language.text("Russian voice", "Русский голос") : language.text("English voice", "Английский голос")
-        let testTitle = russian ? language.text("Test Russian voice", "Проверить русский голос")
-                                : language.text("Test English voice", "Проверить английский голос")
-        let importTitle = russian ? language.text("Import Russian voice", "Добавить русский голос")
-                                  : language.text("Import English voice", "Добавить английский голос")
-        let speakers = reader.availableSpeakers(for: voiceLanguage)
-        let selected = reader.selectedSpeaker(for: voiceLanguage)
+    private func voiceRow(_ language: AppLanguage) -> some View {
+        let russian = language == .russian
+        let title = language.text("English voice", "Русский голос")
+        let testTitle = language.text("Test English voice", "Проверить русский голос")
+        let importTitle = language.text("Import English voice", "Добавить русский голос")
+        let speakers = reader.availableSpeakers(for: language)
+        let selected = reader.selectedSpeaker(for: language)
         let desired = russian ? reader.activeGame.settings.russianVoiceID : reader.activeGame.settings.englishVoiceID
         let savedVoiceAvailable = speakers.contains { $0.rawValue == desired }
         let selectedTitle = selected.map {
@@ -48,16 +45,16 @@ struct ReaderVoiceGroup: View {
                 if !savedVoiceAvailable {
                     Text(selectedTitle).tag(desired)
                 }
-                ForEach(MacSystemVoices.menuChoices(speakers, keeping: desired), id: \.self) { Text($0.title).tag($0.rawValue) }
+                ForEach(speakers, id: \.self) { Text($0.title).tag($0.rawValue) }
             }
             .disabled(selected == nil || reader.isBusy)
-            Button { reader.previewVoice(voiceLanguage) } label: {
+            Button { reader.previewVoice(language) } label: {
                 Label(testTitle, systemImage: "speaker.wave.2").labelStyle(.iconOnly)
             }
             .help(testTitle)
             .disabled(selected == nil || reader.isBusy || reader.isRunning)
             VoiceTuningButton(reader: reader, speaker: selected)
-            Button { reader.importVoice(voiceLanguage) } label: {
+            Button { reader.importVoice(language) } label: {
                 Label(importTitle, systemImage: "plus").labelStyle(.iconOnly)
             }
             .help(importTitle + " · Piper .onnx + .onnx.json")

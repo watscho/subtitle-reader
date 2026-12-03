@@ -20,8 +20,10 @@ To pick up work after a break, start with [project progress](progress.md).
 
 ## Source code
 
-- **Capture and OCR.** [SubtitleCapture.swift](../Sources/SubtitleCapture.swift) processes captured frames and runs Vision. [RemotePlayFrames.swift](../Sources/RemotePlayFrames.swift) handles Remote Play frames. [SubtitleGate.swift](../Sources/SubtitleGate.swift) decides when to confirm a subtitle.
+- **Capture and OCR.** [SubtitleCapture.swift](../Sources/SubtitleCapture.swift) processes captured frames. The bundled [OCR helper](../OCR/ReaderOCR.swift) runs Apple Vision. [Recovery after a stalled request](remote-play-ocr.md#recovery-after-a-stalled-request) covers deadlines and the live regression test. [RemotePlayFrames.swift](../Sources/RemotePlayFrames.swift) handles Remote Play frames. [SubtitleGate.swift](../Sources/SubtitleGate.swift) decides when to confirm a subtitle.
 - **Profiles and characters.** [GameProfiles.swift](../Sources/GameProfiles.swift) stores game settings. [CharacterLibrary.swift](../Sources/CharacterLibrary.swift) manages names, aliases, and assignments. [CharacterSettingsView.swift](../Sources/CharacterSettingsView.swift) displays the character list and handles bulk changes.
+- **Profile transfer.** [ProfileArchive.swift](../Sources/ProfileArchive.swift) handles the portable file. [ProfileMerge.swift](../Sources/ProfileMerge.swift) applies import choices, and [RecordingComparison.swift](../Sources/RecordingComparison.swift) lets users compare matching recordings.
+- **Offline voices.** [OfflineVoicePacks.swift](../Sources/OfflineVoicePacks.swift) lists the packs. [PackVoicePicker.swift](../Sources/PackVoicePicker.swift) handles preview and selection. [VoicePackInstaller.swift](../Sources/VoicePackInstaller.swift) manages installation.
 - **Speech queue and playback.** [SubtitleReader.swift](../Sources/SubtitleReader.swift) connects capture, the active profile, and speech. [SubtitleQueue.swift](../Sources/SubtitleQueue.swift) manages the queue, and [SubtitleVoice.swift](../Sources/SubtitleVoice.swift) plays the audio. [Synthesis workers](../Voice/) run the local models.
 
 ## Build and test
@@ -38,11 +40,11 @@ Run these commands from the project root on an Apple Silicon Mac with the Xcode 
 | Check character playback assignments and profile persistence | `bash Tests/Integration/check-character-playback.sh` |
 | Build the baseline and current OCR replay tools | `bash Tests/RemotePlay/build-replay.sh "$(mktemp -d)" v1.4.0` |
 | Check OCR error counts and latency calculations | `python3 -m unittest discover -s Tests/RemotePlay -p 'test_*.py'` |
-| Check dialogue preparation for Qwen | `python3 -m unittest discover -s Tests -p 'QwenDeliveryTests.py'` |
+| Check voice workers and Qwen dialogue preparation | `python3 -m unittest discover -s Tests -p '*Tests.py'` |
 
 To test recognition on gameplay frames, see [Reproducing the tests in the OCR report](remote-play-ocr.md#reproducing-the-tests). It lists the baseline versions, annotation format, and replay commands.
 
-For the 1.5.3 installer and test results, see the [verification record](progress.md#verification-results).
+For the 1.6.0 installer and test results, see the [verification record](progress.md#verification-results).
 
 ### Historical checks for version 1.5.0 (39)
 

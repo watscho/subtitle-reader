@@ -31,6 +31,20 @@ struct SubtitleTextSelectorTests {
             == "Возьми их, пока я за рулём.")
         let numbered = observation("Жди у дома 4827.", x: 0.50, y: 0.12, white: 0.23)
         precondition(SubtitleTextSelector.recognize(from: [numbered], frameSize: wide)?.line.text == "Жди у дома 4827.")
+        // Unsigned OCR recorded during a GTA VI chase. The car stayed in the subtitle column.
+        let reply = observation("Водители: Иди к черту!", x: 0.50, y: 0.18, white: 0.21)
+        for text in ["99V", "CW6 75D", "CW6 $ 75D", "CW6% 75D", "CW65. 75D", "CW6.5. 75D", "CW6 55 75D", "CW6 5 75D", "6FQ899V"] {
+            let fragment = observation(text, x: 0.50, y: 0.09, white: 0.21)
+            precondition(SubtitleTextSelector.recognize(from: [fragment], frameSize: wide, detectSpeakers: true) == nil,
+                         "Game OCR accepted a car plate: " + text)
+            precondition(SubtitleTextSelector.recognize(from: [reply, fragment], frameSize: wide, detectSpeakers: true)?.line.text == reply.text)
+        }
+        for text in ["Jason: 99V", "Meet at 99V.", "10-4, copy.", "Джейсон: Дом 99.", "OK!", "MP3", "F16", "Take the A320."] {
+            let spoken = observation(text, x: 0.50, y: 0.18, white: 0.21)
+            precondition(SubtitleTextSelector.recognize(from: [spoken], frameSize: wide, detectSpeakers: true)?.line.text == text, "Lost dialogue: " + text)
+        }
+        let movieCode = observation("99V", x: 0.50, y: 0.18, white: 0.21)
+        precondition(SubtitleTextSelector.recognize(from: [movieCode], frameSize: wide)?.line.text == movieCode.text)
         let tight = CGSize(width: 720, height: 140)
         let tightTop = observation("Пошли.", x: 0.53, y: 0.77, height: 0.24, white: 0.2)
         let tightBottom = observation("Я за тобой.", x: 0.53, y: 0.43, height: 0.22, white: 0.2)

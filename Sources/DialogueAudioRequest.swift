@@ -115,7 +115,13 @@ final class DialogueAudioKeys {
             try handle.seek(toOffset: size - 65_536)
         }
         while let chunk = try handle.read(upToCount: 131_072), !chunk.isEmpty { hash.update(data: chunk) }
-        let value = Self.hex(hash.finalize())
+        var value = Self.hex(hash.finalize())
+        // Build 83 changes only which Silero languages get downloaded. The pinned models,
+        // voices and synthesis dependencies are identical to build 82 for every backend.
+        if url.lastPathComponent == "install_voice_pack.sh",
+           value == "6a63ea1f4ea37ddd45d0958c06b518e774e1f9e72b9d8a365dfa3bc15bf9d033" {
+            value = "9581b0af9a65f47c29ee27f397c1a7ef5d0dcac4fcf62b1c41292eefc50c15e9"
+        }
         assets[url] = (stamp, value)
         return value
     }

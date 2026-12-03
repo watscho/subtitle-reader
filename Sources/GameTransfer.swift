@@ -37,6 +37,20 @@ struct CharacterPack: Codable {
 struct FullGameCopy: Codable {
     var profile: GameProfile
     var roster: CharacterRoster
+
+    func template(options: ProfileExportOptions, reading: Bool) -> GameProfile {
+        var game = profile
+        if !reading {
+            game.adoptReadingSettings(from: GameProfile(name: profile.name, rosterKey: "", recognitionPreset: profile.recognitionPreset,
+                                                       settings: ProfileVoiceSettings(VoiceSettings()), mode: .game, prioritizeCast: true))
+        }
+        if !options.screen {
+            game.capture = nil
+            game.requiresSourceConfirmation = false
+            game.remotePlay = false
+        }
+        return game
+    }
 }
 
 enum GameTransfer {
@@ -135,6 +149,7 @@ struct RosterImportPlan {
         let previous: String?
     }
 
+    let characterIDs: [String: String]
     let added: [GameCharacter]
     let conflicts: [Conflict]
     let roster: CharacterRoster?
@@ -185,6 +200,7 @@ struct RosterImportPlan {
                 incomingOwners[key(spelling, entry.language), default: []].insert(primary)
             }
         }
+        var ids: [String: String] = [:]
         var added: [GameCharacter] = []
         for entry in incoming {
             let nameID = key(entry.label, entry.language)
@@ -205,6 +221,7 @@ struct RosterImportPlan {
                     target = chosen
                 }
             }
+            if !entry.id.isEmpty { ids[entry.id] = target }
             if entries[target] == nil {
                 let new = GameCharacter(id: target, label: canonical(entry.label), language: entry.language,
                                         example: entry.example, status: entry.status, voiceID: entry.voiceID,
@@ -233,6 +250,7 @@ struct RosterImportPlan {
             result.aliases = aliasesByOwner[entry.id]?.sorted()
             return result
         }.sorted { $0.id < $1.id }
+        characterIDs = ids
         self.added = added
         self.entries = entries
         self.conflicts = conflicts

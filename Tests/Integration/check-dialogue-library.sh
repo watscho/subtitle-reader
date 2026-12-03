@@ -7,6 +7,8 @@ flags=(-parse-as-library -target "$(uname -m)-apple-macosx15.0" -module-cache-pa
 swiftc "${flags[@]}" -enable-testing -emit-library -emit-module -module-name ReaderCore \
     -emit-module-path "$scratch/ReaderCore.swiftmodule" Sources/*.swift -o "$scratch/libReaderCore.dylib"
 swiftc -O -module-cache-path "$scratch/modules" Voice/MacSpeechWorker.swift -o "$scratch/MacSpeechWorker"
+swiftc "${flags[@]}" Sources/OCRWire.swift OCR/ReaderOCR.swift -o "$scratch/ReaderOCR"
+ditto Voice/VoiceSamples "$scratch/VoiceSamples"
 sources=(Tests/*Tests.swift Tests/Integration/*.swift)
 if [[ "${SUBTITLE_TEST_LIVE_PREVIEW:-0}" == 1 ]]; then
     sources+=(Tests/Integration/Live/RegionPreview.swift)
@@ -22,4 +24,5 @@ for source in "${sources[@]}"; do
     swiftc "${flags[@]}" -I "$scratch" -L "$scratch" -lReaderCore -Xlinker -rpath -Xlinker "$scratch" \
         "$test" -o "$scratch/$name"
     "$scratch/$name"
+    if [[ "$name" == OCRRecoveryTests ]]; then bash Tests/Integration/check-ocr-startup.sh "$scratch"; fi
 done

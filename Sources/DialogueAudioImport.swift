@@ -37,8 +37,7 @@ enum DialogueAudioImport {
 
 extension Reader {
     func importAudio(from source: URL, for phrase: DialoguePhrase, replacing old: DialogueCachedTrack?, profileID: UUID) async throws {
-        try checkTrackAction(profileID: profileID)
-        guard old == nil || old?.isImported == true else { throw CancellationError() }
+        try checkTrackAction(profileID: profileID, allowsReading: true)
         let store = try dialogueStore(for: profileID)
         let directory = dialogueFiles.audio(for: profileID)
         let key = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
@@ -48,7 +47,7 @@ extension Reader {
         let conversion = Task.detached(priority: .userInitiated) { try DialogueAudioImport.convert(source, to: staged) }
         try await withTaskCancellationHandler { try await conversion.value } onCancel: { conversion.cancel() }
         try Task.checkCancellation()
-        try checkTrackAction(profileID: profileID)
+        try checkTrackAction(profileID: profileID, allowsReading: true)
         // Cached playback uses this standard-speed voice descriptor without starting a synthesis engine.
         let descriptor: SubtitleSpeaker = phrase.language == .english ? .alex : .kseniya
         let track = DialogueCachedTrack(key: key, routeKey: DialogueCachedTrack.importRoute, catalogueText: phrase.text,

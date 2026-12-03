@@ -23,7 +23,8 @@ struct DialogueTrackView: View {
     private var ui: AppLanguage { reader.interfaceLanguage }
 
     var body: some View {
-        let busy = reader.isRunning || reader.isBusy || reader.isPreparingCapture || preparing
+        let busy = reader.isBusy || reader.isPreparingCapture || preparing
+        let imported = tracks.first(where: \.isImported)
         VStack(alignment: .leading, spacing: 8) {
             Text(ui.text("Cached audio", "Аудиодорожки")).font(.subheadline.bold())
             if tracks.isEmpty {
@@ -34,13 +35,9 @@ struct DialogueTrackView: View {
                 if tracks.allSatisfy(\.isImported) {
                     Button(ui.text("Generate audio…", "Создать озвучку…")) { editing = TrackEditorSelection(track: nil) }
                 }
-                let existing = tracks.first(where: \.isImported)
-                let title = existing == nil ? ui.text("Import audio file…", "Загрузить аудиофайл…")
-                                            : ui.text("Replace imported file…", "Заменить загруженный файл…")
-                Button { chooseFile(replacing: existing) } label: {
-                    Label(title, systemImage: existing == nil ? "plus" : "arrow.triangle.2.circlepath")
+                if tracks.count <= 1 || imported != nil {
+                    fileButton(replacing: imported ?? tracks.first)
                 }
-                .labelStyle(.iconOnly).accessibilityLabel(title).help(title)
             }.disabled(busy)
             Group {
                 ForEach(tracks, id: \.routeKey) { track in
@@ -66,6 +63,7 @@ struct DialogueTrackView: View {
                         if track.compactPauses {
                             Text(ui.text("Short pauses", "Короткие паузы")).font(.caption).foregroundStyle(.secondary)
                         }
+                        if tracks.count > 1 && imported == nil { fileButton(replacing: track).disabled(busy) }
                         HStack(spacing: 8) {
                             let playing = reader.playingTrackKey == track.key
                             let play = playing ? ui.text("Stop track", "Остановить дорожку")
@@ -141,11 +139,27 @@ struct DialogueTrackView: View {
         }
     }
 
+    private func fileButton(replacing old: DialogueCachedTrack?) -> some View {
+        let title = old == nil ? ui.text("Import audio file…", "Загрузить аудиофайл…")
+            : ui.text("Replace track with file…", "Заменить дорожку файлом…")
+        return Button { chooseFile(replacing: old) } label: {
+            Label(old == nil ? ui.text("Import…", "Загрузить…") : ui.text("Replace…", "Заменить…"),
+                  systemImage: old == nil ? "plus" : "arrow.triangle.2.circlepath")
+        }
+        .accessibilityLabel(title).help(title)
+    }
+
     private func chooseFile(replacing old: DialogueCachedTrack?) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.wav, .aiff, .mp3, .mpeg4Audio]
         panel.prompt = old == nil ? ui.text("Import", "Загрузить") : ui.text("Replace", "Заменить")
-        panel.message = ui.text("Choose a recording for “\(phrase.text)”.", "Выбери запись для реплики «\(phrase.text)».")
+        if let old {
+            let name = old.importedFilename ?? old.speaker.title
+            panel.message = ui.text("Replace “\(name)” with a recording for the full line “\(phrase.text)”.",
+                                    "Заменить «\(name)» записью для всей реплики «\(phrase.text)».")
+        } else {
+            panel.message = ui.text("Choose a recording for “\(phrase.text)”.", "Выбери запись для реплики «\(phrase.text)».")
+        }
         importing = true
         error = ""
         Task {
@@ -212,8 +226,7 @@ private struct DialogueTrackEditor: View {
                 Text(ui.text("Track settings", "Настройки дорожки")).font(.title2.bold())
                 InfoPopoverButton(title: ui.text("About track settings", "О настройках дорожки"),
                                   paragraphs: [ui.text("These controls apply to this recording. Generating it keeps the profile and character voice settings unchanged.",
-                                                       "Эти настройки действуют для этой дорожки. Создание записи сохранит настройки голосов профиля и персонажа без изменений.")],
-                                  invertedExclamation: true)
+                                                       "Эти настройки действуют для этой дорожки. Создание записи сохранит настройки голосов профиля и персонажа без изменений.")])
             }
             ScrollView {
                 Text(track?.spokenText ?? phrase.text).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)

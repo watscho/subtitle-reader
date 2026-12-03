@@ -15,6 +15,7 @@ struct DialogueProfileCheck {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(suite)
         defer { defaults.removePersistentDomain(forName: suite); try? fm.removeItem(at: root) }
+        try checkRecordingChoices(in: root)
         try await checkGTAArchive(in: root)
         try await checkBundledCatalogue(in: root)
         let reader = Reader(defaults: defaults, warmVoices: false, libraryRoot: root)
@@ -84,6 +85,149 @@ struct DialogueProfileCheck {
         let editedAudio = try DialogueAudioFile.Writer(editedURL)
         try editedAudio.append(Data(repeating: 7, count: 480), rate: 24_000)
         try editedAudio.finish()
+        let shared = root.appendingPathComponent("Selected.srpack")
+        var screenGame = reader.activeGame
+        let frame = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let region = WindowRegion(selection: CGRect(x: 200, y: 500, width: 700, height: 100), in: frame)!
+        screenGame.capture = .window(SavedGameWindow(bundleID: "private.app", title: "Private window", size: frame.size, region: region))
+        screenGame.remotePlay = true
+        let cast = reader.characters.roster(for: screenGame.rosterKey)
+        let sanitized = try ProfileExportOptions().transfer(game: screenGame, roster: cast).encode()
+        precondition(sanitized.range(of: Data("Private window".utf8)) == nil)
+        let complete = try ProfileExportOptions.full.transfer(game: screenGame, roster: cast).encode()
+        precondition(complete.range(of: Data("Private window".utf8)) != nil)
+        for mask in 0..<16 {
+            let options = ProfileExportOptions(characters: mask & 1 != 0, recordings: mask & 2 != 0,
+                                               catalogue: mask & 4 != 0, history: mask & 8 != 0, screen: true)
+            try await reader.exportGamePackage(profileID: gameID, options: options, to: shared)
+            let preview = try ImportDocument(url: shared, destination: gameID)
+            guard case .fullProfile(let copy) = preview.file, let folder = preview.packageURL else { fatalError() }
+            precondition(copy.roster.characters.isEmpty == !options.characters)
+            precondition(preview.counts?.history == (options.history ? 2 : 0))
+            precondition(preview.counts?.recordings == (options.recordings ? 1 : 0))
+            let files = try fm.contentsOfDirectory(atPath: folder.appending(path: "audio").path)
+            if !options.recordings { precondition(files.isEmpty) }
+            if !options.history {
+                let bytes = try Data(contentsOf: shared)
+                precondition(bytes.range(of: Data("The roxd".utf8)) == nil)
+                precondition(copy.roster.characters.allSatisfy { $0.example.isEmpty })
+                if !options.catalogue {
+                    precondition(preview.counts?.lines == (options.recordings ? 1 : 0))
+                    precondition(bytes.range(of: Data("See you soon.".utf8)) == nil)
+                }
+            }
+        }
+        print("PASS selective profile export, 16 data combinations, OCR bytes, audio and window privacy")
+        let archive = root.appendingPathComponent("Game.srpack")
+        try await reader.exportGamePackage(profileID: gameID, to: archive)
+        try await reader.exportGamePackage(profileID: gameID, to: archive)
+        let portable = try ImportDocument(url: archive, destination: gameID)
+        precondition(portable.counts?.history == 2 && portable.counts?.recordings == 1)
+        guard case .fullProfile(let portableCopy) = portable.file, let contents = portable.packageURL else {
+            fatalError("Missing portable profile")
+        }
+        let otherSuite = UUID().uuidString
+        let otherDefaults = UserDefaults(suiteName: otherSuite)!
+        defer { otherDefaults.removePersistentDomain(forName: otherSuite) }
+        let recipient = Reader(defaults: otherDefaults, warmVoices: false, libraryRoot: root.appending(path: "recipient"),
+                               voice: SubtitleVoice(processes: [:]), bundledCatalogue: nil)
+        let originalID = recipient.activeGame.id
+        try await recipient.importGamePackage(from: contents, transfer: portable.file, roster: portableCopy.roster, destination: originalID)
+        let importedID = recipient.activeGame.id
+        precondition(importedID != originalID && recipient.gameProfiles.count == 2)
+        let received = try recipient.dialogueStore(for: importedID)
+        let receivedTracks = try received.tracks(for: received.catalog(search: sentence)[0])
+        let receivedHistory = try received.history()
+        precondition(receivedTracks.contains(edited) && receivedHistory.count == events.count)
+        try DialogueAudioFile.validate(recipient.dialogueFiles.audio(for: importedID).appendingPathComponent(audioURL.lastPathComponent))
+        let unique = try received.soleFullRecording(for: sentence, language: .english, characterID: nil)
+        precondition(unique == edited)
+        recipient.setVolume(0)
+        let receivedLine = SubtitleLine(text: sentence)!
+        recipient.receive(SubtitleFrame(hasDialogue: true, subtitles: [receivedLine]), at: ProcessInfo.processInfo.systemUptime)
+        let limit = ContinuousClock.now + .seconds(5)
+        while !recipient.canReplaySubtitle && ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(30)) }
+        precondition(recipient.queue.lastCompleted?.text == sentence, "Transferred voice did not play without models: \(recipient.status) · \(recipient.subtitle) · \(String(describing: recipient.queue.lastCompleted))")
+        let exported = root.appending(path: "received.wav")
+        try await recipient.exportAudio(edited, profileID: importedID, to: exported)
+        precondition(fm.fileExists(atPath: exported.path))
+        // Merge into an inactive profile without replacing any existing recording, even on a PCM key collision.
+        let local = try recipient.dialogueStore(for: originalID)
+        let localText = "My own dialogue."
+        try local.record(sessionID: UUID(), occurrenceID: UUID(), date: .now, rawText: localText, finalText: localText,
+                         language: .english, characterID: nil)
+        let localTrack = DialogueCachedTrack(key: edited.key, routeKey: edited.routeKey, catalogueText: localText,
+                                             spokenText: localText, speaker: edited.speaker, previousDialogue: nil,
+                                             compactPauses: false, tuning: nil, originalSpeakerID: edited.originalSpeakerID)
+        let localURL = recipient.dialogueFiles.audio(for: originalID).appending(path: edited.key + ".pcm")
+        let localWriter = try DialogueAudioFile.Writer(localURL)
+        try localWriter.append(Data(repeating: 42, count: 320), rate: 24_000)
+        try localWriter.finish()
+        try local.saveTrack(localTrack)
+        let originalBytes = try Data(contentsOf: localURL)
+        let game = recipient.gameProfiles.first { $0.id == originalID }!
+        func mergePlan() -> RosterImportPlan {
+            RosterImportPlan(existing: recipient.characters.roster(for: game.rosterKey),
+                             incoming: portableCopy.roster.characters, preset: game.recognitionPreset)
+        }
+        // A failed index insert after copying the PCM must roll back the new rows and audio together.
+        let failing = try DialogueDatabase(local.file.path)
+        try failing.execute("""
+            CREATE TRIGGER reject_test_track BEFORE INSERT ON cached_tracks
+            BEGIN SELECT RAISE(ABORT, 'forced test failure'); END
+            """)
+        do {
+            _ = try await recipient.mergeGameProfile(portable, into: originalID, options: ProfileExportOptions(),
+                                                     reading: false, plan: mergePlan())
+            fatalError("Expected an aborted merge")
+        } catch let error as DialogueDatabaseError {
+            precondition(error.details.contains("forced test failure"))
+        }
+        try failing.execute("DROP TRIGGER reject_test_track")
+        let rollbackFiles = try fm.contentsOfDirectory(atPath: localURL.deletingLastPathComponent().path)
+        let rollbackLines = try local.catalog()
+        let rollbackBytes = try Data(contentsOf: localURL)
+        precondition(rollbackFiles == [localURL.lastPathComponent] && rollbackLines.count == 1 && rollbackBytes == originalBytes)
+        print("PASS aborted merge rolled back new files and database rows")
+        let firstMerge = try await recipient.mergeGameProfile(portable, into: originalID, options: ProfileExportOptions(),
+                                                               reading: false, plan: mergePlan())
+        let newTracks = try local.tracks(for: local.catalog(search: sentence)[0])
+        let originalHistory = try local.history()
+        let retainedBytes = try Data(contentsOf: localURL)
+        precondition(firstMerge == 0 && originalHistory.count == 1 && retainedBytes == originalBytes)
+        precondition(newTracks.count == 1 && newTracks[0].key != edited.key && recipient.activeGame.id == importedID)
+        let newURL = recipient.dialogueFiles.audio(for: originalID).appending(path: newTracks[0].key + ".pcm")
+        let receivedBytes = try DialogueAudioFile.Reader(newURL).next()!
+        let expectedBytes = try DialogueAudioFile.Reader(editedURL).next()!
+        precondition(receivedBytes.data == expectedBytes.data && receivedBytes.rate == expectedBytes.rate && recipient.gameProfiles.count == 2)
+        for _ in 0..<2 {
+            let skipped = try await recipient.mergeGameProfile(portable, into: originalID, options: .full,
+                                                               reading: false, plan: mergePlan())
+            let after = try local.history()
+            let tracks = try local.tracks(for: local.catalog(search: sentence)[0])
+            precondition(skipped == 1 && after.count == 3 && tracks == newTracks)
+        }
+        let originalTracks = try local.tracks(for: local.catalog(search: localText)[0])
+        precondition(originalTracks == [localTrack])
+        let copyOptions = ProfileExportOptions(characters: false, recordings: false, catalogue: true)
+        try await recipient.importGamePackage(from: contents, transfer: portable.file,
+                                              roster: CharacterRoster(characters: [], defaultVoices: [:]),
+                                              destination: importedID, options: copyOptions, reading: false)
+        let textOnly = try recipient.dialogueStore(for: recipient.activeGame.id)
+        let textLines = try textOnly.catalog()
+        let textHistory = try textOnly.history()
+        let textKeys = try textOnly.indexedTrackKeys()
+        precondition(textLines.count >= 3 && textLines.allSatisfy { $0.speakers.isEmpty } && textHistory.isEmpty && textKeys.isEmpty)
+        print("PASS selective new profile, inactive merge, PCM collision, local audio preservation, repeat import and history")
+        let damaged = try FileHandle(forWritingTo: archive)
+        try damaged.seek(toOffset: 30)
+        try damaged.write(contentsOf: Data([0xff]))
+        try damaged.close()
+        do {
+            _ = try ImportDocument(url: archive, destination: originalID)
+            fatalError("Damaged profile accepted")
+        } catch {}
+        print("PASS single-file profile, overwrite, checksum, separate library, recordings without models and history")
         let bundle = root.appendingPathComponent("Game.srprofile")
         try await reader.exportGamePackage(profileID: gameID, to: bundle)
         // Replacing an existing package must publish a complete snapshot.
@@ -160,6 +304,67 @@ struct DialogueProfileCheck {
         try await checkImportedVoiceDefaults(afterRestart, file: file)
         try await checkRosterTools(afterRestart, defaults: defaults, root: root)
         print("PASS per-profile OCR, continuation, TSV correction, muted and unknown speakers, alias merge, >16 MiB transfer, corrupt recovery and restart")
+    }
+
+    private static func checkRecordingChoices(in root: URL) throws {
+        let here = root.appending(path: "local-choices")
+        let there = root.appending(path: "incoming-choices")
+        let local = try DialogueStore(directory: here)
+        let incoming = try DialogueStore(directory: there)
+        let sentences = ["Keep this.", "Replace this."]
+        func add(_ store: DialogueStore, text: String, key: String, route: String, sample: UInt8) throws {
+            let track = DialogueCachedTrack(key: String(repeating: key, count: 64), routeKey: String(repeating: route, count: 64),
+                                            catalogueText: text, spokenText: text, speaker: .alex, previousDialogue: nil,
+                                            compactPauses: false, tuning: nil, originalSpeakerID: SubtitleSpeaker.alex.rawValue)
+            let url = store.file.deletingLastPathComponent().appending(path: "audio/" + track.key + ".pcm")
+            if !FileManager.default.fileExists(atPath: url.path) {
+                let writer = try DialogueAudioFile.Writer(url)
+                try writer.append(Data(repeating: sample, count: 480), rate: 24_000)
+                try writer.finish()
+            }
+            try store.saveTrack(track)
+        }
+        for store in [local, incoming] {
+            for text in sentences {
+                try store.record(sessionID: UUID(), occurrenceID: UUID(), date: .now, rawText: text, finalText: text,
+                                 language: .english, characterID: nil)
+            }
+        }
+        try add(local, text: sentences[0], key: "a", route: "1", sample: 1)
+        try add(local, text: sentences[1], key: "a", route: "1", sample: 1)
+        try add(local, text: sentences[1], key: "b", route: "2", sample: 2)
+        try add(incoming, text: sentences[0], key: "c", route: "1", sample: 3)
+        try add(incoming, text: sentences[1], key: "d", route: "1", sample: 4)
+        try add(incoming, text: sentences[1], key: "e", route: "2", sample: 5)
+        let matches = try DialogueStore.recordingConflicts(local: here, package: there)
+        precondition(matches.count == 2 && matches[1].local.count == 2 && matches[1].incoming.count == 2)
+        let db = try DialogueDatabase(local.file.path)
+        try db.execute("CREATE TRIGGER deny BEFORE INSERT ON cached_tracks BEGIN SELECT RAISE(ABORT,'rollback'); END")
+        do {
+            _ = try local.mergeProfile(from: there, characterIDs: [:], replacing: matches)
+            fatalError("Failed replacement must roll back")
+        } catch let error as DialogueDatabaseError { precondition(error.details.contains("rollback")) }
+        try db.execute("DROP TRIGGER deny")
+        func check(_ letters: Set<String>) throws {
+            let keys = try local.indexedTrackKeys()
+            let urls = try FileManager.default.contentsOfDirectory(at: here.appending(path: "audio"), includingPropertiesForKeys: nil)
+            precondition(keys == Set(letters.map { String(repeating: $0, count: 64) }) && urls.count == keys.count)
+            for url in urls { try DialogueAudioFile.validate(url) }
+        }
+        try check(["a", "b"])
+        let skipped = try local.mergeProfile(from: there, characterIDs: [:], replacing: [matches[1]])
+        precondition(skipped == 1)
+        try check(["a", "d", "e"])
+        do {
+            _ = try local.mergeProfile(from: there, characterIDs: [:], replacing: matches)
+            fatalError("Stale choices must be rejected")
+        } catch is BilingualText {}
+        try check(["a", "d", "e"])
+        let all = try DialogueStore.recordingConflicts(local: here, package: there)
+        let remaining = try local.mergeProfile(from: there, characterIDs: [:], replacing: all)
+        precondition(remaining == 0)
+        try check(["c", "d", "e"])
+        print("PASS recording comparison, mixed and bulk replacement, shared files, stale selection and rollback")
     }
 
     @MainActor private static func checkActiveSessionRemoval(_ reader: Reader, store: DialogueStore) async throws {
@@ -446,13 +651,13 @@ struct DialogueProfileCheck {
             let character = library.entry(for: line)
             precondition(character != nil && character?.playback == nil && character?.voiceID == nil)
             precondition(library.playback(for: line) == expected)
-            precondition(library.voice(for: line, available: voices, fallback: nil) == .qwenDesignRussian)
+            precondition(library.voice(for: line, available: voices, fallback: nil) == .voxFemaleRU)
         }
         reader.assignCharacterVoice(.voxFemaleRU, id: "ru/лусия")
         reader.setCharacterPlayback(.muted, id: "ru/лусия")
         _ = try await reader.importDialogueTSV(url: file, source: "cast and NPC", mapping: mapping, profileID: game.id)
         let lucia = reader.characters.entry(named: "Лусия Каминос", language: .russian, in: game.rosterKey)
         precondition(lucia?.voiceID == SubtitleSpeaker.voxFemaleRU.rawValue && lucia?.playback == .muted)
-        print("PASS TSV aliases use the game's automatic cast volume and VoiceDesign defaults")
+        print("PASS TSV aliases use the game's automatic cast volume and VoxCPM2 defaults")
     }
 }
