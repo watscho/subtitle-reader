@@ -57,18 +57,53 @@ struct DialogueLibraryUICheck {
         window.isReleasedWhenClosed = false
         defer { window.close() }
 
+        try await checkProfileDeletion(ui, reader: reader, defaults: defaults, window: window)
         show(ReaderAboutView(language: ui), in: window)
         try await waitFor("localized minimum system requirements") {
             named(ui.text("Minimum system requirements", "Минимальные системные требования")) != nil
                 && named(ui.text("Mac with Apple silicon (arm64), macOS 15.0 or later.",
                                  "Mac с чипом Apple (arm64) и macOS 15.0 или новее.")) != nil
         }
+        show(ReaderVoiceGroup(reader: reader), in: window)
+        try await waitFor("both language rows inside the main voice group") {
+            let heading = ui.text("Subtitle voices", "Голоса субтитров")
+            guard let headingElement = named(heading), attribute(headingElement, "AXRole") as? String == "AXHeading" else { return false }
+            return [ui.text("Russian voice", "Русский голос"), ui.text("English voice", "Английский голос"),
+                    ui.text("Test Russian voice", "Проверить русский голос"), ui.text("Test English voice", "Проверить английский голос"),
+                    ui.text("Import Russian voice", "Добавить русский голос"), ui.text("Import English voice", "Добавить английский голос")]
+                    .allSatisfy { named($0) != nil }
+        }
         show(CharacterSettingsView(reader: reader), in: window)
         try await waitFor("built-in GTA VI profile") { named("GTA VI") != nil }
         try await waitFor("voice settings next to a voice") {
             named(ui.text("Voice settings", "Настроить голос"), actionable: true) != nil
         }
+        for width in [700, 740, 800, 880, 1100] {
+            window.setContentSize(NSSize(width: width, height: 775))
+            try await checkRosterRows(ui, width: width)
+            try await waitFor("single-line selection count at width \(width)") {
+                guard let count = named(ui.text("0 selected", "Выбрано 0")),
+                      let raw = attribute(count, "AXSize") else { return false }
+                var size = CGSize.zero
+                AXValueGetValue(raw as! AXValue, .cgSize, &size)
+                return size.width > 45 && size.height <= 20
+            }
+        }
+        try await press(ui.text("Ignored names · 0", "Игнорируемые имена · 0"))
+        try await waitFor("no group assignment on ignored tab") { named(ui.text("0 selected", "Выбрано 0")) == nil }
+        try await checkRosterRows(ui, width: 1100)
+        let listTitle = ui.text("Character list", "Список персонажей")
+        try await waitFor("empty roster still has a group heading") { named(listTitle) != nil }
+        let approvedCount = reader.characters.roster(for: reader.activeGame.rosterKey).characters.filter {
+            $0.language == ui && $0.status == .approved && !$0.isHidden
+        }.count
+        try await press(ui.text("Approved · ", "Одобренные · ") + String(approvedCount))
+        try await checkRosterScroll(ui, window: window, title: listTitle)
+        try await press(ui.text("New · 0", "Новые · 0"))
+        window.setContentSize(NSSize(width: 820, height: 775))
         try await checkVoiceEditor(ui, reader: reader, voice: voice, root: root)
+        try await checkCharacterTuning(ui, reader: reader, voice: voice, defaults: defaults)
+        try FileManager.default.removeItem(at: root.appending(path: "requests"))
         let gtaSource = ui.text("GTA VI subtitles on GitHub", "Субтитры GTA VI на GitHub")
         let gtaImport = ui.text("Import Russian and English…", "Импорт русского и английского…")
         precondition(named(gtaSource) == nil && named(gtaImport) == nil)
@@ -81,6 +116,13 @@ struct DialogueLibraryUICheck {
         try await waitFor(remotePlay) {
             guard let toggle = named(remotePlay) else { return false }
             return (attribute(toggle, "AXValue") as? NSNumber)?.boolValue == true
+        }
+        let exampleName = ui.text("Jason", "Джейсон")
+        let exampleSpeech = ui.text("Over here!", "Сюда!")
+        let exampleCaption = exampleName + ": " + exampleSpeech
+        try await waitFor("speaker format, sample and parsed preview agree") {
+            let captions = elements().filter { attribute($0, "AXValue") as? String == exampleCaption }
+            return captions.count >= 2 && named(exampleName) != nil && named(exampleSpeech) != nil
         }
         try await press(ui.text("Cancel", "Отмена"))
         try await waitFor { named(remotePlay) == nil }
@@ -264,6 +306,120 @@ struct DialogueLibraryUICheck {
         show(DialogueLibraryView(reader: relaunched, selection: DialogueLibrarySelection(profileID: profileID)), in: window)
         try await press(ui.text("Without audio", "Без аудио"))
         try await expectRecordingModel("Silero")
+        let speaker = SubtitleSpeaker.qwenDesignRussian
+        show(VoiceTuningButton(reader: relaunched, speaker: speaker), in: window)
+        try await press(ui.text("Voice settings", "Настроить голос"))
+        try await waitFor("untouched voice starts in Auto") {
+            named(ui.text("For this line · Calm", "Для этой реплики · Спокойно")) != nil
+                && directionText() == VoiceDirectionPreset.calm.prompt
+        }
+        try await chooseMenuItem(ui.text("No instruction", "Без инструкции"), current: auto, inViewWith: ui.text("Save", "Сохранить"))
+        try await press(ui.text("Save", "Сохранить"))
+        try await waitFor("explicitly disabled direction survives save") {
+            !GameWorkspace.load(from: defaults).active.tuning(for: speaker).usesAutomaticDirection
+                && named(ui.text("Save", "Сохранить")) == nil
+        }
+        let oldTuning = VoiceTuning(pitch: 2, gain: -3, direction: "An existing custom direction.")
+        relaunched.setVoiceTuning(oldTuning, for: speaker, profileID: profileID)
+        show(VoiceTuningButton(reader: relaunched, speaker: speaker), in: window)
+        let open = ui.text("Voice settings", "Настроить голос")
+        let save = ui.text("Save", "Сохранить")
+        let preset = VoiceDirectionPreset.all[1]
+        try await press(open)
+        try await chooseMenuItem(preset.title.localized(in: ui), current: ui.text("Custom text", "Свой текст"), inViewWith: save)
+        try await waitFor("preset replaces custom direction") { directionText() == preset.prompt }
+        try await press(ui.text("Cancel", "Отмена"))
+        try await waitFor("voice editor cancelled") { named(save) == nil }
+        precondition(relaunched.activeGame.tuning(for: speaker) == oldTuning)
+        try await press(open)
+        try await chooseMenuItem(preset.title.localized(in: ui), current: ui.text("Custom text", "Свой текст"), inViewWith: save)
+        try await chooseMenuItem(auto, current: preset.title.localized(in: ui), inViewWith: save)
+        for (line, tone) in [(ui.text("Hands up!", "Руки вверх!"), VoiceDirectionPreset.stern),
+                             (ui.text("I'm scared.", "Мне страшно."), .frightened)] {
+            try await waitFor("change the Auto sample") {
+                guard let field = elements().first(where: { attribute($0, "AXIdentifier") as? String == "voice-preview-text" })
+                else { return false }
+                _ = AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue)
+                return AXUIElementSetAttributeValue(field, "AXValue" as CFString, line as CFString) == .success
+            }
+            try await waitFor("Auto follows the sample text") { directionText() == tone.prompt }
+        }
+        try await press(save)
+        try await waitFor("persist Auto without saving the sample's specific emotion") {
+            let saved = GameWorkspace.load(from: defaults).active.tuning(for: speaker)
+            return saved.usesAutomaticDirection && saved.direction.isEmpty && named(save) == nil
+        }
+        try await press(open)
+        try await waitFor("restored Auto in the voice editor") { directionText() == VoiceDirectionPreset.calm.prompt }
+        let edited = preset.prompt + " Pause briefly."
+        try await waitFor("edit the inserted instruction") {
+            guard let field = directionField() else { return false }
+            _ = AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue)
+            return AXUIElementSetAttributeValue(field, "AXValue" as CFString, edited as CFString) == .success
+        }
+        try await press(save)
+        var expected = oldTuning
+        expected.direction = edited
+        try await waitFor("only the edited instruction is saved") {
+            GameWorkspace.load(from: defaults).active.tuning(for: speaker) == expected
+        }
+    }
+
+    private static func checkRosterScroll(_ ui: AppLanguage, window: NSWindow, title: String) async throws {
+        @MainActor func findScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, let doc = scroll.documentView,
+               doc.frame.height - scroll.contentView.bounds.height > 100 { return scroll }
+            return view.subviews.lazy.compactMap { findScroll($0) }.first
+        }
+        @MainActor func fixedPositions() -> [CGPoint] {
+            let search = elements().first { attribute($0, "AXIdentifier") as? String == "roster-search" }
+            return [search, named(title)].compactMap {
+                guard let element = $0, let raw = attribute(element, "AXPosition") else { return nil }
+                var p = CGPoint.zero
+                return AXValueGetValue(raw as! AXValue, .cgPoint, &p) ? p : nil
+            }
+        }
+        try await waitFor("roster can scroll beneath its fixed heading") {
+            guard let content = window.contentView, let scroll = findScroll(content), named(title) != nil else { return false }
+            let positions = fixedPositions()
+            guard positions.count == 2, positions[1].y > positions[0].y else { return false }
+            let clip = scroll.contentView
+            let start = clip.bounds.origin
+            clip.scroll(to: CGPoint(x: start.x, y: start.y + 80))
+            scroll.reflectScrolledClipView(clip)
+            return abs(clip.bounds.origin.y - start.y) > 60 && fixedPositions() == positions
+        }
+    }
+
+    private static func checkRosterRows(_ ui: AppLanguage, width: Int) async throws {
+        func frame(_ element: AXUIElement?) -> CGRect? {
+            guard let element, let rawPosition = attribute(element, "AXPosition"), let rawSize = attribute(element, "AXSize") else { return nil }
+            var origin = CGPoint.zero, size = CGSize.zero
+            AXValueGetValue(rawPosition as! AXValue, .cgPoint, &origin)
+            AXValueGetValue(rawSize as! AXValue, .cgSize, &size)
+            return CGRect(origin: origin, size: size)
+        }
+        try await waitFor("four filters above search and three actions at width \(width)") {
+            let all = elements()
+            @MainActor func byID(_ id: String) -> AXUIElement? { all.first { attribute($0, "AXIdentifier") as? String == "roster-" + id } }
+            let filters = ["name", "gender", "voice", "playback"].compactMap { frame(byID($0)) }
+            guard let search = frame(byID("search")) else { return false }
+            let actions = [ui.text("Delete all names…", "Удалить все имена…"), ui.text("Reset settings…", "Сбросить настройки…"),
+                           ui.text("Sync with TSV", "Синхронизировать с TSV")].compactMap { frame(named($0)) }
+            func row(_ frames: [CGRect]) -> Bool {
+                frames.count == 4 && frames.allSatisfy { abs($0.midY - frames[0].midY) < 5 && $0.width > 45 }
+                    && zip(frames, frames.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 1 }
+            }
+            return row(filters) && row([search] + actions) && search.minY > filters[0].maxY && search.width >= 95
+        }
+    }
+
+    private static func directionField() -> AXUIElement? {
+        elements().first { attribute($0, "AXIdentifier") as? String == "voice-direction-text" }
+    }
+
+    private static func directionText() -> String? {
+        directionField().flatMap { attribute($0, "AXValue") as? String }
     }
 
     private static func checkCatalogueSelection(_ ui: AppLanguage, reader: Reader, window: NSWindow, root: URL) async throws {
@@ -464,12 +620,43 @@ struct DialogueLibraryUICheck {
         try await press(ui.text("Regenerate…", "Пересоздать…"))
         try await chooseMenuItem(alternate.title, current: original.speaker.title,
                                  inViewWith: ui.text("Track settings", "Настройки дорожки"))
+        try await waitFor("delivery help in the track editor") {
+            named(ui.text("How to describe delivery", "Как описать подачу"), actionable: true) != nil
+        }
+        let presets = VoiceDirectionPreset.all
+        precondition(presets.count == 10 && Set(presets.map(\.prompt)).count == 10)
+        var currentPreset = ui.text("Auto", "Авто")
+        try await waitFor("track starts with automatic delivery") {
+            directionText() == VoiceDirectionPreset.inferred(from: original.spokenText).prompt
+        }
+        for preset in presets {
+            let title = preset.title.localized(in: ui)
+            try await chooseMenuItem(title, current: currentPreset, inViewWith: ui.text("Track settings", "Настройки дорожки"))
+            try await waitFor("English delivery instruction for " + title) { directionText() == preset.prompt }
+            currentPreset = title
+        }
+        try await chooseMenuItem(ui.text("Auto", "Авто"), current: currentPreset,
+                                 inViewWith: ui.text("Track settings", "Настройки дорожки"))
+        let inferred = VoiceDirectionPreset.inferred(from: original.spokenText)
+        try await waitFor("automatic delivery for this track") { directionText() == inferred.prompt }
         try await press(ui.text("Regenerate track", "Пересоздать дорожку"))
         try await waitFor("history recording uses the selected model") {
-            guard let track = try? store.tracks(for: phrase).first, track.speaker == alternate, track.key != original.key else { return false }
+            guard let track = try? store.tracks(for: phrase).first, track.speaker == alternate, track.key != original.key,
+                  track.tuning?.usesAutomaticDirection == true else { return false }
             return elements().contains { attribute($0, "AXIdentifier") as? String == "delete-track-" + track.key &&
                 attribute($0, "AXEnabled") as? Bool == true }
         }
+        let heardDirection = try String(contentsOf: root.appending(path: "last-direction"), encoding: .utf8)
+        precondition(heardDirection == inferred.prompt)
+        try await press(ui.text("Regenerate…", "Пересоздать…"))
+        try await chooseMenuItem(VoiceDirectionPreset.sarcastic.title.localized(in: ui), current: ui.text("Auto", "Авто"),
+                                 inViewWith: ui.text("Track settings", "Настройки дорожки"))
+        try await press(ui.text("Regenerate track", "Пересоздать дорожку"))
+        try await waitFor("manual track delivery overrides Auto") {
+            (try? store.tracks(for: phrase).first?.tuning?.direction) == VoiceDirectionPreset.sarcastic.prompt
+        }
+        let manualDirection = try String(contentsOf: root.appending(path: "last-direction"), encoding: .utf8)
+        precondition(manualDirection == VoiceDirectionPreset.sarcastic.prompt)
         try await press(ui.text("Delete track…", "Удалить дорожку…"))
         try await confirmDeletion(ui.text("Delete track", "Удалить дорожку")) { (try? store.tracks(for: phrase).isEmpty) == true }
         try await checkBadges(0)
@@ -696,6 +883,57 @@ struct DialogueLibraryUICheck {
         precondition(unchangedHistory.count == history.count)
     }
 
+    private static func checkCharacterTuning(_ ui: AppLanguage, reader: Reader, voice: SubtitleVoice,
+                                             defaults: UserDefaults) async throws {
+        let previous = reader.activeGame.id
+        reader.createGame("Voice fixture")
+        let id = reader.activeGame.id
+        defer { reader.stop(prepareForNextStart: false); reader.selectGame(previous) }
+        reader.setReadingMode(.game)
+        let first = ui.text("Pilot", "Пилот"), second = ui.text("Guard", "Страж")
+        let a = try reader.ensureDialogueCharacter(named: first, language: ui, profileID: id)
+        let b = try reader.ensureDialogueCharacter(named: second, language: ui, profileID: id)
+        let speaker: SubtitleSpeaker = ui == .russian ? .aidar : .jamie
+        reader.setCharacterDefault(speaker, language: ui, gender: .male)
+        for key in [a, b] { reader.setCharacterGender(.male, id: key) }
+        let shared = VoiceTuning(pitch: -2)
+        reader.setVoiceTuning(shared, for: speaker, profileID: id)
+        let button = ui.text("Voice settings", "Настроить голос") + " · " + first
+        try await press(button)
+        try await waitFor("adjust only this character") {
+            guard let slider = named(ui.text("Pitch", "Высота")) else { return false }
+            return AXUIElementPerformAction(slider, "AXIncrement" as CFString) == .success
+        }
+        try await press(ui.text("Save", "Сохранить"))
+        try await waitFor("personal tuning persisted") {
+            GameWorkspace.load(from: defaults).characters.games[reader.activeGame.rosterKey]?[a]?.tuning(for: speaker)?.pitch == -1
+        }
+        precondition(reader.activeGame.tuning(for: speaker) == shared)
+        precondition(reader.characters.games[reader.activeGame.rosterKey]?[b]?.tuning(for: speaker) == nil)
+        let store = try reader.dialogueStore(for: id)
+        let session = UUID()
+        let text = ui.text("The door is open.", "Дверь открыта.")
+        try store.record(sessionID: session, occurrenceID: UUID(), date: .now, rawText: text, finalText: text,
+                         language: ui, characterID: a)
+        let missing = try store.historySelection(sessionID: session, search: "", audio: .withoutAudio)
+        precondition(missing.count == 1)
+        _ = try await reader.prepareMissingAudio(.history(missing), profileID: id) { _, _ in }
+        let take = try store.tracks(for: missing[0].audioPhrase).first
+        precondition(take?.characterID == a && take?.tuning?.pitch == -1)
+        for (name, pitch) in [(first, -1.0), (second, -2.0)] {
+            let line = CharacterDialogue.parse(name + ": " + text)!
+            reader.receive(SubtitleFrame(hasDialogue: true, subtitles: [line]), at: ProcessInfo.processInfo.systemUptime)
+            precondition(voice.activeTuning.pitch == pitch)
+            try await waitFor("speaker finished") { !voice.isSpeaking }
+        }
+        try await press(button)
+        try await press(ui.text("Use profile settings", "Как в профиле"))
+        try await press(ui.text("Save", "Сохранить"))
+        try await waitFor("inherit future shared changes") {
+            reader.characters.games[reader.activeGame.rosterKey]?[a]?.voiceTunings == nil
+        }
+    }
+
     private static func checkVoiceEditor(_ ui: AppLanguage, reader: Reader, voice: SubtitleVoice, root: URL) async throws {
         let button = ui.text("Voice settings", "Настроить голос")
         let pitchLabel = ui.text("Pitch", "Высота")
@@ -754,6 +992,7 @@ from pathlib import Path
 print('{"ready":true}', flush=True)
 for raw in sys.stdin:
     request = json.loads(raw)
+    (Path(sys.argv[1]) / "last-direction").write_text(request.get("voiceDirection") or "")
     with (Path(sys.argv[1]) / "requests").open("a") as log:
         print(request["text"], file=log)
     if not (Path(sys.argv[1]) / "fast-worker").exists(): time.sleep(0.5)
@@ -762,6 +1001,49 @@ for raw in sys.stdin:
     print(json.dumps({"id": request["id"], "finished": True}), flush=True)
 """#.write(to: script, atomically: true, encoding: .utf8)
         return VoiceProcess(.silero, installedModels: nil, developmentRuntime: root, script: script)
+    }
+
+    private static func checkProfileDeletion(_ ui: AppLanguage, reader: Reader, defaults: UserDefaults, window: NSWindow) async throws {
+        let original = reader.activeGame
+        let originalRoster = reader.characters.roster(for: original.rosterKey).characters.map(\.id)
+        let originalStore = try reader.dialogueStore(for: original.id)
+        let remove = ui.text("Delete profile…", "Удалить профиль…")
+        show(GameProfileSettingsView(reader: reader), in: window)
+        try await waitFor("last profile cannot be removed") {
+            named(remove).map { attribute($0, "AXEnabled") as? Bool == false } == true
+        }
+        reader.createGame("Disposable")
+        let target = reader.activeGame
+        let store = try reader.dialogueStore(for: target.id)
+        let owner = try reader.ensureDialogueCharacter(named: "Test", language: .english, profileID: target.id)
+        try store.record(sessionID: UUID(), occurrenceID: UUID(), date: .now, rawText: "Test", finalText: "Test",
+                         language: .english, characterID: owner)
+        let folder = reader.dialogueFiles.directory(for: target.id)
+        show(CharacterSettingsView(reader: reader), in: window)
+        try await press(ui.text("Settings", "Настройки"))
+        try await press(remove)
+        let prompt = ui.text("Delete profile “Disposable”?", "Удалить профиль «Disposable»?")
+        try await waitFor("confirmation names the saved profile") { named(prompt) != nil }
+        try await press(ui.text("Cancel", "Отмена"))
+        precondition(reader.activeGame.id == target.id && FileManager.default.fileExists(atPath: store.file.path))
+        guard let settingsSheet = window.attachedSheet else {
+            throw NSError(domain: "DialogueLibraryUI", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "The profile settings sheet closed after cancelling deletion."])
+        }
+        try await press(remove)
+        try await confirmDeletion(ui.text("Delete profile", "Удалить профиль")) { reader.activeGame.id == original.id }
+        // The profile changes before AppKit finishes closing both the alert and settings.
+        // The next fixture replaces this window's hosting view and changes its constraints.
+        try await waitFor("profile settings sheet finished closing") {
+            window.attachedSheet == nil && settingsSheet.sheetParent == nil && !settingsSheet.isVisible
+        }
+        let saved = GameWorkspace.load(from: defaults)
+        precondition(saved.activeID == original.id && saved.profiles.allSatisfy { $0.id != target.id })
+        precondition(saved.characters.games[target.rosterKey] == nil && !FileManager.default.fileExists(atPath: folder.path))
+        precondition(FileManager.default.fileExists(atPath: originalStore.file.path))
+        precondition(saved.characters.roster(for: original.rosterKey).characters.map(\.id) == originalRoster)
+        precondition((try? reader.dialogueStore(for: target.id)) == nil && !FileManager.default.fileExists(atPath: folder.path))
+        print("PASS " + ui.rawValue + " profile deletion, cancel, remaining profile and persistence")
     }
 
     private static func show(_ view: some View, in window: NSWindow) {
@@ -844,7 +1126,7 @@ for raw in sys.stdin:
         }
     }
 
-    private static func chooseMenuItem(_ title: String, current: String, inViewWith anchor: String) async throws {
+    private static func chooseMenuItem(_ title: String, current: String, inViewWith anchor: String, line: Int = #line) async throws {
         let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             guard let menu = note.object as? NSMenu else { return }
             let index = menu.indexOfItem(withTitle: title)
@@ -855,7 +1137,7 @@ for raw in sys.stdin:
         }
         defer { NotificationCenter.default.removeObserver(token) }
         var retryAt = Date.distantPast
-        try await waitFor("selected model " + title) {
+        try await waitFor("choose \(current) → \(title) at line \(line)") {
             guard named(anchor) != nil else { return false }
             let pickers = elements().filter { attribute($0, "AXRole") as? String == "AXPopUpButton" }
             if pickers.contains(where: { attribute($0, "AXValue") as? String == title }) { return true }
@@ -884,7 +1166,7 @@ for raw in sys.stdin:
             try await Task.sleep(for: .milliseconds(50))
         } while Date.now < deadline
         let visible = elements().compactMap { element -> String? in
-            (attribute(element, "AXDescription") ?? attribute(element, "AXTitle") ?? attribute(element, "AXValue")) as? String
+            ["AXDescription", "AXTitle", "AXValue", "AXIdentifier"].compactMap { attribute(element, $0) as? String }.joined(separator: " / ")
         }.filter { !$0.isEmpty }
         throw NSError(domain: "DialogueLibraryUI", code: 1,
                       userInfo: [NSLocalizedDescriptionKey: "\(operation). Visible controls: \(visible.joined(separator: " | "))"])

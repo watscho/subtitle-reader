@@ -5,6 +5,8 @@ struct InfoPopoverButton: View {
     let paragraphs: [String]
     var width: CGFloat = 280
 
+    var invertedExclamation = false
+
     @State private var isPresented = false
     @State private var isPinned = false
 
@@ -13,7 +15,14 @@ struct InfoPopoverButton: View {
             isPinned.toggle()
             isPresented = isPinned
         } label: {
-            Image(systemName: "info.circle")
+            Group {
+                if invertedExclamation {
+                    Text("¡").font(.system(size: 12, weight: .semibold))
+                        .frame(width: 15, height: 15).overlay(Circle().stroke(lineWidth: 1))
+                } else {
+                    Image(systemName: "info.circle")
+                }
+            }
                 .foregroundStyle(.secondary)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())

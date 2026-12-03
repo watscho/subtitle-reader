@@ -33,6 +33,17 @@ struct DialogueCachedTrackTests {
             try store.preferredTrack(catalogueText: text, spokenText: spoken, originalSpeakerID: SubtitleSpeaker.qwenDesignEnglish.rawValue,
                                      language: .english, routeKey: route)
         }
+        // A recording from another Mac remains valid when its system voice is absent here.
+        let importedVoice = SubtitleSpeaker(rawValue: "macos.en:external.voice", title: "macOS · External",
+                                            language: .english, backend: .macos)
+        let imported = DialogueCachedTrack(key: c, routeKey: c, catalogueText: "External recording",
+            spokenText: spoken, speaker: importedVoice, previousDialogue: nil, compactPauses: false,
+            tuning: tuning, originalSpeakerID: importedVoice.rawValue)
+        try expect(store.saveTrack(imported), "Save an imported macOS track")
+        try expect(store.customTracks(forOriginalSpeaker: importedVoice.rawValue, language: .english) == [imported],
+                   "Read a macOS recording without requiring its installed voice")
+        try expect(MacSystemVoices.identifier(importedVoice.rawValue, language: .russian) == nil,
+                   "A system voice ID must match its recording language")
         let natural = track(a, route: a)
         try expect(store.saveTrack(natural), "Capture can index a track before its history writer commits")
         try expect(!store.saveTrack(natural) && store.catalog().isEmpty, "Repeat audio writes must not create catalogue rows")
@@ -80,6 +91,15 @@ struct DialogueCachedTrackTests {
         try expect(store.legacyAudioPhrases(afterID: 0, limit: 4, recordedOnly: false).map(\.id) == [first.id], "Prepared track migration uses speaker links")
         try expect(preferred() == nil, "Natural tracks follow the profile's current settings")
 
+        var scoped = track(b, route: a, voice: .voxFemale, tuning: tuning)
+        scoped.characterID = "en/pilot"
+        try expect(store.saveTrack(scoped, replacing: natural), "Save a take rendered with personal tuning")
+        for owner in [nil, "en/pilot", "en/guard"] as [String?] {
+            let take = try store.preferredTrack(catalogueText: text, spokenText: spoken, originalSpeakerID: natural.originalSpeakerID,
+                                                language: .english, previousDialogue: nil, compactPauses: false, characterID: owner)
+            try expect(take == (owner == scoped.characterID ? scoped : nil), "A personal take is used only for its character")
+        }
+        try store.saveTrack(natural, replacing: scoped)
         let custom = track(b, route: a, voice: .voxFemale, tuning: tuning)
         try expect(!store.saveTrack(track(b, route: b, voice: .voxFemale, tuning: tuning), for: first),
                    "A first recording cannot overwrite or duplicate a track that appeared during rendering")

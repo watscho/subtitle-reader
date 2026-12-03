@@ -64,10 +64,7 @@ struct SubtitleReaderApp: App {
                         .help(reader.replayButtonHelp)
                 }
 
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 12) {
-                    voiceRow(.russian, language: language)
-                    voiceRow(.english, language: language)
-                }
+                ReaderVoiceGroup(reader: reader)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(language.text("Offline voice packs", "Пакеты голосов для офлайн-озвучки"))
@@ -239,48 +236,6 @@ struct SubtitleReaderApp: App {
         let movie = language.text("Movie reads all recognized lines in order.",
                                   "«Кино» читает все распознанные реплики по порядку.")
         return InfoPopoverButton(title: title, paragraphs: [game, movie])
-    }
-
-    private func voiceRow(_ voiceLanguage: AppLanguage, language: AppLanguage) -> some View {
-        let russian = voiceLanguage == .russian
-        let title = russian ? language.text("Russian voice", "Русский голос") : language.text("English voice", "Английский голос")
-        let testTitle = russian ? language.text("Test Russian voice", "Проверить русский голос")
-                                : language.text("Test English voice", "Проверить английский голос")
-        let importTitle = russian ? language.text("Import Russian voice", "Добавить русский голос")
-                                  : language.text("Import English voice", "Добавить английский голос")
-        let speakers = reader.availableSpeakers(for: voiceLanguage)
-        let selected = reader.selectedSpeaker(for: voiceLanguage)
-        let desired = russian ? reader.activeGame.settings.russianVoiceID : reader.activeGame.settings.englishVoiceID
-        let savedVoiceAvailable = speakers.contains { $0.rawValue == desired }
-        let selectedTitle = selected.map {
-            savedVoiceAvailable ? $0.title : language.text("Fallback", "Временный голос") + " · " + $0.title
-        } ?? language.text("Unavailable", "Недоступен")
-        return GridRow {
-            Text(title)
-                .fixedSize(horizontal: true, vertical: false)
-                .accessibilityHidden(true)
-            VoiceSelectionMenu(title: title, selectedTitle: selectedTitle,
-                               selection: Binding(get: { desired }, set: { id in
-                    if let speaker = speakers.first(where: { $0.rawValue == id }) { reader.setSpeaker(speaker) }
-                })) {
-                if !savedVoiceAvailable {
-                    Text(selectedTitle).tag(desired)
-                }
-                ForEach(speakers, id: \.self) { Text($0.title).tag($0.rawValue) }
-            }
-            .disabled(selected == nil || reader.isBusy)
-            Button { reader.previewVoice(voiceLanguage) } label: {
-                Label(testTitle, systemImage: "speaker.wave.2").labelStyle(.iconOnly)
-            }
-            .help(testTitle)
-            .disabled(selected == nil || reader.isBusy || reader.isRunning)
-            VoiceTuningButton(reader: reader, speaker: selected)
-            Button { reader.importVoice(voiceLanguage) } label: {
-                Label(importTitle, systemImage: "plus").labelStyle(.iconOnly)
-            }
-            .help(importTitle + " · Piper .onnx + .onnx.json")
-            .disabled(reader.isBusy || reader.isChangingVoicePacks)
-        }
     }
 
     @ViewBuilder
@@ -476,7 +431,7 @@ final class Reader: ObservableObject {
                 }
                 guard isVoicePackInstalled(backend) else { throw VoicePackInstaller.Failure.installationFailed }
                 reloadProfileVoices()
-                prewarmVoices()
+                refreshRecognitionReadiness()
                 voicePackStatus = BilingualText("\(title) is ready. Select a voice above.",
                                                 "\(title) готов. Выбери голос в списке выше.")
             } catch {
@@ -493,13 +448,13 @@ final class Reader: ObservableObject {
     func removeVoicePack(_ backend: VoiceBackend) {
         guard !isChangingVoicePacks, canRemoveVoicePack(backend) else { return }
         voicePackRemoval = backend
-        prewarmVoices()
+        refreshRecognitionReadiness()
         let title = backend.title
         voicePackStatus = BilingualText("Removing \(title)…", "Удаляю \(title)…")
         Task {
             defer {
                 voicePackRemoval = nil
-                prewarmVoices()
+                refreshRecognitionReadiness()
             }
             do {
                 guard let root = VoiceProcess.installedModelsDirectory,
@@ -580,23 +535,8 @@ final class Reader: ObservableObject {
     private static let voiceImportFailed = BilingualText("Couldn't import the voice. Check the files and try again.",
                                                         "Не удалось импортировать голос. Проверь файлы и попробуй ещё раз.")
 
-    private func prewarmVoices() {
-        guard warmVoices else { return }
-        var speakers: [SubtitleSpeaker] = []
-        for language in AppLanguage.allCases {
-            let installed = availableSpeakers(for: language)
-            if let base = voiceSettings.speaker(for: language, available: installed) { speakers.append(base) }
-            if queue.mode == .game {
-                speakers += CharacterGender.allCases.compactMap {
-                    characters.defaultVoice($0, language: language, available: installed)
-                }
-            }
-        }
-        voice.prewarm(speakers)
-        observeWarmup()
-    }
-
-    private func observeWarmup() {
+    // Recognition can be prepared before capture. Speech workers start on a cache miss.
+    private func refreshRecognitionReadiness() {
         warmupMonitor?.cancel()
         guard warmVoices, !isRunning, !isBusy, hasVoices else {
             warmupState = .idle
@@ -607,11 +547,8 @@ final class Reader: ObservableObject {
         warmupState = .warming
         warmupMonitor = Task { [weak self] in
             let ocrReady = await recognition?.value != nil || recognition == nil
-            while !Task.isCancelled, self?.voice.isWarmingSelectedVoices == true {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
             guard !Task.isCancelled, let self else { return }
-            self.warmupState = ocrReady && self.voice.selectedVoicesAreReady ? .ready : .unavailable
+            self.warmupState = ocrReady && self.hasVoices ? .ready : .unavailable
         }
     }
 
@@ -676,7 +613,22 @@ final class Reader: ObservableObject {
         workspace.save(to: defaults)
     }
 
-    func selectGame(_ id: UUID) {
+    func deleteGame(_ id: UUID) throws {
+        guard id == activeGame.id, !isPickingSource else { throw CancellationError() }
+        guard let next = gameProfiles.first(where: { $0.id != id }) else {
+            throw BilingualText("Keep at least one profile.", "Нужен хотя бы один профиль.")
+        }
+        guard !importingDialogue.contains(id) else { throw Self.catalogueBusy }
+        dialoguePreparation.cancel()
+        voice.cancelAudioPreparation()
+        stop(prepareForNextStart: false)
+        try dialogueFiles.trashLibrary(for: id)
+        switchGame(next.id, removing: id)
+    }
+
+    func selectGame(_ id: UUID) { switchGame(id, removing: nil) }
+
+    private func switchGame(_ id: UUID, removing removedID: UUID?) {
         guard id != activeGame.id, !isPickingSource, gameProfiles.contains(where: { $0.id == id }) else { return }
         let resume = isRunning || restartingCapture
         dialoguePreparation.cancel()
@@ -690,13 +642,14 @@ final class Reader: ObservableObject {
         isBusy = false
         needsSource = false
         workspace.select(id)
+        if let removedID { workspace.removeInactiveProfile(removedID) }
         workspace.save(to: defaults)
         queue = SubtitleQueue(mode: activeGame.mode)
         subtitle = ""
         scene = SubtitleScene()
         reloadProfileVoices()
         voice.setVolume(voiceSettings)
-        prewarmVoices()
+        refreshRecognitionReadiness()
         status = BilingualText("Profile ready.", "Профиль загружен.")
         if resume { resumeProfileCapture() }
     }
@@ -726,7 +679,7 @@ final class Reader: ObservableObject {
             isBusy = false
             resumeProfileCapture()
         }
-        observeWarmup()
+        refreshRecognitionReadiness()
     }
 
     func setCharacterGender(_ gender: CharacterGender?, id: String) {
@@ -741,7 +694,7 @@ final class Reader: ObservableObject {
         workspace.save(to: defaults)
         capture?.updateCharacterAliases(characters.speakerAliases())
         refreshCharacterPlayback()
-        prewarmVoices()
+        refreshRecognitionReadiness()
     }
 
     func importGameCopy(_ template: GameProfile, roster: CharacterRoster, id: UUID = UUID()) {
@@ -754,7 +707,15 @@ final class Reader: ObservableObject {
     }
 
     func setCharacterStatus(_ status: GameCharacter.Status, id: String) {
-        characters.setStatus(status, id: id)
+        setCharacterStatus(status, ids: [id])
+    }
+
+    func setCharacterStatus(_ status: GameCharacter.Status, ids: Set<String>) {
+        var library = characters
+        var changed = false
+        for id in ids where library.setStatus(status, id: id) { changed = true }
+        guard changed else { return }
+        characters = library
         workspace.save(to: defaults)
         refreshCharacterPlayback()
     }
@@ -786,7 +747,15 @@ final class Reader: ObservableObject {
     }
 
     func assignCharacterVoice(_ speaker: SubtitleSpeaker?, id: String) {
-        characters.assign(speaker, id: id)
+        assignCharacterVoice(speaker, ids: [id])
+    }
+
+    func assignCharacterVoice(_ speaker: SubtitleSpeaker?, ids: Set<String>) {
+        var library = characters
+        var changed = false
+        for id in ids where library.assign(speaker, id: id) { changed = true }
+        guard changed else { return }
+        characters = library
         workspace.save(to: defaults)
         if !backgroundSpeechEnabled { refreshCharacterPlayback() }
     }
@@ -794,7 +763,7 @@ final class Reader: ObservableObject {
     func setCharacterDefault(_ speaker: SubtitleSpeaker?, language: AppLanguage, gender: CharacterGender) {
         characters.setDefault(speaker, language: language, gender: gender)
         workspace.save(to: defaults)
-        prewarmVoices()
+        refreshRecognitionReadiness()
     }
 
     init(defaults: UserDefaults = .standard, warmVoices: Bool = true, libraryRoot: URL? = nil, voice: SubtitleVoice? = nil,
@@ -805,7 +774,7 @@ final class Reader: ObservableObject {
             .appending(path: "Subtitle Reader/Dialogue Libraries", directoryHint: .isDirectory))
         self.defaults = defaults
         self.warmVoices = warmVoices
-        workspace = GameWorkspace.load(from: defaults, importedSpeakers: self.voice.availableSpeakers.filter { $0.backend == .piper },
+        workspace = GameWorkspace.load(from: defaults, importedSpeakers: self.voice.availableSpeakers.filter { $0.backend == .piper || $0.backend == .macos },
                                        bundledCatalogueAvailable: bundledCatalogue != nil)
         queue = SubtitleQueue(mode: activeGame.mode)
         if let bundledCatalogue, let id = workspace.pendingBundledCatalogue {
@@ -821,7 +790,7 @@ final class Reader: ObservableObject {
         reloadProfileVoices()
         if warmVoices { replayHotKey = ReplayHotKey { [weak self] in self?.repeatLastSubtitle() } }
         self.voice.onCachedAudio = { [weak self] request, file in self?.recordCachedAudio(request, at: file) }
-        prewarmVoices()
+        refreshRecognitionReadiness()
         if warmVoices, let root = VoiceProcess.installedModelsDirectory,
            let active = VoiceBackend.downloadablePacks.first(where: {
                !isVoicePackInstalled($0) && VoicePackInstaller.packIsLocked($0, in: root)
@@ -959,23 +928,24 @@ final class Reader: ObservableObject {
         voiceAudition = nil
         playingTrackKey = nil
         cachedPlaybackError = nil
-        voice.stop()
+        voice.stop(releaseIdle: true)
         let oldStream = stream
         stream = nil
         capture = nil
         if let oldStream { Task { try? await oldStream.stopCapture() } }
         status = BilingualText("Stopped.", "Остановлено.")
-        if prepareForNextStart { prewarmVoices() }
+        if prepareForNextStart { refreshRecognitionReadiness() }
     }
 
     func previewVoice(_ language: AppLanguage) { previewVoice(language, speaker: nil, sample: nil) }
 
-    func previewVoice(_ language: AppLanguage, speaker: SubtitleSpeaker?, sample: String?, background: Bool = false) {
+    func previewVoice(_ language: AppLanguage, speaker: SubtitleSpeaker?, sample: String?, background: Bool = false,
+                      character: GameCharacter? = nil) {
         guard let speaker = speaker ?? selectedSpeaker(for: language) else { return }
         let text = sample.map { CharacterDialogue.speechText(SubtitleLine.correctingOCR($0)) }
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         playVoiceSample(text ?? language.text("Wait. Did you see that? Come on, let's go!", "Подожди. Ты видишь? Давай, поехали!"),
-                        speaker: speaker, background: background)
+                        speaker: speaker, background: background, tuning: character?.tuning(for: speaker))
     }
 
     func setMissingRecordingModel(_ model: VoiceBackend?, profileID: UUID) {
@@ -984,8 +954,15 @@ final class Reader: ObservableObject {
         workspace.save(to: defaults)
     }
 
-    func setVoiceTuning(_ tuning: VoiceTuning, for speaker: SubtitleSpeaker, profileID: UUID) {
+    func setVoiceTuning(_ tuning: VoiceTuning, for speaker: SubtitleSpeaker, profileID: UUID, characterID: String? = nil) {
         guard profileID == activeGame.id, tuning.isValid else { return }
+        if let characterID {
+            var value = tuning
+            value.normalizeDirection(for: speaker.backend)
+            characters.setTuning(value == activeGame.tuning(for: speaker) ? nil : value, for: speaker, id: characterID)
+            workspace.save(to: defaults)
+            return
+        }
         var profile = activeGame
         profile.setVoiceTuning(tuning, for: speaker)
         guard profile.voiceTunings != activeGame.voiceTunings else { return }
@@ -1027,7 +1004,7 @@ final class Reader: ObservableObject {
         guard queue.mode != mode else { return }
         queue.mode = mode
         capture?.setSpeakerDetection(mode == .game)
-        prewarmVoices()
+        refreshRecognitionReadiness()
         workspace.active.mode = mode
         workspace.save(to: defaults)
         resetPace()
@@ -1042,7 +1019,7 @@ final class Reader: ObservableObject {
         if speaker.language == .russian { workspace.active.settings.russianVoiceID = speaker.rawValue }
         else { workspace.active.settings.englishVoiceID = speaker.rawValue }
         persistVoiceSettings()
-        prewarmVoices()
+        refreshRecognitionReadiness()
     }
 
     private var sliderProfile: VoiceSpeedProfile {
@@ -1113,7 +1090,7 @@ final class Reader: ObservableObject {
             }
         }
         guard requestCaptureAccess() else { return }
-        prewarmVoices()
+        refreshRecognitionReadiness()
 
         scene = SubtitleScene()
         do {
@@ -1122,16 +1099,12 @@ final class Reader: ObservableObject {
             var recognition: SubtitleCapture.PreparedRecognition?
             if queue.mode == .game || activeGame.remotePlay {
                 isPreparingCapture = true
-                status = BilingualText("Preparing recognition and voices…", "Готовлю распознавание и голоса…")
-                let voiceDeadline = ContinuousClock.now.advanced(by: .seconds(12))
+                status = BilingualText("Preparing recognition…", "Готовлю распознавание…")
                 recognition = await preparedRecognition?.value
                 guard sessionID == id else { return }
                 preparedRecognition = nil
                 if recognition?.size != source.subtitleSize {
                     recognition = await SubtitleCapture.prepareRecognition(size: source.subtitleSize)
-                }
-                while sessionID == id, voice.isWarmingSelectedVoices, ContinuousClock.now < voiceDeadline {
-                    try await Task.sleep(for: .milliseconds(50))
                 }
                 guard sessionID == id else { return }
             }
@@ -1371,6 +1344,7 @@ final class Reader: ObservableObject {
         let fallback = voiceSettings.speaker(for: language, available: installed)
         let routed = item.flatMap { characters.voice(for: $0.subtitle, available: installed, fallback: fallback) }
         guard let requestedSpeaker = override ?? routed ?? fallback else { return }
+        let character = item.flatMap { characters.entry(for: $0.subtitle) }
         let catalogueText = item?.subtitle.catalogueText
         var preferred: DialogueCachedTrack?
         if let catalogueText, let store = try? dialogueStore(for: activeGame.id) {
@@ -1378,13 +1352,14 @@ final class Reader: ObservableObject {
                                              compactPauses: queue.mode == .game)
             if let track = try? store.preferredTrack(catalogueText: catalogueText, spokenText: route.text,
                                                      originalSpeakerID: requestedSpeaker.rawValue, language: language,
-                                                     previousDialogue: route.previousDialogue, compactPauses: route.compactPauses),
+                                                     previousDialogue: route.previousDialogue, compactPauses: route.compactPauses,
+                                                     characterID: character?.status == .blocked ? nil : character?.id),
                FileManager.default.fileExists(atPath: trackURL(track, profileID: activeGame.id).path) {
                 preferred = track
             }
         }
         let speaker = preferred?.speaker ?? requestedSpeaker
-        let tuning = tuningOverride ?? preferred?.tuning ?? activeGame.tuning(for: speaker)
+        let tuning = tuningOverride ?? preferred?.tuning ?? character?.tuning(for: speaker) ?? activeGame.tuning(for: speaker)
         let speedProfile = VoiceSpeedProfile(backend: speaker.backend, inGame: queue.mode == .game)
         currentSubtitle = item
         if speedProfile != .standard {
@@ -1394,7 +1369,7 @@ final class Reader: ObservableObject {
         let session = sessionID
         let background = item.map { characters.isBackgroundRole($0.subtitle) } ?? previewInBackground
         let speed = currentPlaybackSpeed(profile: speedProfile, tuning: tuning)
-        let finished: (BilingualText?) -> Void = { [weak self] error in
+        let finishTurn: (BilingualText?, Bool) -> Void = { [weak self] error, skipped in
             guard let self, self.sessionID == session else { return }
             self.currentSubtitle = nil
             if let auditionID {
@@ -1403,7 +1378,7 @@ final class Reader: ObservableObject {
                 }
             } else if let error {
                 self.status = error
-            } else if let item {
+            } else if let item, !skipped {
                 self.queue.didFinish(item)
             }
             if self.queue.hasPending {
@@ -1412,6 +1387,7 @@ final class Reader: ObservableObject {
                 self.resetPace()
             }
         }
+        let finished: (BilingualText?) -> Void = { finishTurn($0, false) }
         if let preferred {
             voice.playCachedAudio(at: trackURL(preferred, profileID: activeGame.id), speaker: speaker, settings: voiceSettings,
                                   speed: speed, tuning: tuning, background: background, completion: finished)
@@ -1420,7 +1396,7 @@ final class Reader: ObservableObject {
         voice.speak(line, speaker: speaker, settings: voiceSettings, speed: speed, tuning: tuning,
                     previousDialogue: item?.subtitle.previousDialogue, compactPauses: queue.mode == .game, background: background,
                     cacheDirectory: item?.subtitle.isObjective == false ? dialogueFiles.audio(for: activeGame.id) : nil,
-                    catalogueText: catalogueText, onFirstBuffer: { receivedAt, scheduledAt in
+                    catalogueText: catalogueText, onSkipped: item == nil ? nil : { finishTurn(nil, true) }, onFirstBuffer: { receivedAt, scheduledAt in
             guard let item, !item.isReplay else { return }
             let captureMS = Int((item.enqueuedAt - item.observedAt) * 1000)
             let queueMS = Int((requestedAt - item.enqueuedAt) * 1000)
@@ -1433,6 +1409,7 @@ final class Reader: ObservableObject {
 
 extension Reader {
     func dialogueStore(for profileID: UUID) throws -> DialogueStore {
+        guard gameProfiles.contains(where: { $0.id == profileID }) else { throw CancellationError() }
         let store = try dialogueFiles.store(for: profileID)
         if recoveredDialogueID != profileID {
             try recoverImportedCharacters(store, profileID: profileID)
@@ -1498,15 +1475,15 @@ extension Reader {
         return id
     }
 
-    func syncCharactersFromTSV(profileID: UUID) async throws -> (found: Int, shown: Int, explorer: Int, history: Int) {
+    func syncCharactersFromTSV(profileID: UUID, language: AppLanguage? = nil) async throws -> (found: Int, shown: Int, explorer: Int, history: Int) {
         guard activeGame.id == profileID, importingDialogue.insert(profileID).inserted else { throw CancellationError() }
         defer { importingDialogue.remove(profileID) }
         let store = try dialogueStore(for: profileID)
         let directoryURL = dialogueFiles.directory(for: profileID).appendingPathComponent(DialogueSpeakerDirectory.filename)
         let (directory, eligibleExplorer, historyEvidence, importedIDs) = try await Task.detached(priority: .utility) {
             let directory = try DialogueSpeakerDirectory.load(from: directoryURL)
-            let explorer = try directory.map { try store.verifiedExplorerRows($0) }
-            return (directory, explorer, try DialogueStore.historySpeakerEvidence(file: store.file), try store.importedCharacterIDs())
+            let explorer = try directory.map { try store.verifiedExplorerRows($0, language: language) }
+            return (directory, explorer, try DialogueStore.historySpeakerEvidence(file: store.file), try store.importedCharacterIDs(language: language))
         }.value
         try Task.checkCancellation()
         guard activeGame.id == profileID else { throw CancellationError() }
@@ -1514,7 +1491,7 @@ extension Reader {
         var library = characters
         let previous = library.games[game] ?? [:]
         var directoryIDs: [DialogueSpeakerDirectory.Key: String] = [:]
-        for item in directory?.names ?? [] {
+        for item in directory?.names ?? [] where language == nil || item.language == language {
             let id = try library.ensureCharacter(named: item.name, language: item.language, in: game)
             directoryIDs[item.identity] = id
         }
@@ -1527,7 +1504,7 @@ extension Reader {
             }
         }
         let history = historyEvidence.compactMap { evidence -> DialogueSpeakerAttribution? in
-            guard let character = evidence.verifiedCharacter(in: library, game: game, directoryOwners: directoryOwners)
+            guard language == nil || evidence.row.language == language, let character = evidence.verifiedCharacter(in: library, game: game, directoryOwners: directoryOwners)
             else { return nil }
             return DialogueSpeakerAttribution(row: evidence.row, owner: character.id, name: character.label)
         }
@@ -1544,16 +1521,16 @@ extension Reader {
             capture?.updateCharacterAliases(characters.speakerAliases())
         }
         let linked = try await Task.detached(priority: .utility) {
-            try store.refreshSpeakerOverlays(explorer: explorer, history: history)
+            try store.refreshSpeakerOverlays(explorer: explorer, history: history, language: language)
         }.value
         dialogueLibraryDidChange(profileID: profileID)
         return (ids.count, shown, linked.explorer, linked.history)
     }
 
-    func resetCharacterSettings(profileID: UUID) -> Int {
+    func resetCharacterSettings(profileID: UUID, language: AppLanguage? = nil) -> Int {
         guard activeGame.id == profileID else { return 0 }
         var library = characters
-        let changed = library.resetCharacterSettings(in: activeGame.rosterKey)
+        let changed = library.resetCharacterSettings(in: activeGame.rosterKey, language: language)
         if changed > 0 {
             characters = library
             workspace.save(to: defaults)
@@ -1563,10 +1540,10 @@ extension Reader {
         return changed
     }
 
-    func removeAllCharacters(profileID: UUID) throws -> Int {
+    func removeAllCharacters(profileID: UUID, language: AppLanguage? = nil) throws -> Int {
         guard activeGame.id == profileID else { throw CancellationError() }
         guard !importingDialogue.contains(profileID) else { throw Self.catalogueBusy }
-        let count = characters.removeAllCharacters(in: activeGame.rosterKey)
+        let count = characters.removeAllCharacters(in: activeGame.rosterKey, language: language)
         workspace.save(to: defaults)
         refreshCharacterPlayback()
         dialogueLibraryDidChange(profileID: profileID)
@@ -1668,15 +1645,15 @@ extension Reader {
             throw BilingualText("Install a voice for this subtitle language first.", "Установи голос для этого языка субтитров.")
         }
         let compact = queue.mode == .game
-        let direction = activeGame.tuning(for: speaker).direction
+        let tuning = character.tuning(for: speaker) ?? activeGame.tuning(for: speaker)
         let requests = try await Task.detached(priority: .utility) {
             let custom = try store.customTracks(forOriginalSpeaker: speaker.rawValue, language: language)
             let overrides = Dictionary(grouping: custom.filter {
-                $0.previousDialogue == nil && FileManager.default.fileExists(atPath: audio.appendingPathComponent($0.key + ".pcm").path)
+                ($0.characterID == nil || $0.characterID == characterID) && $0.previousDialogue == nil && FileManager.default.fileExists(atPath: audio.appendingPathComponent($0.key + ".pcm").path)
             }, by: \.catalogueText)
             return try store.preparationPhrases(characterID: characterID).filter { $0.language == language }.compactMap { phrase -> DialogueAudioRequest? in
                 let request = DialogueAudioRequest(text: phrase.text.replacingOccurrences(of: "\n", with: " "), speaker: speaker,
-                                                   compactPauses: compact, voiceDirection: direction, catalogueText: phrase.text)
+                                                   compactPauses: compact, tuning: tuning, catalogueText: phrase.text)
                 if overrides[phrase.text]?.contains(where: { $0.spokenText == request.text && $0.compactPauses == request.compactPauses }) == true {
                     return nil
                 }
@@ -1830,7 +1807,7 @@ extension Reader {
         guard !isRunning, !isBusy, !isPreparingCapture, preparationID == nil else { throw Self.trackBusy }
     }
 
-    func playCachedAudio(_ track: DialogueCachedTrack, profileID: UUID) throws {
+    func playCachedAudio(_ track: DialogueCachedTrack, profileID: UUID, phrase: DialoguePhrase? = nil) throws {
         try checkTrackAction(profileID: profileID)
         let url = trackURL(track, profileID: profileID)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -1840,7 +1817,7 @@ extension Reader {
         voiceAudition = nil
         cachedPlaybackError = nil
         playingTrackKey = track.key
-        let tuning = track.tuning ?? activeGame.tuning(for: track.speaker)
+        let tuning = track.tuning ?? phrase.map { trackTuning(for: track.speaker, phrase: $0) } ?? activeGame.tuning(for: track.speaker)
         let speedProfile = VoiceSpeedProfile(backend: track.speaker.backend, inGame: queue.mode == .game)
         voice.playCachedAudio(at: url, speaker: track.speaker, settings: voiceSettings,
                               speed: tuning.playbackRate(base: voiceSettings.speed(for: speedProfile)), tuning: tuning) { [weak self] error in
@@ -1876,6 +1853,12 @@ extension Reader {
         dialogueLibraryDidChange(profileID: profileID)
     }
 
+    func trackTuning(for speaker: SubtitleSpeaker, phrase: DialoguePhrase) -> VoiceTuning {
+        if phrase.speakers.count == 1, let id = phrase.speakers.first?.characterID,
+           let value = characters.games[activeGame.rosterKey]?[id]?.tuning(for: speaker) { return value }
+        return activeGame.tuning(for: speaker)
+    }
+
     func defaultTrackSpeaker(for phrase: DialoguePhrase, available: [SubtitleSpeaker]) -> SubtitleSpeaker? {
         let fallback = voiceSettings.speaker(for: phrase.language, available: available)
         guard phrase.speakers.count == 1, let id = phrase.speakers.first?.characterID,
@@ -1901,21 +1884,24 @@ extension Reader {
         let text = previous?.spokenText ?? phrase.text.replacingOccurrences(of: "\n", with: " ")
         let compact = previous?.compactPauses ?? (queue.mode == .game)
         let request = DialogueAudioRequest(text: text, speaker: speaker, previousDialogue: previous?.previousDialogue,
-                                           compactPauses: compact, voiceDirection: tuning.direction, catalogueText: phrase.text)
+                                           compactPauses: compact, tuning: tuning, catalogueText: phrase.text)
         let originalSpeaker = defaultTrackSpeaker(for: phrase, available: installed) ?? speaker
         let naturalRequest = DialogueAudioRequest(text: text, speaker: originalSpeaker, compactPauses: compact,
-                                                  voiceDirection: activeGame.tuning(for: originalSpeaker).direction)
+                                                  tuning: trackTuning(for: originalSpeaker, phrase: phrase))
         let route: String
         if let previous { route = previous.routeKey }
         else {
             route = try await voice.naturalCacheKey(for: naturalRequest)
         }
         let key = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
+        let owner = phrase.speakers.count == 1 ? phrase.speakers.first?.characterID : nil
+        let personal = owner.flatMap { characters.games[activeGame.rosterKey]?[$0]?.tuning(for: speaker) }
         let replacement = DialogueCachedTrack(key: key, routeKey: route, catalogueText: phrase.text,
                                               spokenText: previous?.spokenText ?? naturalRequest.text, speaker: speaker,
                                               previousDialogue: previous?.previousDialogue,
                                               compactPauses: previous?.compactPauses ?? naturalRequest.compactPauses,
-                                              tuning: tuning, originalSpeakerID: previous?.originalSpeakerID ?? originalSpeaker.rawValue)
+                                              tuning: tuning, originalSpeakerID: previous?.originalSpeakerID ?? originalSpeaker.rawValue,
+                                              characterID: previous?.characterID ?? (personal == nil ? nil : owner))
         let url = trackURL(replacement, profileID: profileID)
         let oldURL = previous.map { trackURL($0, profileID: profileID) }
         try Task.checkCancellation()

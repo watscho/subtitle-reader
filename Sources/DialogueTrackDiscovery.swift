@@ -48,13 +48,13 @@ final class DialogueTrackDiscovery {
                 }
             }
             for speaker in voices[phrase.language] ?? [] {
-                let direction = profile.tuning(for: speaker).direction
+                let tuning = profile.tuning(for: speaker)
                 for fragment in fragments {
                     for compact in [false, true] {
                         candidates.insert(DialogueAudioRequest(text: fragment, speaker: speaker, compactPauses: compact, catalogueText: phrase.text))
-                        if !direction.isEmpty {
+                        if speaker.backend.supportsVoiceDirection && (tuning.usesAutomaticDirection || !tuning.direction.isEmpty) {
                             candidates.insert(DialogueAudioRequest(text: fragment, speaker: speaker, compactPauses: compact,
-                                                                  voiceDirection: direction, catalogueText: phrase.text))
+                                                                  tuning: tuning, catalogueText: phrase.text))
                         }
                     }
                 }

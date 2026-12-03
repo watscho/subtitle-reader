@@ -109,7 +109,7 @@ struct GameProfile: Codable, Identifiable {
     mutating func setVoiceTuning(_ tuning: VoiceTuning, for speaker: SubtitleSpeaker) {
         guard tuning.isValid else { return }
         var value = tuning
-        value.direction = VoiceTuning.modelDirection(tuning.direction, for: speaker.backend) ?? ""
+        value.normalizeDirection(for: speaker.backend)
         var tunings = voiceTunings ?? [:]
         tunings[speaker.rawValue] = value == VoiceTuning() ? nil : value
         voiceTunings = tunings.isEmpty ? nil : tunings
@@ -210,6 +210,15 @@ struct GameWorkspace: Codable {
         activeID = id
         characters.selectProfile(profile.rosterKey)
         characters.setRecognitionPreset(profile.recognitionPreset, for: profile.rosterKey)
+    }
+
+    mutating func removeInactiveProfile(_ id: UUID) {
+        guard id != activeID, let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        let removed = profiles.remove(at: index)
+        if !profiles.contains(where: { $0.rosterKey == removed.rosterKey }) {
+            characters.removeRoster(for: removed.rosterKey)
+        }
+        if pendingBundledCatalogue == id { pendingBundledCatalogue = nil }
     }
 
     static func name(_ input: String) -> String {

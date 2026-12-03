@@ -21,7 +21,6 @@ struct RemotePlayAudioReplay {
         guard speakers.allSatisfy(voice.availableSpeakers.contains) else {
             throw BilingualText("Install both Russian VoiceDesign voices first.", "Установи русские голоса VoiceDesign.")
         }
-        voice.prewarm(speakers)
         for speaker in speakers {
             let error: BilingualText? = await withCheckedContinuation { done in
                 voice.speak("Всё готово.", speaker: speaker, settings: settings, speed: 1.25, compactPauses: true) {

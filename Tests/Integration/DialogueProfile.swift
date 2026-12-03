@@ -385,6 +385,22 @@ struct DialogueProfileCheck {
         let second = try await reopened.syncCharactersFromTSV(profileID: game.id)
         precondition(second.shown == 0 && second.explorer == 1 && second.history == 1)
 
+        let englishNames = reopened.characters.roster(for: game.rosterKey).characters.filter { $0.language == .english && !$0.isHidden }
+        let russianNames = reopened.characters.roster(for: game.rosterKey).characters.filter { $0.language == .russian && !$0.isHidden }
+        let scoped = try await reopened.syncCharactersFromTSV(profileID: game.id, language: .russian)
+        precondition(scoped.explorer == 0 && scoped.history == 1)
+        let retainedExplorer = try store.catalog(characterID: "en/parker")
+        precondition(retainedExplorer.contains { $0.sources.contains { $0.source == DialogueStore.explorerOverlay } })
+        _ = try reopened.removeAllCharacters(profileID: game.id, language: .russian)
+        let scopedEN = try await reopened.syncCharactersFromTSV(profileID: game.id, language: .english)
+        precondition(scopedEN.shown == 0 && scopedEN.explorer == 1 && scopedEN.history == 0)
+        precondition(englishNames.allSatisfy { reopened.characters.games[game.rosterKey]?[$0.id]?.isHidden == false })
+        precondition(russianNames.allSatisfy { reopened.characters.games[game.rosterKey]?[$0.id]?.isHidden == true })
+        let retainedHistory = try store.catalog(characterID: andy)
+        precondition(retainedHistory.contains { $0.sources.contains { $0.source == DialogueStore.historyOverlay } })
+        let restoredRU = try await reopened.syncCharactersFromTSV(profileID: game.id, language: .russian)
+        precondition(restoredRU.shown > 0 && restoredRU.history == 1)
+
         let snapshot = root.appending(path: "with-directory.srprofile")
         try await reopened.exportGamePackage(profileID: game.id, to: snapshot)
         let transfer = try GameProfilePackage.manifest(at: snapshot)

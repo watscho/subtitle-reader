@@ -35,7 +35,7 @@ If a movie or series has Russian subtitles and plays with its original audio, tu
 | --- | --- |
 | Mac | Apple silicon (arm64), macOS 15.0 or later |
 | Capture | Screen Recording permission for Subtitle Reader |
-| Speech | One installed voice for the subtitle language. Voice setup needs internet access. Reading and synthesis work offline. |
+| Speech | An installed macOS voice or an optional voice pack for the subtitle language. Reading and synthesis work offline. |
 | Storage | About 10 MB for the app. With the bilingual Silero pack and its runtime, the installed footprint is about 1 GB. Allow extra temporary space during installation and additional storage for other packs, imported subtitles and cached audio. |
 
 The same requirements appear under **Subtitle Reader → About Subtitle Reader**.
@@ -44,10 +44,10 @@ The same requirements appear under **Subtitle Reader → About Subtitle Reader**
 
 1. Open the `.dmg` from [Releases](https://github.com/watscho/subtitle-reader/releases/latest) and drag **Subtitle Reader** into **Applications**.
 2. Enable subtitles in your game or video player and keep them visible on your Mac.
-3. Install a pack under **Offline voice packs**. **Download Silero** gives you voices for both languages. Choose a voice for each language and click a speaker button to hear a sample. Click **EN** or **RU** in the upper-right corner to change the interface language.
+3. Choose an installed **macOS** voice, or download an optional pack under **Offline voice packs**. Choose a voice for each language and click a speaker button to hear a sample. Click **EN** or **RU** in the upper-right corner to change the interface language.
 4. Click **Window…** and choose the game, player, or browser window. When a subtitle appears in the live window preview, draw a box around it. Check the recognized text, then press **Enter** or click **Start reading**. Use **Screen region** to draw directly on a display.
 
-In Game mode, let **Warming up…** change to **Ready** before a fast scene begins. You can also click **Start** during warm-up and let the reader begin capture when prepared.
+In Game mode, **Ready** means recognition is prepared. Speech starts from a matching saved recording when available. A new line loads only the voice engine it needs. An engine unloads after 60 seconds without generation, even while recordings play. The first new line after that pause can take a few seconds to start. **Stop** releases idle engines immediately. If macOS remains critically low on memory after cleanup, the reader skips unfinished live speech and plays saved audio until memory recovers. [Voice memory and playback fixes](docs/research/voice-memory-postmortem.md)
 
 Window capture continues when another window covers the selected one. Keep the video playing and the source window unminimized. To use other browser tabs while watching, keep the video in a separate browser window. Switching tabs in the captured window changes its contents.
 
@@ -57,7 +57,9 @@ To update, quit Subtitle Reader and replace it in **Applications** using the new
 
 ## Download voices
 
-Download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed. The app shows download progress by bytes, followed by a voice check. If you quit and reopen the app during setup, it reconnects to the active installation.
+English macOS voice menus offer Samantha (US), Daniel (UK) and Tessa (South Africa) when installed, using the highest installed quality of each. If none are installed, the menu offers one available English system voice. A previously assigned voice stays visible for that selection. Russian voices and downloaded packs remain available as before. They support pitch, speed and volume, and work without downloading a pack. To use newly installed system voices, reopen Subtitle Reader.
+
+You can also download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed. The app shows download progress by bytes, followed by a voice check. If you quit and reopen the app during setup, it reconnects to the active installation.
 
 | In-app download | Russian voices | English voices | Model and delivery |
 | --- | ---: | ---: | --- |
@@ -79,9 +81,9 @@ To free up space, hover over an installed pack and click **×**. To import your 
 | **Game profiles** | Select or create a profile in **Characters…** to restore its capture region, voices, and reading settings. **Transfer** shares a character pack or a complete profile. |
 | **Automatic language selection** | Each subtitle and replay uses the chosen voice for its detected language. |
 | **Subtitle region** | In Game mode, include the full height of overlapping subtitles. The reader groups wrapped lines by speaker and tracks a highlighted mission objective separately as it fades. |
-| **Character voices** | Open **Characters…** to choose the profile and set its male and female defaults. **EN / RU** in either window changes the interface and the character roster together. In Game mode, enable speaker names in the game and include the labels in the capture region. Names are collected locally in the selected game profile. Approve an entry, give it an installed voice, or choose **Ignore name** for an incorrect label. Unrecognized, ambiguous, and ignored names use the regular reader voice. |
+| **Character voices** | Open **Characters…** to choose the profile and set its male and female defaults. **EN / RU** in either window changes the interface and the character roster together. In Game mode, enable speaker names in the game and include the labels in the capture region. Names are collected locally in the selected game profile. Approve an entry, give it an installed voice, or choose **Ignore** for an incorrect label. Unrecognized, ambiguous, and ignored names use the regular reader voice. |
 | **Character playback** | In **Characters…**, each speaker can use automatic, foreground, background, or muted playback. Background voices use softened treble and a separate volume slider from 0% to 100% of the main voice level. The default is 25%. At 0%, background lines are left out of the speech queue. Auto uses normal volume. In the GTA VI window preview you can enable the L2 name area to bring the current NPC’s reply to the foreground and mix other passersby into the background. |
-| **Merge duplicate names** | In **Characters…**, open **Merge with…** on the duplicate and select the name to keep. The selected character keeps their settings and recognizes the duplicate spelling on future subtitles. |
+| **Merge duplicate names** | In **Characters…**, open **Merge** on the duplicate and select the name to keep. The selected character keeps their settings and recognizes the duplicate spelling on future subtitles. |
 | **Prioritize character dialogue** | Enabled by default for GTA VI. During a backlog, the reader finishes the current line and can skip waiting chatter to make time for GTA cast members or characters explicitly set to Foreground. You can turn this off in **Characters…**. |
 | **Game mode** | If dialogue falls three seconds behind, the reader finishes the current line and keeps a recent stretch of dialogue. It drops more older lines from longer queues. After two seconds without visible dialogue, it keeps the last waiting line. Highlighted objectives and manual repeats stay in the queue. |
 | **Movie mode** | Reads all recognized lines in order, including after a scene ends. |

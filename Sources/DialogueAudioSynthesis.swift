@@ -1,6 +1,8 @@
 import Foundation
 import os
 
+enum VoiceMemoryPressure { case normal, warning, critical }
+
 /// Live and silent synthesis share the same worker, request key and PCM writer.
 @MainActor
 final class DialogueAudioSynthesis {
@@ -11,6 +13,8 @@ final class DialogueAudioSynthesis {
         let request: DialogueAudioRequest?
         let receive: Receive
         let capacity: () -> Bool
+        let skipped: () -> Void
+        var mayGenerate: Bool
         var reader: DialogueAudioFile.Reader?
         var following: Job?
         var offset: UInt64 = 0
@@ -18,8 +22,11 @@ final class DialogueAudioSynthesis {
         // At most one unspooled packet if persistent storage is unavailable.
         var pending: (DialogueAudioFile.Packet, () -> Void)?
 
-        init(_ request: DialogueAudioRequest? = nil, receive: @escaping Receive, capacity: @escaping () -> Bool) {
+        init(_ request: DialogueAudioRequest? = nil, mayGenerate: Bool = false, skipped: @escaping () -> Void = {},
+             receive: @escaping Receive, capacity: @escaping () -> Bool) {
             self.request = request
+            self.mayGenerate = mayGenerate
+            self.skipped = skipped
             self.receive = receive
             self.capacity = capacity
         }
@@ -56,6 +63,7 @@ final class DialogueAudioSynthesis {
         var started = false
         var finished = false
         var receivedPCM = false
+        var isPublishing: Bool { receivedPCM && !started && !finished }
         weak var batch: Batch?
         var written: UInt64 = 0
 
@@ -74,12 +82,63 @@ final class DialogueAudioSynthesis {
     private var live: Live?
     private var batch: Batch?
     private var job: Job?
+    private var pausedRender: Job?
+    private var memoryPressure: VoiceMemoryPressure = .normal
+    private var generationSuspended = false
     var onIdle: (() -> Void)?
     var onCachedAudio: ((DialogueAudioRequest, URL) -> Void)?
 
     init(processes: [VoiceBackend: VoiceProcess]) { self.processes = processes }
 
     var activeBackend: VoiceBackend? { job?.request.speaker.backend }
+
+    func setMemoryPressure(_ level: VoiceMemoryPressure) {
+        memoryPressure = level
+        switch level {
+        case .normal:
+            generationSuspended = false
+            runBatch()
+        case .warning:
+            break
+        case .critical:
+            generationSuspended = true
+            // An outstanding lookup may still play a cache hit. A miss for this turn must
+            // never start a worker, even if normal pressure returns before disk replies.
+            live?.mayGenerate = false
+            pauseManualJobIfNeeded()
+        }
+    }
+
+    /// Called after idle workers have been released and the pressure level rechecked.
+    func cancelLiveIfMemoryPressureIsCritical() {
+        guard memoryPressure == .critical, let current = job, current.started,
+              let turn = live, turn.following === current else { return }
+        interruptJob(immediately: true)
+        skip(turn)
+    }
+
+    private func skip(_ turn: Live) {
+        guard live === turn else { return }
+        live = nil
+        turn.skipped()
+        runBatch()
+        if job == nil { onIdle?() }
+    }
+
+    private func pauseManualJobIfNeeded() {
+        guard generationSuspended, let current = job, live?.following !== current else { return }
+        // A worker that sent its final event has already generated a complete recording.
+        // Let the disk queue finish publishing it and advancing its batch cursor.
+        guard !current.isPublishing else { return }
+        if let completion = current.renderCompletion {
+            let retry = Job(current.request, id: current.id, renderCompletion: completion)
+            retry.url = current.url
+            pausedRender = retry
+            interruptJob(notifyRender: false)
+        } else if current.batch != nil {
+            interruptJob()
+        }
+    }
 
     private func onDisk<T>(_ work: @escaping () throws -> T, then done: @escaping (Result<T, Error>) -> Void) {
         disk.async {
@@ -124,9 +183,9 @@ final class DialogueAudioSynthesis {
     }
 
     func speak(_ request: DialogueAudioRequest, in directory: URL?,
-               capacity: @escaping () -> Bool, receive: @escaping Receive) {
-        if job?.renderCompletion != nil { interruptJob() }
-        let turn = Live(request, receive: receive, capacity: capacity)
+               capacity: @escaping () -> Bool, skipped: @escaping () -> Void = {}, receive: @escaping Receive) {
+        if job?.renderCompletion != nil { interruptForPlayback() }
+        let turn = Live(request, mayGenerate: !generationSuspended, skipped: skipped, receive: receive, capacity: capacity)
         live = turn
         guard let directory else {
             startLive(request, url: nil, turn: turn)
@@ -137,10 +196,12 @@ final class DialogueAudioSynthesis {
             switch result {
             case .success(let (url, reader)):
                 if let reader {
-                    if self.job?.url != url { self.interruptJob() }
+                    if self.job?.url != url { self.interruptForPlayback() }
                     turn.reader = reader
                     self.pump()
                     self.onCachedAudio?(request, url)
+                } else if !turn.mayGenerate {
+                    self.skip(turn)
                 } else if let job = self.job, job.url == url {
                     turn.following = job
                     self.pump()
@@ -155,7 +216,7 @@ final class DialogueAudioSynthesis {
     }
 
     func playCachedAudio(at url: URL, capacity: @escaping () -> Bool, receive: @escaping Receive) {
-        interruptJob()
+        interruptForPlayback()
         let turn = Live(receive: receive, capacity: capacity)
         live = turn
         onDisk({ try DialogueAudioFile.Reader(url) }) { [weak self, weak turn] result in
@@ -174,18 +235,28 @@ final class DialogueAudioSynthesis {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
-                guard live == nil, batch == nil, job == nil else {
+                guard pausedRender == nil, batch == nil, job?.renderCompletion == nil,
+                      generationSuspended || (live == nil && job == nil) else {
                     continuation.resume(throwing: BilingualText("Wait for the current audio to finish.",
                                                                "Дождись окончания текущей озвучки."))
                     return
                 }
                 let next = Job(request, id: id) { continuation.resume(with: $0) }
                 next.url = url
-                job = next
-                synthesize(next)
+                if generationSuspended { pausedRender = next }
+                else {
+                    job = next
+                    synthesize(next)
+                }
             }
         } onCancel: {
             Task { @MainActor in
+                if let parked = self.pausedRender, parked.id == id {
+                    self.pausedRender = nil
+                    // Serialize cancellation with cleanup of an earlier attempt.
+                    self.cancel(parked)
+                    return
+                }
                 guard self.job?.id == id else { return }
                 self.interruptJob()
                 self.runBatch()
@@ -195,6 +266,7 @@ final class DialogueAudioSynthesis {
     }
 
     private func startLive(_ request: DialogueAudioRequest, url: URL?, turn: Live) {
+        guard turn.mayGenerate else { skip(turn); return }
         interruptJob()
         let next = Job(request)
         next.url = url
@@ -207,6 +279,7 @@ final class DialogueAudioSynthesis {
         guard let turn = live else { return }
         live = nil
         if let job, turn.following === job && job.batch == nil { interruptJob() }
+        pauseManualJobIfNeeded()
         runBatch()
     }
 
@@ -230,13 +303,21 @@ final class DialogueAudioSynthesis {
     }
 
     private func runBatch() {
-        guard let batch, live == nil, job == nil else { return }
+        guard live == nil, job == nil else { return }
+        if !generationSuspended, let next = pausedRender {
+            pausedRender = nil
+            job = next
+            synthesize(next)
+            return
+        }
+        guard let batch else { return }
         guard batch.index < batch.requests.count else {
             self.batch = nil
             onIdle?()
             batch.completion(nil)
             return
         }
+        guard !generationSuspended else { return }
         let next = Job(batch.requests[batch.index])
         next.batch = batch
         job = next
@@ -370,23 +451,31 @@ final class DialogueAudioSynthesis {
         if job == nil { onIdle?() }
     }
 
-    private func interruptJob() {
-        guard let current = job else { return }
-        job = nil
-        cancel(current)
+    private func interruptForPlayback() {
+        // During pressure a cache hit needs no generation slot. Manual work that has already
+        // finished generating can safely publish its complete file alongside cached playback.
+        if generationSuspended, job?.isPublishing == true { return }
+        interruptJob()
     }
 
-    private func cancel(_ current: Job, with error: Error = CancellationError()) {
+    private func interruptJob(immediately: Bool = false, notifyRender: Bool = true) {
+        guard let current = job else { return }
+        job = nil
+        cancel(current, immediately: immediately || generationSuspended, notifyRender: notifyRender)
+    }
+
+    private func cancel(_ current: Job, with error: Error = CancellationError(),
+                        immediately: Bool = false, notifyRender: Bool = true) {
         let spool = current.spool
         let renderCompletion = current.renderCompletion
         spool.cancelled.withLock { $0 = true }
         disk.async {
             if renderCompletion != nil { spool.writer?.discardPublication() }
             spool.writer = nil
-            if let renderCompletion { DispatchQueue.main.async { renderCompletion(.failure(error)) } }
+            if notifyRender, let renderCompletion { DispatchQueue.main.async { renderCompletion(.failure(error)) } }
         }
         if current.started {
-            processes[current.request.speaker.backend]?.cancel(interruptImmediately: current.batch != nil || renderCompletion != nil)
+            processes[current.request.speaker.backend]?.cancel(interruptImmediately: immediately || current.batch != nil || renderCompletion != nil)
         }
     }
 

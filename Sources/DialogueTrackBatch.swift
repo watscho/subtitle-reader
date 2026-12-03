@@ -11,7 +11,7 @@ struct DialogueTrackTarget: Identifiable, Sendable {
     var id: ID { ID(phraseID: phrase.id, routeKey: track.routeKey) }
 
     func voice(for model: VoiceBackend, available: [SubtitleSpeaker]) -> SubtitleSpeaker? {
-        let original = SubtitleSpeaker.allCases.first { $0.rawValue == track.originalSpeakerID }
+        let original = (available + SubtitleSpeaker.allCases).first { $0.rawValue == track.originalSpeakerID }
         return model.voice(for: phrase.language, preferred: track.speaker, gender: original?.characterGender, available: available)
     }
 }
@@ -164,7 +164,7 @@ extension Reader {
         }
         do {
             try await generateCachedAudio(for: phrase, replacing: nil, speaker: voice,
-                                          tuning: activeGame.tuning(for: voice), profileID: profileID)
+                                          tuning: trackTuning(for: voice, phrase: phrase), profileID: profileID)
         } catch {
             try Task.checkCancellation()
             if error is CancellationError || activeGame.id != profileID { throw CancellationError() }
@@ -204,8 +204,8 @@ extension Reader {
                         throw BilingualText("No installed \(model.title) voice for \(lang).",
                                             "У модели \(model.title) нет установленного голоса для \(lang).")
                     }
-                    var tuning = target.track.tuning ?? activeGame.tuning(for: target.track.speaker)
-                    if !model.supportsVoiceDirection { tuning.direction = "" }
+                    var tuning = target.track.tuning ?? trackTuning(for: target.track.speaker, phrase: target.phrase)
+                    tuning.normalizeDirection(for: model)
                     try await generateCachedAudio(for: target.phrase, replacing: target.track, speaker: speaker,
                                                   tuning: tuning, profileID: profileID)
                 }

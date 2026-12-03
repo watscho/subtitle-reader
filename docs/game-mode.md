@@ -4,7 +4,7 @@
 2. With PS Remote Play, select its window and wait for dialogue in the preview. Draw a capture region that includes speaker names and all rows of overlapping subtitles.
 3. Open **Characters…**, select your profile, and set the default male and female voices. **EN / RU** in either window changes the interface and the character roster together.
 
-Subtitle Reader adds confirmed speaker names to **New**. Approve a character to keep the entry in **Approved**, or select an installed voice in that row. **Ignore name** moves an incorrect OCR label to **Ignored names** and reads its lines with the regular reader voice. **Restore name** returns it to **New**. Use **Muted** to skip a character’s lines.
+Subtitle Reader adds confirmed speaker names to **New**. Approve a character to keep the entry in **Approved**, or select an installed voice in that row. **Ignore** moves an incorrect OCR label to **Ignored names** and reads its lines with the regular reader voice. **Restore name** returns it to **New**. Use **Muted** to skip a character’s lines.
 
 ## Switch games
 
@@ -12,7 +12,7 @@ Use the profile picker or **+** in **Characters…** to select or create a profi
 
 During reading, selecting another profile clears the previous game's audio and resumes from the saved source. A window is matched by its application and title. If the matching window is missing or ambiguous, or the crop no longer fits, choose the source and confirm the subtitle box. When reading is stopped, choose a profile and press **Start** when ready.
 
-In Game mode, **Warming up…** appears when the app opens. **Ready** means recognition and the selected voice backends have finished preparing. Press **Start** to capture subtitles. If you press it early, the reader finishes preparation automatically. **Stop** cancels the pending start. [Startup measurements](remote-play-audio.md#ready-indicator)
+In Game mode, **Ready** means recognition has finished preparing and a voice is available. Press **Start** to capture subtitles. If you press it early, the reader finishes preparation automatically. **Stop** cancels the pending start and releases idle voice engines. A matching recording plays from disk. A new line starts the required engine, which unloads after 60 seconds without generation. If macOS stays critically low on memory after cleanup, the reader skips unfinished live speech and continues to play saved recordings. [Memory and playback checks](research/voice-memory-build71.md)
 
 ## GTA VI starter cast
 
@@ -36,7 +36,7 @@ A full profile includes game settings, capture and the roster. Import creates a 
 
 ## Combine duplicate names
 
-Open **Merge with…** on the duplicate and select the name you want to keep. The list includes characters in the same game profile and subtitle language. The selected character keeps their name, voice, playback mode, and approval status. The other spelling appears under that character and can still be found with the search field.
+Open **Merge** on the duplicate and select the name you want to keep. The list includes characters in the same game profile and subtitle language. The selected character keeps their name, voice, playback mode, and approval status. The other spelling appears under that character and can still be found with the search field.
 
 ## Mix foreground and background voices
 
@@ -46,13 +46,19 @@ In Game mode with the GTA VI preset, choose the game window. The preview shows t
 
 With L2 enabled, the reader compares the on-screen target name with the speaker at the start of each caption. A match uses the main volume, including for a character normally set to Background. Other passersby on Auto use the background mix. Muted characters stay silent and the main GTA cast on Auto keeps foreground priority.
 
-To change several characters together, open **New** or **Approved**, tick their names, and choose a mode from **Set playback**. The count shows how many characters the action will affect. If a filter hides a selected entry, its checkbox clears. Switching the profile or language clears the selection. Each character keeps their personal voice when you change the group's playback mode.
+To change several characters together, open **New** or **Approved**, tick their names, and open **Actions**. Choose **Playback** to set a mode, **Voice** to assign one voice or restore Auto, or **Approve** or **Ignore** to move the checked names. Assigning a voice also approves new names. A confirmation shows the chosen action and the number of checked characters before applying it. Cancel keeps their settings and the current selection. If a filter hides a selected entry, its checkbox clears. Switching the profile or language clears the selection. Each character keeps their personal voice when you change the group's playback mode.
 
-Drag an edge or corner of the **Characters** window to see more entries. Search and filters stay above the scrolling list. Hover over or click the info button beside **Set playback** for a description of the four modes.
+Choose **Characters… → Settings → Delete profile…** to remove the selected profile. The confirmation shows its saved name. Its catalogue, history and audio files move to the Trash. Other profiles and installed voices remain available. Create another profile first if only one remains.
+
+The character window manages the roster for the current interface language. The name menu, search, reset, delete and TSV sync use that roster. Where an imported name uses the other alphabet, the UI uses a local alias, a known spelling or a transliteration. The original name remains available for recognition and search.
+
+Each character card starts with its selection checkbox, name and gender. Merge, Approve and Ignore stay on the right. Playback and voice appear below. The link at the bottom opens that character’s dialogue and appearances.
+
+Drag an edge or corner of the **Characters** window to see more entries. Search and filters stay above the scrolling list. Hover over or click the info button beside **Actions** for a description of the four modes.
 
 **Background voice volume** is relative to the main voice level and starts at **25%**. At **0%**, Subtitle Reader skips new background lines, removes waiting background lines, and stops a background line already playing. The reset arrow restores **25%** for the selected profile.
 
-**Prioritize character dialogue** is on by default for GTA VI. The reader finishes the current line. When waiting dialogue would delay a GTA cast member or an explicitly foreground character beyond about three seconds, it keeps the most recent preceding lines that can fit. Objectives keep their places. An L2 match brings an NPC to foreground volume for that exchange. With ordinary spacing the queue reads the conversation in order.
+**Prioritize character dialogue** is on by default for GTA VI. The reader finishes the current line. When waiting dialogue would delay a GTA cast member or an explicitly foreground character beyond about three seconds, it keeps the most recent preceding lines that can fit. Objectives keep their places. An L2 match brings an NPC to foreground volume for that exchange. With ordinary spacing the queue reads the conversation in order. With priority off, Game mode can still trim stale dialogue to catch up. Hover over or click **¡** beside the checkbox for an explanation in the current interface language.
 
 When **PS Remote Play OCR** is enabled, the active capture samples at 8 Hz. See the [capture timings](remote-play-audio.md#window-capture-with-speech-at-5-and-8-hz) and [NPC replay results](npc-dialogue-audio.md) for the recording setup and trade-offs.
 

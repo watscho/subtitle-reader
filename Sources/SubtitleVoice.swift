@@ -9,7 +9,10 @@ final class SubtitleVoice {
     private let processes: [VoiceBackend: VoiceProcess]
     private lazy var synthesis: DialogueAudioSynthesis = {
         let synthesis = DialogueAudioSynthesis(processes: processes)
-        synthesis.onIdle = { [weak self] in self?.unloadUnusedProcesses() }
+        synthesis.onIdle = { [weak self] in
+            guard let self, self.memoryPressure != .normal else { return }
+            self.releaseIdleWorkers()
+        }
         return synthesis
     }()
     private let gain = AVAudioUnitEQ(numberOfBands: 3)
@@ -28,8 +31,8 @@ final class SubtitleVoice {
     private(set) var activeTuning = VoiceTuning()
     private var naturalPlaybackRate = 1.0
     private var background = false
-    private var recentCharacterBackend: VoiceBackend?
-    private var selectedBackends: Set<VoiceBackend> = []
+    private var pressureObserver: VoicePressureObserver?
+    private var memoryPressure: VoiceMemoryPressure = .normal
     private var scheduledSeconds = 0.0
     private var buffersInFlight = 0
     private var synthesisFinished = false
@@ -61,25 +64,29 @@ final class SubtitleVoice {
         processes[backend]?.usesInstalledPack == true
     }
 
-    func prewarm(_ speakers: [SubtitleSpeaker]) {
-        recentCharacterBackend = nil
-        selectedBackends = Set(speakers.map(\.backend))
-        unloadUnusedProcesses()
-        for backend in selectedBackends { processes[backend]?.prewarm() }
-    }
-
-    var isWarmingSelectedVoices: Bool {
-        selectedBackends.contains { processes[$0]?.isWarming == true }
-    }
-
-    var selectedVoicesAreReady: Bool {
-        !selectedBackends.isEmpty && selectedBackends.allSatisfy { processes[$0]?.isReady == true }
-    }
-
-    private func unloadUnusedProcesses() {
-        for (backend, process) in processes where backend != activeBackend && backend != synthesis.activeBackend && backend != recentCharacterBackend && !selectedBackends.contains(backend) {
-            process.unload()
+    private func releaseIdleWorkers(includingAbandoned: Bool = false) {
+        for (backend, process) in processes {
+            // Soft-cancelled Silero can still be computing after the owner has gone.
+            if includingAbandoned, synthesis.activeBackend != backend { process.unload() }
+            else { process.unloadIfIdle() }
         }
+    }
+
+    func handleMemoryPressure(_ level: VoiceMemoryPressure) {
+        memoryPressure = level
+        for process in processes.values { process.releaseOnIdle = level != .normal }
+        synthesis.setMemoryPressure(level)
+        guard level != .normal else { return }
+        for process in processes.values {
+            if process.isGenerating { process.trimFreeMemory() }
+            else { process.unloadIfIdle() }
+        }
+    }
+
+    func confirmCriticalPressure() {
+        guard memoryPressure == .critical else { return }
+        synthesis.cancelLiveIfMemoryPressureIsCritical()
+        releaseIdleWorkers(includingAbandoned: true)
     }
 
     init(processes: [VoiceBackend: VoiceProcess]? = nil) {
@@ -102,6 +109,8 @@ final class SubtitleVoice {
         engine.attach(pitch)
         engine.attach(gain)
         engine.attach(limiter)
+        pressureObserver = VoicePressureObserver(changed: { [weak self] in self?.handleMemoryPressure($0) },
+            criticalAfterCleanup: { [weak self] in self?.confirmCriticalPressure() })
     }
 
     func setVolume(_ settings: VoiceSettings) {
@@ -124,6 +133,7 @@ final class SubtitleVoice {
                tuning: VoiceTuning = VoiceTuning(),
                previousDialogue: String? = nil, compactPauses: Bool = false, background: Bool = false,
                cacheDirectory: URL? = nil, catalogueText: String? = nil,
+               onSkipped: (() -> Void)? = nil,
                onFirstBuffer: ((_ receivedAt: TimeInterval, _ scheduledAt: TimeInterval) -> Void)? = nil,
                completion: @escaping (BilingualText?) -> Void) {
         let playback = startPlayback(speaker: speaker, settings: settings, speed: speed, tuning: tuning,
@@ -131,8 +141,14 @@ final class SubtitleVoice {
                                      onFirstBuffer: onFirstBuffer, completion: completion)
         let request = DialogueAudioRequest(text: text, speaker: speaker,
                                            previousDialogue: previousDialogue, compactPauses: compactPauses,
-                                           voiceDirection: activeTuning.direction, catalogueText: catalogueText)
-        synthesis.speak(request, in: cacheDirectory, capacity: playback.capacity, receive: playback.receive)
+                                           tuning: activeTuning, catalogueText: catalogueText)
+        let expected = phraseID
+        synthesis.speak(request, in: cacheDirectory, capacity: playback.capacity, skipped: { [weak self] in
+            guard let self, self.phraseID == expected else { return }
+            self.stop()
+            if let onSkipped { onSkipped() }
+            else { completion(BilingualText("Skipped to free memory for the game.", "Реплика пропущена для освобождения памяти.")) }
+        }, receive: playback.receive)
     }
 
     func playCachedAudio(at url: URL, speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double,
@@ -158,11 +174,6 @@ final class SubtitleVoice {
         let id = UUID()
         phraseID = id
         activeBackend = speaker.backend
-        // Keep one on-demand model warm across turns of dialogue.
-        if !selectedBackends.contains(speaker.backend), recentCharacterBackend != speaker.backend {
-            recentCharacterBackend = speaker.backend
-            unloadUnusedProcesses()
-        }
         for band in gain.bands.prefix(2) {
             band.bypass = speaker != .fishMaleRU && speaker != .fishMaleEN
         }
@@ -233,16 +244,15 @@ final class SubtitleVoice {
         return buffer
     }
 
-    func stop() {
+    func stop(releaseIdle: Bool = false) {
         phraseID = nil
         completion = nil
-        recentCharacterBackend = nil
         synthesis.endLive()
         activeBackend = nil
         activeTuning = VoiceTuning()
         player.stop()
         engine.stop()
-        unloadUnusedProcesses()
+        if releaseIdle { releaseIdleWorkers(includingAbandoned: true) }
     }
 
     private func play(_ buffer: AVAudioPCMBuffer, id: UUID) {
@@ -274,7 +284,6 @@ final class SubtitleVoice {
         activeTuning = VoiceTuning()
         player.stop()
         synthesis.endLive()
-        unloadUnusedProcesses()
         callback?(nil)
     }
 

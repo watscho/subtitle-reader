@@ -20,6 +20,14 @@ struct GameCharacter: Codable, Identifiable {
     var gender: CharacterGender?
     var hiddenFromRoster: Bool?
 
+    var voiceTunings: [String: VoiceTuning]?
+
+    func tuning(for speaker: SubtitleSpeaker) -> VoiceTuning? {
+        guard !isHidden, status != .blocked, language == speaker.language,
+              let value = voiceTunings?[speaker.rawValue], value.isValid else { return nil }
+        return value
+    }
+
     var isHidden: Bool { hiddenFromRoster == true }
 }
 
@@ -59,8 +67,29 @@ struct CharacterFilters {
 }
 
 extension GameCharacter {
+    // Only the roster spelling changes. IDs, raw captions and recognition aliases stay intact.
+    private static let latin = CharacterSet(charactersIn: "A"..."Z").union(CharacterSet(charactersIn: "a"..."z"))
+    private static let cyrillic = CharacterSet(charactersIn: "\u{0400}"..."\u{052F}")
+
+    var displayName: String {
+        let foreign = language == .russian ? Self.latin : Self.cyrillic
+        guard label.rangeOfCharacter(from: foreign) != nil else { return label }
+        let local = language == .russian ? Self.cyrillic : Self.latin
+        if let alias = aliases?.first(where: { $0.rangeOfCharacter(from: local) != nil && $0.rangeOfCharacter(from: foreign) == nil }) {
+            return alias
+        }
+        if language == .russian {
+            switch CharacterDialogue.key(label) {
+            case "dimez", "the dimez": return "Даймз"
+            case "tip dollaz": return "Тип Доллаз"
+            default: return label.applyingTransform(StringTransform("Latin-Cyrillic"), reverse: false) ?? label
+            }
+        }
+        return label.applyingTransform(StringTransform("Cyrillic-Latin; Latin-ASCII"), reverse: false) ?? label
+    }
+
     func matchesName(_ search: String) -> Bool {
-        label.localizedCaseInsensitiveContains(search)
+        label.localizedCaseInsensitiveContains(search) || displayName.localizedCaseInsensitiveContains(search)
             || (aliases?.contains { $0.localizedCaseInsensitiveContains(search) } ?? false)
     }
 }
@@ -90,10 +119,11 @@ struct CharacterLibrary: Codable {
                         defaultVoices: voicesByGame?[game] ?? [:], importChoices: importChoicesByGame?[game])
     }
 
-    mutating func resetCharacterSettings(in game: String) -> Int {
+    mutating func resetCharacterSettings(in game: String, language: AppLanguage?) -> Int {
         guard var entries = games[game] else { return 0 }
         var changed = 0
-        for (id, var entry) in entries where !entry.isHidden && (entry.voiceID != nil || entry.playback != nil || entry.gender != nil) {
+        for (id, var entry) in entries where (language == nil || entry.language == language) && !entry.isHidden && (entry.voiceID != nil || entry.playback != nil || entry.gender != nil || entry.voiceTunings != nil) {
+            entry.voiceTunings = nil
             entry.voiceID = nil
             entry.playback = nil
             entry.gender = nil
@@ -105,12 +135,13 @@ struct CharacterLibrary: Codable {
     }
 
     @discardableResult
-    mutating func removeAllCharacters(in game: String) -> Int {
+    mutating func removeAllCharacters(in game: String, language: AppLanguage?) -> Int {
         guard var entries = games[game] else { return 0 }
         var removed = 0
-        for (id, var entry) in entries where !entry.isHidden {
+        for (id, var entry) in entries where (language == nil || entry.language == language) && !entry.isHidden {
             entry.hiddenFromRoster = true
             entry.status = .pending
+            entry.voiceTunings = nil
             entry.voiceID = nil
             entry.playback = nil
             entry.gender = nil
@@ -203,6 +234,7 @@ struct CharacterLibrary: Codable {
             entries.removeValue(forKey: entry.id)
             let stored = entries[key]
             if var stored, priority(stored) >= priority(entry) {
+                stored.voiceTunings = Self.mergeTunings(stored.voiceTunings, entry.voiceTunings)
                 stored.gender = stored.gender ?? entry.gender
                 stored.playback = stored.playback ?? entry.playback
                 stored.aliases = combinedAliases(stored.aliases, entry.aliases)
@@ -215,13 +247,21 @@ struct CharacterLibrary: Codable {
                                          playback: entry.playback ?? stored?.playback,
                                          aliases: combinedAliases(entry.aliases, stored?.aliases),
                                          gender: entry.gender ?? stored?.gender,
-                                         hiddenFromRoster: entry.isHidden && stored?.isHidden != false ? true : nil)
+                                         hiddenFromRoster: entry.isHidden && stored?.isHidden != false ? true : nil,
+                                         voiceTunings: Self.mergeTunings(entry.voiceTunings, stored?.voiceTunings))
         }
         games[game] = entries
     }
 
     func save(to defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.storageKey) }
+    }
+
+    mutating func removeRoster(for key: String) {
+        games.removeValue(forKey: key)
+        voicesByGame?.removeValue(forKey: key)
+        recognitionPresets?.removeValue(forKey: key)
+        importChoicesByGame?.removeValue(forKey: key)
     }
 
     mutating func selectProfile(_ name: String) {
@@ -343,8 +383,11 @@ struct CharacterLibrary: Codable {
         character.gender ?? CharacterNames.infer(character.label, profile: recognitionPreset(for: game))
     }
 
-    mutating func setStatus(_ status: GameCharacter.Status, id: String) {
+    @discardableResult
+    mutating func setStatus(_ status: GameCharacter.Status, id: String) -> Bool {
+        guard let entry = games[profile]?[id], !entry.isHidden, entry.status != status else { return false }
         games[profile]?[id]?.status = status
+        return true
     }
 
     @discardableResult
@@ -364,11 +407,26 @@ struct CharacterLibrary: Codable {
         return changed
     }
 
-    mutating func assign(_ speaker: SubtitleSpeaker?, id: String) {
-        guard let entry = games[profile]?[id], entry.status != .blocked,
-              speaker == nil || speaker?.language == entry.language else { return }
+    private static func mergeTunings(_ preferred: [String: VoiceTuning]?, _ other: [String: VoiceTuning]?) -> [String: VoiceTuning]? {
+        preferred?.merging(other ?? [:]) { existing, _ in existing } ?? other
+    }
+
+    mutating func setTuning(_ tuning: VoiceTuning?, for speaker: SubtitleSpeaker, id: String) {
+        guard let entry = games[profile]?[id], !entry.isHidden, entry.status != .blocked,
+              speaker.language == entry.language, tuning?.isValid != false else { return }
+        var values = entry.voiceTunings ?? [:]
+        values[speaker.rawValue] = tuning
+        games[profile]?[id]?.voiceTunings = values.isEmpty ? nil : values
+    }
+
+    @discardableResult
+    mutating func assign(_ speaker: SubtitleSpeaker?, id: String) -> Bool {
+        guard let entry = games[profile]?[id], !entry.isHidden, entry.status != .blocked,
+              speaker == nil || speaker?.language == entry.language,
+              entry.status != .approved || entry.voiceID != speaker?.rawValue else { return false }
         games[profile]?[id]?.voiceID = speaker?.rawValue
         games[profile]?[id]?.status = .approved
+        return true
     }
 
     mutating func setDefault(_ speaker: SubtitleSpeaker?, language: AppLanguage, gender: CharacterGender) {
@@ -460,6 +518,7 @@ struct CharacterLibrary: Codable {
 
 extension SubtitleSpeaker {
     var characterGender: CharacterGender? {
+        if backend == .macos { return MacSystemVoices.genders[rawValue] }
         switch self {
         case .qwenDesignMaleRussian, .qwenDesignMaleEnglish, .voxMaleRU, .voxMale, .fishMaleRU, .fishMaleEN,
              .aidar, .eugene, .jamie, .ryan: return .male

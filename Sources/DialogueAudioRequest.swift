@@ -11,6 +11,14 @@ struct DialogueAudioRequest: Hashable {
     let catalogueText: String?
 
     init(text: String, speaker: SubtitleSpeaker, previousDialogue: String? = nil, compactPauses: Bool = false,
+         tuning: VoiceTuning, catalogueText: String? = nil) {
+        let direction = speaker.backend.supportsVoiceDirection && tuning.usesAutomaticDirection
+            ? VoiceDirectionPreset.inferred(from: text).prompt : tuning.direction
+        self.init(text: text, speaker: speaker, previousDialogue: previousDialogue, compactPauses: compactPauses,
+                  voiceDirection: direction, catalogueText: catalogueText)
+    }
+
+    init(text: String, speaker: SubtitleSpeaker, previousDialogue: String? = nil, compactPauses: Bool = false,
          voiceDirection: String? = nil, catalogueText: String? = nil) {
         self.speaker = speaker
         self.text = speaker.backend == .silero ? text : text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -59,6 +67,7 @@ final class DialogueAudioKeys {
                       request.speaker.backend.rawValue, request.speaker.rawValue,
                       request.compactPauses ? "compact" : "normal", delivery]
         if let direction = request.voiceDirection { fields += ["voice-direction", direction] }
+        if request.speaker.backend == .macos { fields.append(ProcessInfo.processInfo.operatingSystemVersionString) }
         fields += assetFields
         let bytes = try JSONEncoder().encode(fields)
         return Self.hex(SHA256.hash(data: bytes))
