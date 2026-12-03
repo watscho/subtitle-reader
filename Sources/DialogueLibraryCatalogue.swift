@@ -168,11 +168,11 @@ struct DialogueCatalogueView: View {
             }
             if filtered { trackSelectionControls }
             HStack(alignment: .top, spacing: 12) {
-                if rows.isEmpty {
-                    DialogueEmptyView(text: loading || indexingAudio ? ui.text("Loading…", "Загрузка…")
+                DialogueListPanel(ui: ui) {
+                    if rows.isEmpty {
+                        DialogueEmptyView(text: loading || indexingAudio ? ui.text("Loading…", "Загрузка…")
                                       : ui.text("No lines found", "Реплики не найдены"))
-                } else {
-                    if filtered {
+                    } else if filtered {
                         List(rows, id: \.id, selection: pageSelection) { phrase in
                             catalogueRow(phrase).tag(phrase.id)
                         }
@@ -181,13 +181,13 @@ struct DialogueCatalogueView: View {
                             catalogueRow(phrase).tag(phrase.id)
                         }
                     }
-                    if !filtered || selectedLines.count <= 1 {
-                        Divider()
-                        ScrollView {
-                            if let phrase = rows.first(where: { $0.id == detailID }) { details(phrase) }
-                            else { Text(ui.text("Select a line", "Выберите реплику")).foregroundStyle(.secondary) }
-                        }.frame(width: 254)
-                    }
+                }
+                if !rows.isEmpty && (!filtered || selectedLines.count <= 1) {
+                    Divider()
+                    ScrollView {
+                        if let phrase = rows.first(where: { $0.id == detailID }) { details(phrase) }
+                        else { Text(ui.text("Select a line", "Выберите реплику")).foregroundStyle(.secondary) }
+                    }.frame(width: 254)
                 }
             }.frame(maxHeight: .infinity)
             if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }

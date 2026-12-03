@@ -34,6 +34,7 @@ Run these commands from the project root on an Apple Silicon Mac with the Xcode 
 | Build the installer | `./package.sh` → `build/Subtitle Reader.dmg` |
 | Read the app’s build number | `plutil -extract CFBundleVersion raw -o - "build/Subtitle Reader.app/Contents/Info.plist"` |
 | Run all Swift suites and native integration checks, including the English and Russian library UI | `bash Tests/Integration/check-dialogue-library.sh` |
+| Include live ScreenCaptureKit and OCR preview on a generated window in both languages (requires Screen Recording access) | `SUBTITLE_TEST_LIVE_PREVIEW=1 bash Tests/Integration/check-dialogue-library.sh` |
 | Check character playback assignments and profile persistence | `bash Tests/Integration/check-character-playback.sh` |
 | Build the baseline and current OCR replay tools | `bash Tests/RemotePlay/build-replay.sh "$(mktemp -d)" v1.4.0` |
 | Check OCR error counts and latency calculations | `python3 -m unittest discover -s Tests/RemotePlay -p 'test_*.py'` |
@@ -41,7 +42,7 @@ Run these commands from the project root on an Apple Silicon Mac with the Xcode 
 
 To test recognition on gameplay frames, see [Reproducing the tests in the OCR report](remote-play-ocr.md#reproducing-the-tests). It lists the baseline versions, annotation format, and replay commands.
 
-For the 1.5.2 installer, platform checks and test results, see the [release verification record](progress.md#verification-results).
+For the local 1.5.3 build, published 1.5.2 installer and test results, see the [verification record](progress.md#verification-results).
 
 ### Historical checks for version 1.5.0 (39)
 

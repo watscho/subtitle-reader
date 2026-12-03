@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+### 1.5.3 (build 78)
+
+- Import a WAV, AIFF, MP3 or M4A recording for a line in the catalogue or session history. The reader plays it when the complete line appears. Export any saved take as a WAV.
+- Preview a line with its selected voice and delivery before creating or replacing a recording. A fixed status row shows when the model loads and when speech generation begins. Capture instructions stay visible in the main window.
+- Filter session history by character or unknown speaker. Search, audio filters and bulk selection work together across pages. Shaded panels mark the scrolling lists in both library tabs.
+- Use one **Import subtitles…** button for individual TSV files and, in the GTA VI profile, bilingual ZIPs or extracted folders.
+- Redrawing or dismissing the capture region cancels its pending OCR preview. Text from the previous selection can no longer replace the current preview.
+
 ## [1.5.2](https://github.com/watscho/subtitle-reader/releases/tag/v1.5.2) · 2026-12-03
 
 - VoxCPM2 and Fish S2 Pro retain a smaller pool of unused MLX buffers during speech. Voice engines start on demand and unload after 60 seconds without generation. Stop releases unused engines immediately. If macOS remains critically low on memory, the reader skips unfinished live speech, continues to play saved recordings and waits for recovery before generating more. Existing recording keys and profile assignments are unchanged. [Memory fixes and measurements](docs/research/voice-memory-postmortem.md)

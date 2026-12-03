@@ -1,5 +1,33 @@
 import SwiftUI
 
+struct VoiceStartupLabel: View {
+    let activity: VoiceStartup?
+    let language: AppLanguage
+    var fallback: String? = nil
+    var symbol = "checkmark.circle"
+    var waiting = false
+
+    var body: some View {
+        let message = activity?.message.localized(in: language) ?? fallback ?? language.text("Ready", "Готово")
+        HStack(spacing: 6) {
+            Group {
+                if activity != nil || waiting {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: symbol)
+                }
+            }
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+            Text(message).lineLimit(1)
+        }
+        .frame(height: 20, alignment: .leading)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("voice-startup")
+    }
+}
+
 private struct VoiceTuningTarget: Identifiable {
     let id = UUID()
     let profileID: UUID
@@ -108,6 +136,7 @@ private struct VoiceTuningEditor: View {
                     }
                     .fixedSize()
                 }
+                .padding(.bottom, 7)
                 TextField(ui.text("Enter a phrase", "Введи реплику"), text: $sample, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(3...4)
@@ -118,10 +147,13 @@ private struct VoiceTuningEditor: View {
                     }
                 if let error = audition?.error {
                     Text(error.localized(in: ui)).foregroundStyle(.red).font(.callout).textSelection(.enabled)
-                }
-                if reader.isRunning {
+                } else if reader.isRunning {
                     Text(ui.text("Stop reading to preview the voice.", "Останови чтение, чтобы послушать голос."))
                         .foregroundStyle(.secondary).font(.callout)
+                } else {
+                    VoiceStartupLabel(activity: playing ? reader.voiceStartup : nil, language: ui,
+                                      fallback: playing ? ui.text("Playing preview", "Прослушивание") : nil,
+                                      symbol: playing ? "speaker.wave.2" : "checkmark.circle")
                 }
             }
 
@@ -135,7 +167,6 @@ private struct VoiceTuningEditor: View {
                         .disabled(tuning == VoiceTuning())
                 }
                 if playing {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
                     Button(ui.text("Stop preview", "Остановить пробу")) { reader.stopVoiceAudition(target.id) }
                 } else {
                     Button(ui.text("Play sample", "Озвучить")) {

@@ -3,6 +3,10 @@ import Foundation
 
 @MainActor
 final class VoiceProcess {
+    enum StartupPhase: Equatable {
+        case loading, generating
+    }
+
     enum Event {
         case audio(Data, sampleRate: Double)
         case finished
@@ -94,7 +98,7 @@ final class VoiceProcess {
     private var processRuntime: URL?
     private var input: FileHandle?
     private var output: FileHandle?
-    private var pending: (id: UUID, receive: (Event, @escaping () -> Void) -> Void)?
+    private var pending: (id: UUID, progress: ((StartupPhase) -> Void)?, receive: (Event, @escaping () -> Void) -> Void)?
     private var resumeOutput: (() -> Void)?
     private var timeout: DispatchWorkItem?
     private var idleExpiry: DispatchWorkItem?
@@ -294,6 +298,7 @@ final class VoiceProcess {
 
     func request(id: UUID, text: String, speaker: SubtitleSpeaker, previousDialogue: String? = nil,
                  compactPauses: Bool = false, voiceDirection: String? = nil,
+                 progress: ((StartupPhase) -> Void)? = nil,
                  receive: @escaping (Event, @escaping () -> Void) -> Void) {
         prewarm()
         let request = Request(id: id, text: text, speaker: speaker.rawValue,
@@ -310,7 +315,7 @@ final class VoiceProcess {
         idleExpiry = nil
         generatingID = id
         trimQueued = false
-        pending = (id, receive)
+        pending = (id, progress, receive)
         do {
             try input.write(contentsOf: message)
         } catch {
@@ -319,6 +324,7 @@ final class VoiceProcess {
         }
 
         startTimeout(for: id)
+        progress?(ready ? .generating : .loading)
     }
 
     private func startTimeout(for id: UUID) {
@@ -345,7 +351,10 @@ final class VoiceProcess {
     }
 
     private func receive(_ response: Response, consumed: @escaping () -> Void) {
-        if response.ready == true { ready = true }
+        if response.ready == true, !ready {
+            ready = true
+            pending?.progress?(.generating)
+        }
         let finishedChild = response.id != nil && response.id == generatingID && response.pcm?.isEmpty != false ? process : nil
         if finishedChild != nil {
             generatingID = nil

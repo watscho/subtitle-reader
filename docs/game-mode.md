@@ -16,9 +16,9 @@ In Game mode, **Ready** means recognition has finished preparing and a voice is 
 
 ## GTA VI starter cast
 
-GTA VI is selected on first launch in Game mode with **PS Remote Play OCR** and **Prioritize character dialogue** enabled. In **Characters… → Dialogue library**, follow **GTA VI subtitles on GitHub** and use **Code → Download ZIP**. Then select **Import Russian and English…** and choose the ZIP or a folder containing `en-US.tsv` and `ru-RU.tsv`. Both languages and the speaker names are imported into the selected profile. The dump is credited to CyberLeek. [Subtitle source](https://github.com/psviethoa/gta6-text-lang)
+GTA VI is selected on first launch in Game mode with **PS Remote Play OCR** and **Prioritize character dialogue** enabled. In **Characters… → Dialogue library**, follow **GTA VI subtitles on GitHub** and use **Code → Download ZIP**. Then select **Import subtitles…** and choose the ZIP or a folder containing `en-US.tsv` and `ru-RU.tsv`. Both languages and the speaker names are imported into the selected profile. The dump is credited to CyberLeek. [Subtitle source](https://github.com/psviethoa/gta6-text-lang)
 
-Open **Dialogue library** to browse the indexed subtitles. Choose a capture source and subtitle area on your Mac. You can add more dialogue sources through **Dialogue library → Import TSV…**. Session history and generated audio are stored locally as you play.
+Open **Dialogue library** to browse the indexed subtitles. Choose a capture source and subtitle area on your Mac. You can add more dialogue sources through **Dialogue library → Import subtitles…**. Session history and generated audio are stored locally as you play.
 
 Nine starter characters appear under **Characters… → Approved**. Additional names from the archive are available under **New** after import. Short subtitle labels such as “Jason” and “Roxy” and their full names route to the same character within each language. Each uses the default male or female voice until you assign a personal voice. Updating an existing profile keeps your voice choices, approval decisions and muted characters. The reader continues to collect new names during play. [Rockstar character profiles](https://www.rockstargames.com/VI/only-in-leonida/jason) · [Rockstar credits](https://www.rockstargames.com/VI/credits)
 

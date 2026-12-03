@@ -3,6 +3,23 @@ import os
 
 enum VoiceMemoryPressure { case normal, warning, critical }
 
+struct VoiceStartup: Equatable {
+    let backend: VoiceBackend
+    let phase: VoiceProcess.StartupPhase
+
+    var message: BilingualText {
+        if backend == .macos || backend == .piper {
+            return BilingualText("Preparing voice · \(backend.title)…", "Подготовка голоса · \(backend.title)…")
+        }
+        switch phase {
+        case .loading:
+            return BilingualText("Loading voice model · \(backend.title)…", "Загрузка модели · \(backend.title)…")
+        case .generating:
+            return BilingualText("Generating speech · \(backend.title)…", "Генерация озвучки · \(backend.title)…")
+        }
+    }
+}
+
 /// Live and silent synthesis share the same worker, request key and PCM writer.
 @MainActor
 final class DialogueAudioSynthesis {
@@ -87,6 +104,10 @@ final class DialogueAudioSynthesis {
     private var generationSuspended = false
     var onIdle: (() -> Void)?
     var onCachedAudio: ((DialogueAudioRequest, URL) -> Void)?
+    var onStartup: ((VoiceStartup?) -> Void)?
+    private var startup: VoiceStartup? {
+        didSet { if startup != oldValue { onStartup?(startup) } }
+    }
 
     init(processes: [VoiceBackend: VoiceProcess]) { self.processes = processes }
 
@@ -347,7 +368,10 @@ final class DialogueAudioSynthesis {
         current.started = true
         process.request(id: current.id, text: request.text, speaker: request.speaker,
                         previousDialogue: request.previousDialogue, compactPauses: request.compactPauses,
-                        voiceDirection: request.voiceDirection) { [weak self, weak current] event, consumed in
+                        voiceDirection: request.voiceDirection, progress: { [weak self, weak current] phase in
+            guard let self, let current, self.job === current else { return }
+            self.startup = VoiceStartup(backend: request.speaker.backend, phase: phase)
+        }) { [weak self, weak current] event, consumed in
             guard let self, let current, self.job === current else { consumed(); return }
             self.handle(event, from: current, consumed: consumed)
         }
@@ -357,6 +381,7 @@ final class DialogueAudioSynthesis {
         let spool = current.spool
         switch event {
         case .audio(let data, let rate):
+            startup = nil
             current.receivedPCM = true
             let packet = DialogueAudioFile.Packet(data: data, rate: rate)
             guard let url = current.url else {
@@ -432,6 +457,7 @@ final class DialogueAudioSynthesis {
     private func complete(_ current: Job, error: BilingualText?) {
         guard job === current else { return }
         job = nil
+        startup = nil
         current.finished = true
         if let error { cancel(current, with: error) }
         else { current.renderCompletion?(.success(())) }
@@ -461,6 +487,7 @@ final class DialogueAudioSynthesis {
     private func interruptJob(immediately: Bool = false, notifyRender: Bool = true) {
         guard let current = job else { return }
         job = nil
+        startup = nil
         cancel(current, immediately: immediately || generationSuspended, notifyRender: notifyRender)
     }
 

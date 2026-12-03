@@ -65,3 +65,32 @@ struct ReaderVoiceGroup: View {
         }
     }
 }
+
+struct ReaderVoiceStatus: View {
+    @ObservedObject var reader: Reader
+
+    var body: some View {
+        let ui = reader.interfaceLanguage
+        let warming = !reader.isRunning && !reader.isBusy && reader.warmupState == .warming
+        let unavailable = !reader.isRunning && !reader.isBusy && reader.warmupState == .unavailable
+        VStack(alignment: .leading, spacing: 16) {
+            VoiceStartupLabel(activity: reader.voiceStartup, language: ui,
+                              fallback: warming ? ui.text("Warming up…", "Идёт прогрев…")
+                                  : unavailable ? ui.text("Warm-up incomplete", "Прогрев не завершён") : nil,
+                              symbol: unavailable ? "exclamationmark.circle" : "checkmark.circle", waiting: warming)
+            HStack(alignment: .firstTextBaseline) {
+                Text(reader.status.localized(in: ui)).textSelection(.enabled)
+                Spacer(minLength: 0)
+                if let rate = reader.acceleratedRate {
+                    Text(ui.text("Auto", "Авто") + " " + rate.formatted(.number.precision(.fractionLength(2)).locale(ui.locale)) + "×")
+                        .monospacedDigit()
+                }
+                if reader.queue.count > 0 {
+                    Text(ui.text("Queued: \(reader.queue.count)", "В очереди: \(reader.queue.count)")).monospacedDigit()
+                }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+    }
+}

@@ -1,5 +1,10 @@
 import Foundation
 
+enum DialogueHistorySpeaker: Hashable {
+    case character(String)
+    case unknown
+}
+
 enum DialogueAudioFilter: CaseIterable {
     case all, withAudio, withoutAudio
 
@@ -196,12 +201,30 @@ extension DialogueStore {
             }
     }
 
-    private static func historyPredicate(sessionID: UUID?, search: String, audio: DialogueAudioFilter) -> (String, [DialogueSQLValue]) {
+    func historySpeakers(sessionID: UUID) throws -> [(speaker: DialogueHistorySpeaker, rawLabel: String?)] {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        return try db.query("""
+            SELECT speaker,min(nullif(raw_speaker,'')) FROM events WHERE session=? GROUP BY speaker
+            """, [.text(sessionID.uuidString)]) { row in
+                (row.optional(0).map(DialogueHistorySpeaker.character) ?? .unknown, row.optional(1))
+        }
+    }
+
+    private static func historyPredicate(sessionID: UUID?, search: String, audio: DialogueAudioFilter,
+                                         speaker: DialogueHistorySpeaker?) -> (String, [DialogueSQLValue]) {
         var filters: [String] = []
         var values: [DialogueSQLValue] = []
         if let sessionID {
             filters.append("e.session=?")
             values.append(.text(sessionID.uuidString))
+        }
+        switch speaker {
+        case .character(let id):
+            filters.append("e.speaker=?")
+            values.append(.text(id))
+        case .unknown:
+            filters.append("e.speaker IS NULL")
+        case nil: break
         }
         if audio != .all {
             let exists = "EXISTS(SELECT 1 FROM cached_tracks t WHERE t.language=p.language AND t.catalogue_text=p.text)"
@@ -216,9 +239,10 @@ extension DialogueStore {
         return (predicate, values)
     }
 
-    func historySelection(sessionID: UUID, search: String, audio: DialogueAudioFilter) throws -> [HistoryRecordingEntry] {
+    func historySelection(sessionID: UUID, search: String, audio: DialogueAudioFilter,
+                          speaker: DialogueHistorySpeaker? = nil) throws -> [HistoryRecordingEntry] {
         let db = try DialogueDatabase(file.path, readOnly: true)
-        let (predicate, values) = Self.historyPredicate(sessionID: sessionID, search: search, audio: audio)
+        let (predicate, values) = Self.historyPredicate(sessionID: sessionID, search: search, audio: audio, speaker: speaker)
         return try db.query("""
             SELECT e.id,p.id,e.ordinal,p.text,p.language,e.speaker FROM events e JOIN phrases p ON p.id=e.phrase
             \(predicate) ORDER BY e.ordinal
@@ -229,9 +253,10 @@ extension DialogueStore {
     }
 
     func history(sessionID: UUID? = nil, search: String = "", audio: DialogueAudioFilter = .all,
+                 speaker: DialogueHistorySpeaker? = nil,
                  limit: Int = 100, offset: Int = 0) throws -> [DialogueOccurrence] {
         let db = try DialogueDatabase(file.path, readOnly: true)
-        let (predicate, values) = Self.historyPredicate(sessionID: sessionID, search: search, audio: audio)
+        let (predicate, values) = Self.historyPredicate(sessionID: sessionID, search: search, audio: audio, speaker: speaker)
         let order = sessionID == nil ? "e.time DESC,e.session DESC,e.ordinal DESC" : "e.ordinal"
         let sql = """
             SELECT e.id,e.session,e.time,e.ordinal,e.raw,p.text,p.language,e.speaker,e.raw_speaker,p.id,e.raw_caption

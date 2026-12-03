@@ -4,8 +4,14 @@ private struct DialogueHistoryQuery: Equatable {
     let session: UUID?
     let search: String
     let audio: DialogueAudioFilter
+    let speaker: DialogueHistorySpeaker?
     let ready: Bool
     let page: Int
+    let revision: Int
+}
+
+private struct DialogueHistorySpeakerQuery: Equatable {
+    let session: UUID?
     let revision: Int
 }
 
@@ -20,6 +26,9 @@ struct DialogueHistoryView: View {
     @State private var sessionError = ""
     @State private var search = ""
     @State private var audioFilter: DialogueAudioFilter = .all
+    @State private var speakerFilter: DialogueHistorySpeaker?
+    @State private var sessionSpeakers: [(speaker: DialogueHistorySpeaker, rawLabel: String?)] = []
+    @State private var speakerError = ""
     @State private var checkedSession: UUID?
     @State private var checkError = ""
     @State private var rows: [DialogueOccurrence] = []
@@ -73,7 +82,7 @@ struct DialogueHistoryView: View {
         return language
     }
     private var query: DialogueHistoryQuery {
-        DialogueHistoryQuery(session: sessionID, search: search, audio: audioFilter,
+        DialogueHistoryQuery(session: sessionID, search: search, audio: audioFilter, speaker: speakerFilter,
                              ready: filteredSession == nil || filteredSession == checkedSession,
                              page: page, revision: reader.dialogueRevision)
     }
@@ -91,6 +100,14 @@ struct DialogueHistoryView: View {
                 if sessionPage > 0 || moreSessions {
                     DialoguePagination(ui: ui, page: $sessionPage, hasMore: moreSessions)
                 }
+                Picker(ui.text("Character", "Персонаж"), selection: $speakerFilter) {
+                    Text(ui.text("All characters", "Все персонажи")).tag(nil as DialogueHistorySpeaker?)
+                    ForEach(sessionSpeakers.sorted {
+                        speakerLabel($0).compare(speakerLabel($1), options: [.caseInsensitive, .numeric], locale: ui.locale) == .orderedAscending
+                    }, id: \.speaker) { option in
+                        Text(speakerLabel(option)).tag(Optional(option.speaker))
+                    }
+                }.frame(maxWidth: 215).disabled(sessionSpeakers.isEmpty)
                 Spacer()
                 Button(ui.text("Delete session…", "Удалить сеанс…"), role: .destructive) {
                     if let sessionID { confirm(.session(sessionID)) }
@@ -136,31 +153,35 @@ struct DialogueHistoryView: View {
                 }.disabled(!canEditSelectedAudio)
             }
             HStack(alignment: .top, spacing: 12) {
-                if rows.isEmpty {
-                    DialogueEmptyView(text: !checkError.isEmpty && !query.ready ? ui.text("Audio unavailable", "Аудио недоступно") :
-                        !query.ready ? ui.text("Checking recordings…", "Проверка аудиодорожек…") :
-                        loading ? ui.text("Loading…", "Загрузка…") :
-                        (sessionID == nil ? ui.text("History appears when the game shows subtitles.", "История появится, когда в игре будут показаны субтитры.") :
-                            ui.text("No appearances found", "Появления не найдены")))
-                } else {
-                    List(rows, id: \.id, selection: pageSelection) { event in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(speakerName(event)).font(.callout.bold())
-                                Text(event.date, format: .dateTime.hour().minute().second()).font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                audioStatus(event)
-                            }
-                            Text(event.finalText).lineLimit(3)
-                            if event.corrected {
-                                Text(ui.text("Corrected from TSV", "Исправлено по TSV"))
-                                    .font(.caption2.weight(.medium))
-                                    .padding(.horizontal, 4).padding(.vertical, 1)
-                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 3))
-                            }
-                        }.tag(event.id)
+                DialogueListPanel(ui: ui) {
+                    if rows.isEmpty {
+                        DialogueEmptyView(text: !checkError.isEmpty && !query.ready ? ui.text("Audio unavailable", "Аудио недоступно") :
+                            !query.ready ? ui.text("Checking recordings…", "Проверка аудиодорожек…") :
+                            loading ? ui.text("Loading…", "Загрузка…") :
+                            (sessionID == nil ? ui.text("History appears when the game shows subtitles.", "История появится, когда в игре будут показаны субтитры.") :
+                                ui.text("No appearances found", "Появления не найдены")))
+                    } else {
+                        List(rows, id: \.id, selection: pageSelection) { event in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(speakerName(event)).font(.callout.bold())
+                                    Text(event.date, format: .dateTime.hour().minute().second()).font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    audioStatus(event)
+                                }
+                                Text(event.finalText).lineLimit(3)
+                                if event.corrected {
+                                    Text(ui.text("Corrected from TSV", "Исправлено по TSV"))
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 4).padding(.vertical, 1)
+                                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 3))
+                                }
+                            }.tag(event.id)
+                        }
                     }
+                }
+                if !rows.isEmpty {
                     Divider()
                     ScrollView {
                         if selected.count == 1, let row = rows.first(where: { selected[$0.id] != nil }) { detail(row) }
@@ -172,8 +193,8 @@ struct DialogueHistoryView: View {
                     }.frame(width: 254)
                 }
             }.frame(maxHeight: .infinity)
-            if !sessionError.isEmpty || !error.isEmpty || !audioError.isEmpty || !checkError.isEmpty {
-                Text([sessionError, error, audioError, checkError].filter { !$0.isEmpty }.joined(separator: "\n")).foregroundStyle(.red).textSelection(.enabled)
+            if !sessionError.isEmpty || !error.isEmpty || !audioError.isEmpty || !checkError.isEmpty || !speakerError.isEmpty {
+                Text([sessionError, error, audioError, checkError, speakerError].filter { !$0.isEmpty }.joined(separator: "\n")).foregroundStyle(.red).textSelection(.enabled)
             }
             HStack {
                 Text(ui.text("Selected · \(selected.count)", "Выбрано · \(selected.count)")).foregroundStyle(.secondary)
@@ -197,12 +218,20 @@ struct DialogueHistoryView: View {
         }
         .onChange(of: search) { resetRows() }
         .onChange(of: audioFilter) { resetRows() }
-        .onChange(of: sessionID) { resetRows() }
+        .onChange(of: speakerFilter) { resetRows() }
+        .onChange(of: sessionID) {
+            speakerFilter = nil
+            sessionSpeakers = []
+            resetRows()
+        }
         .onChange(of: page) {
             rows = []
             if audioFilter == .all { selected = [:] }
         }
         .task(id: [sessionPage, reader.dialogueRevision]) { await loadSessions() }
+        .task(id: DialogueHistorySpeakerQuery(session: sessionID, revision: reader.dialogueRevision)) {
+            await loadSpeakers(in: sessionID)
+        }
         .task(id: filteredSession) { await checkRecordings(in: filteredSession) }
         .task(id: query) { await load(query) }
         .alert(removalTitle, isPresented: $confirmingRemoval, presenting: removal) { target in
@@ -255,8 +284,14 @@ struct DialogueHistoryView: View {
     }
 
     private func speakerName(_ row: DialogueOccurrence) -> String {
-        if let id = row.characterID { return roster[id]?.label ?? row.rawSpeaker ?? id }
-        return ui.text("Unknown speaker", "Говорящий неизвестен")
+        speakerLabel((row.characterID.map(DialogueHistorySpeaker.character) ?? .unknown, row.rawSpeaker))
+    }
+
+    private func speakerLabel(_ option: (speaker: DialogueHistorySpeaker, rawLabel: String?)) -> String {
+        switch option.speaker {
+        case .character(let id): return roster[id]?.label ?? option.rawLabel ?? id
+        case .unknown: return ui.text("Unknown speaker", "Говорящий неизвестен")
+        }
     }
 
     private func audioStatus(_ event: DialogueOccurrence) -> some View {
@@ -321,6 +356,7 @@ struct DialogueHistoryView: View {
         let token = UUID()
         selectingAll = token
         let text = search
+        let speaker = speakerFilter
         Task {
             defer { if selectingAll == token { selectingAll = nil } }
             do {
@@ -328,11 +364,11 @@ struct DialogueHistoryView: View {
                 while selectingAll == token {
                     let revision = reader.dialogueRevision
                     let matches = try await Task.detached(priority: .userInitiated) {
-                        let entries = try store.historySelection(sessionID: session, search: text, audio: filter)
+                        let entries = try store.historySelection(sessionID: session, search: text, audio: filter, speaker: speaker)
                         return Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
                     }.value
                     guard selectingAll == token, reader.activeGame.id == profileID, sessionID == session,
-                          audioFilter == filter, search == text else { return }
+                          audioFilter == filter, search == text, speakerFilter == speaker else { return }
                     if revision == reader.dialogueRevision { selected = matches; return }
                 }
             } catch {
@@ -373,6 +409,25 @@ struct DialogueHistoryView: View {
         }
     }
 
+    private func loadSpeakers(in session: UUID?) async {
+        speakerError = ""
+        guard let session else { return }
+        do {
+            let store = try reader.dialogueStore(for: profileID)
+            let speakers = try await Task.detached(priority: .userInitiated) {
+                try store.historySpeakers(sessionID: session)
+            }.value
+            try Task.checkCancellation()
+            guard reader.activeGame.id == profileID, sessionID == session else { return }
+            if let speakerFilter, !speakers.contains(where: { $0.speaker == speakerFilter }) {
+                self.speakerFilter = nil
+            }
+            sessionSpeakers = speakers
+        } catch {
+            if !Task.isCancelled { speakerError = dialogueError(error, ui: ui) }
+        }
+    }
+
     private func load(_ query: DialogueHistoryQuery) async {
         guard let session = query.session else { rows = []; more = false; loading = false; return }
         loading = true
@@ -382,8 +437,10 @@ struct DialogueHistoryView: View {
             let store = try reader.dialogueStore(for: profileID)
             let refreshSelection = query.audio != .all && !selected.isEmpty && loadedAudioRevision != query.revision
             let (result, eligible) = try await Task.detached(priority: .userInitiated) {
-                let page = try store.history(sessionID: session, search: query.search, audio: query.audio, limit: 51, offset: 50 * query.page)
-                let eligible = refreshSelection ? try store.historySelection(sessionID: session, search: query.search, audio: query.audio) : nil
+                let page = try store.history(sessionID: session, search: query.search, audio: query.audio,
+                                             speaker: query.speaker, limit: 51, offset: 50 * query.page)
+                let eligible = refreshSelection ? try store.historySelection(sessionID: session, search: query.search,
+                                                                             audio: query.audio, speaker: query.speaker) : nil
                 return (page, eligible)
             }.value
             try Task.checkCancellation()

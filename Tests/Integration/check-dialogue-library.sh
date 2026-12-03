@@ -7,7 +7,11 @@ flags=(-parse-as-library -target "$(uname -m)-apple-macosx15.0" -module-cache-pa
 swiftc "${flags[@]}" -enable-testing -emit-library -emit-module -module-name ReaderCore \
     -emit-module-path "$scratch/ReaderCore.swiftmodule" Sources/*.swift -o "$scratch/libReaderCore.dylib"
 swiftc -O -module-cache-path "$scratch/modules" Voice/MacSpeechWorker.swift -o "$scratch/MacSpeechWorker"
-for source in Tests/*Tests.swift Tests/Integration/*.swift; do
+sources=(Tests/*Tests.swift Tests/Integration/*.swift)
+if [[ "${SUBTITLE_TEST_LIVE_PREVIEW:-0}" == 1 ]]; then
+    sources+=(Tests/Integration/Live/RegionPreview.swift)
+fi
+for source in "${sources[@]}"; do
     name="$(basename "$source" .swift)"
     test="$scratch/$name.swift"
     if rg -q '^@testable import ReaderCore' "$source"; then

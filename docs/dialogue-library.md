@@ -6,9 +6,9 @@ Open **Characters…**, select the game and choose **Dialogue library**. The cat
 
 ## Import and preparation
 
-For GTA VI, open **GTA VI subtitles on GitHub** in the library and choose **Code → Download ZIP**. Back in the library, choose **Import Russian and English…** and select the ZIP or its extracted folder. For other tables, use the standard TSV importer.
+For GTA VI, open **GTA VI subtitles on GitHub** in the library and choose **Code → Download ZIP**. Back in the library, choose **Import subtitles…** and select the ZIP or its extracted folder. The same button opens the column-mapping preview for individual TSV files.
 
-1. Choose **Import TSV…** and open a local UTF-8 file with headers. In the preview, select the text column and either set the language for the whole file or select a language column. Map the row ID, speaker and category when available. If the file also contains menus or character names, select the categories that hold dialogue.
+1. Choose **Import subtitles…** and open a local UTF-8 file with headers. In the preview, select the text column and either set the language for the whole file or select a language column. Map the row ID, speaker and category when available. If the file also contains menus or character names, select the categories that hold dialogue.
 2. If Russian and English share a row, import the file once per language with the corresponding text column. Reuse the source name when updating an import. A speaker in the TSV links the line to that character at import time. You can assign unsigned lines from the catalogue.
 3. Open a character card, check its voice and choose **Prepare character’s lines**. You can close the library during preparation. Switching games stops it. The app also caches completed speech during play. Sessions in the same profile share audio, with separate recordings for different voices, languages and synthesis settings. The current speed and volume apply at playback.
 4. In **Session history**, choose a session. Select a corrected line to see the original OCR. You can assign one speaker to one or more selected entries. Suggested speakers for unsigned lines require confirmation. Appearance counts track lines actually shown on screen.
@@ -38,6 +38,12 @@ At a window width of 880 points, the build 58 Russian interface gave the selecti
 
 ## Cached recordings
 
+The catalogue and session history use a shaded panel to mark the scrollable list of lines. Voice previews and recording show the model name while loading and generating speech.
+
+In **Track settings**, choose **Preview** to hear the line with the voice, pitch, speed, volume and delivery shown in the editor. Preview leaves saved recordings intact. Stop reading or wait for any audio preparation to finish before previewing.
+
+In **Session history**, the **Character** picker lists speakers from the selected session and includes **Unknown speaker** when there are unassigned lines. It combines with text search and the audio filter. **Select all** uses these filters across every page.
+
 Matching recordings play from disk without loading a voice engine, including manually preferred takes. If macOS reports critical memory pressure, the reader pauses new recordings until memory recovers. Finished takes stay available while preparation is paused. [How memory pressure is handled](research/voice-memory-postmortem.md)
 
 In **Catalogue** and **Session history**, open **Without audio** and select the lines to record. The **Model** menu sits beside **Record selected**. **Auto** uses the voice assigned by the game profile. Choosing a model saves it immediately in the current game profile. The catalogue and session history share this choice, including after you restart the app. Choose **Auto** in either view to return that game to its profile voices. New games and profiles from earlier builds start on **Auto**. If a saved model is unavailable for a selected language, the menu keeps the preference and shows which language needs a voice. Choose a compatible model or **Auto** to record the selection. The reader uses the assigned voice when it belongs to that model, otherwise it looks for a voice of the same gender in the subtitle language. For a line with a single identified speaker, the chosen voice uses that character’s tuning when available and otherwise inherits the profile settings.
@@ -57,6 +63,12 @@ Select **With audio** in the catalogue to find lines with saved recordings. A wa
 In **Catalogue → With audio**, choose a character or enter a search, then click **Select all**. This selects matching lines on every catalogue page, including imported lines with recordings that have never appeared in a session. Choose **Regenerate tracks…** to pick an installed model, or **Delete tracks…** to remove recordings. The review lists each take once and lets you uncheck individual takes before confirming. Deleting audio keeps the catalogue text, character links and session history.
 
 To create the first recording, select a catalogue line and click **Generate audio…**. The editor opens with the full subtitle and offers installed voices for its language. Confirm with **Generate track**. The recording appears under the line immediately. Creating audio adds no event to session history.
+
+In **Catalogue** or **Session history**, select a line and click **+** (**Import audio file…**) to attach a WAV, AIFF, MP3 or M4A recording. Subtitle Reader copies the audio into the current profile as mono 48 kHz PCM. You can move or delete the source file afterwards. The reader uses this recording for the full matching line in that language, even if you change voices. When OCR adds just the end of a line, it still reads only the new words. Muted characters stay muted.
+
+Each line can have one imported recording alongside generated takes. **Replace imported file…** changes only the imported copy. If the new file cannot be decoded, the previous recording remains available. Bulk regeneration leaves imported files alone.
+
+Click **Export WAV…** beside the play button of the take you want, choose a folder and save. The WAV contains the saved mono samples at their recorded sample rate. Playback-only pitch, volume and speed adjustments are not baked into it. Export works without the original source file or voice pack and does not change the profile.
 
 **Regenerate…** opens the settings for one recording. Pick an installed model and voice for the subtitle language, then adjust pitch, speed, volume and, for VoiceDesign or VoxCPM2, delivery instructions. Confirm with **Regenerate track**. The old recording stays available until the new one is ready. **Delete track…** removes the selected recording and preserves the phrase and its history.
 

@@ -124,6 +124,7 @@ struct CharacterSettingsView: View {
                     defaultVoiceRow(gender, library: library, voices: voices)
                 }
             }
+            VoiceStartupLabel(activity: reader.voiceStartup, language: ui)
             Picker(ui.text("Status", "Статус"), selection: Binding(get: { visibleStatus }, set: {
                 status = $0
                 filters.characterID = nil
