@@ -43,6 +43,7 @@ final class SubtitleVoice {
 
     var isSpeaking: Bool { phraseID != nil }
     var isSpeakingInBackground: Bool { isSpeaking && background }
+    var isSynthesizing: Bool { synthesis.activeBackend != nil }
     var onCachedAudio: ((DialogueAudioRequest, URL) -> Void)? {
         get { synthesis.onCachedAudio }
         set { synthesis.onCachedAudio = newValue }
@@ -65,6 +66,19 @@ final class SubtitleVoice {
 
     func usesInstalledPack(_ backend: VoiceBackend) -> Bool {
         processes[backend]?.usesInstalledPack == true
+    }
+
+    func prewarm(_ backend: VoiceBackend, extendIdleLifetime: Bool = false) {
+        guard memoryPressure == .normal else { return }
+        processes[backend]?.prewarm(extendIdleLifetime: extendIdleLifetime)
+    }
+
+    func isWorkerReady(_ backend: VoiceBackend) -> Bool { processes[backend]?.isReady == true }
+
+    func preventLiveGeneration() { synthesis.preventLiveGeneration() }
+
+    func releaseIdleSpeechWorkers() {
+        releaseIdleWorkers()
     }
 
     private func releaseIdleWorkers(includingAbandoned: Bool = false) {
@@ -163,10 +177,12 @@ final class SubtitleVoice {
     }
 
     func playCachedAudio(at url: URL, speaker: SubtitleSpeaker, settings: VoiceSettings, speed: Double,
-                         tuning: VoiceTuning, background: Bool = false, completion: @escaping (BilingualText?) -> Void) {
+                         tuning: VoiceTuning, background: Bool = false,
+                         onFirstBuffer: ((TimeInterval, TimeInterval) -> Void)? = nil,
+                         completion: @escaping (BilingualText?) -> Void) {
         let error = BilingualText("The saved audio could not be played.", "Не удалось воспроизвести сохранённую озвучку.")
         let playback = startPlayback(speaker: speaker, settings: settings, speed: speed, tuning: tuning,
-                                     background: background, failure: error, onFirstBuffer: nil, completion: completion)
+                                     background: background, failure: error, onFirstBuffer: onFirstBuffer, completion: completion)
         synthesis.playCachedAudio(at: url, capacity: playback.capacity, receive: playback.receive)
     }
 

@@ -135,8 +135,9 @@ enum CharacterDialogue {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    static func parse(_ row: String, speakerRule: SpeakerRule = SpeakerRule()) -> SubtitleLine? {
-        signedRow(row, recentLabels: [], speakerRule: speakerRule).flatMap(cleanForSpeech)
+    static func parse(_ row: String, speakerRule: SpeakerRule = SpeakerRule(),
+                      recognitionPreset: String? = nil) -> SubtitleLine? {
+        signedRow(row, recentLabels: [], speakerRule: speakerRule, recognitionPreset: recognitionPreset).flatMap(cleanForSpeech)
     }
 
     private static func colonFields(_ row: String) -> (String, String)? {
@@ -155,7 +156,8 @@ enum CharacterDialogue {
         return (String(row[..<separator.lowerBound]), String(row[separator.upperBound...]))
     }
 
-    private static func signedRow(_ row: String, recentLabels: [String], speakerRule: SpeakerRule) -> SubtitleLine? {
+    private static func signedRow(_ row: String, recentLabels: [String], speakerRule: SpeakerRule,
+                                  recognitionPreset: String?) -> SubtitleLine? {
         let trimmed = row.trimmingCharacters(in: .whitespaces)
         let fields: (String, String)?
         switch speakerRule.format {
@@ -177,9 +179,13 @@ enum CharacterDialogue {
         for suffix in [" (on radio)", " (по рации)"] where label.lowercased().hasSuffix(suffix) {
             label.removeLast(suffix.count)
         }
-        if label.trimmingCharacters(in: quotes).first?.isLowercase == true,
-           let known = recentLabels.first(where: { key($0) == key(label) }) {
-            label = known
+        if label.trimmingCharacters(in: quotes).first?.isLowercase == true {
+            if let known = recentLabels.first(where: { key($0) == key(label) }) {
+                label = known
+            } else if recognitionPreset == "GTA VI", speakerRule.format == .colon, label == "усия" {
+                // Remote Play can crop off Lucia's initial letter. Keep the original caption as evidence.
+                label = "Лусия"
+            }
         }
         let name = label.trimmingCharacters(in: quotes)
         guard (1...48).contains(name.count), name.first?.isUppercase == true,
@@ -196,10 +202,12 @@ enum CharacterDialogue {
 
     // Only join continuations visible beneath their signed row in the same frame.
     static func rows(_ text: String, highlighted: String?, detectSpeakers: Bool,
-                     recentLabels: [String] = [], speakerRule: SpeakerRule = SpeakerRule()) -> [SubtitleLine] {
+                     recentLabels: [String] = [], speakerRule: SpeakerRule = SpeakerRule(),
+                     recognitionPreset: String? = nil) -> [SubtitleLine] {
         var lines: [SubtitleLine] = []
         for raw in text.split(whereSeparator: \.isNewline).map(String.init) {
-            if detectSpeakers, let signed = signedRow(raw, recentLabels: recentLabels, speakerRule: speakerRule) {
+            if detectSpeakers, let signed = signedRow(raw, recentLabels: recentLabels, speakerRule: speakerRule,
+                                                    recognitionPreset: recognitionPreset) {
                 lines.append(signed)
             } else if detectSpeakers, raw != highlighted, let previous = lines.last, let label = previous.speakerLabel,
                       var wrapped = SubtitleLine(text: previous.text + "\n" + raw) {

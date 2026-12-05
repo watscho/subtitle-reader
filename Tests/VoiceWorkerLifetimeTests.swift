@@ -176,8 +176,43 @@ for line in sys.stdin:
         try files.copyItem(at: script, to: experimental)
         try "import runpy, sys\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n"
             .write(to: root.appending(path: "mlx_worker_bootstrap.py"), atomically: true, encoding: .utf8)
-        let vox = VoiceProcess(.voxcpm2, installedModels: nil, developmentRuntime: root, script: experimental)
+        let voxClock = Clock()
+        let vox = VoiceProcess(.voxcpm2, installedModels: nil, developmentRuntime: root, script: experimental,
+                               scheduleIdleCheck: voxClock.schedule)
         defer { vox.unload() }
+        let trimmed = root.appending(path: "trimmed")
+        func trimCount() -> Int {
+            ((try? String(contentsOf: trimmed, encoding: .utf8)) ?? "").split(separator: "\n").count
+        }
+        vox.prewarm()
+        try await wait("Vox did not become ready") { vox.isReady }
+        let warmVoxPID = try pid("voxcpm2")
+        voxClock.advance(by: 2)
+        try await wait("Vox did not clear its free buffers after warm-up") { trimCount() == 1 }
+
+        func generateVox(_ text: String) {
+            completed = false
+            vox.request(id: UUID(), text: text, speaker: .voxFemaleRU) { event, consumed in
+                if case .finished = event { completed = true }
+                consumed()
+            }
+        }
+        generateVox("between lines")
+        try allow("between lines")
+        try await wait("Vox did not complete its next line") { completed }
+        voxClock.advance(by: 1)
+        generateVox("short gap")
+        try await wait("Vox did not start after a short gap") { started("short gap") }
+        voxClock.advance(by: 1)
+        try allow("short gap")
+        try await wait("Vox did not complete after the short gap") { completed }
+        try await Task.sleep(for: .milliseconds(30))
+        precondition(trimCount() == 1, "A request within the grace period must cancel the pending idle trim")
+        voxClock.advance(by: 2)
+        try await wait("Vox did not clear its free buffers between exchanges") { trimCount() == 2 }
+        let resumedVoxPID = try pid("voxcpm2")
+        precondition(vox.isReady && resumedVoxPID == warmVoxPID, "Trimming must keep the model ready in the same process")
+
         completed = false
         vox.request(id: UUID(), text: "pressure", speaker: .voxFemaleRU) { event, consumed in
             if case .finished = event { completed = true }
@@ -188,12 +223,11 @@ for line in sys.stdin:
         vox.trimFreeMemory()
         vox.unloadIfIdle()
         try allow("pressure")
-        let trimmed = root.appending(path: "trimmed")
         try await wait("The foreground line or pressure control was lost") {
-            completed && (try? String(contentsOf: trimmed, encoding: .utf8).hasPrefix("trim\n")) == true
+            completed && trimCount() == 3
         }
         let controlLog = try String(contentsOf: trimmed, encoding: .utf8)
-        precondition(controlLog == "trim\n" && vox.isReady)
+        precondition(controlLog == String(repeating: "trim\n", count: 3) && vox.isReady)
 
         // A warning must follow the actual child across coordinator job changes. A
         // detached Silero can finish after its owner has moved on to another backend.

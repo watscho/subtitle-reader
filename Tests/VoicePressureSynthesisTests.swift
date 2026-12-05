@@ -195,6 +195,16 @@ for line in sys.stdin:
         try await committing.value
         try DialogueAudioFile.validate(commitURL)
         try await until("existing track played during publication") { played }
+        engine.setMemoryPressure(.normal)
+        let oldCalls = calls()
+        live("library-only lookup", in: cache)
+        engine.preventLiveGeneration()
+        try await until("library-only cache miss skipped") { skipped.last == "library-only lookup" }
+        let beforeLibraryHit = finishes
+        live("saved", in: cache)
+        engine.preventLiveGeneration()
+        try await until("library-only cache hit played") { finishes == beforeLibraryHit + 1 }
+        try check(calls() == oldCalls, "Changing mode during the lookup launched live synthesis")
         print("Voice pressure tests passed for live cache hits, skipped lines, manual preparation and track regeneration.")
     }
 }

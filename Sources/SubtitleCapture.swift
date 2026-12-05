@@ -283,7 +283,8 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     }
 
     private func publish(_ frame: SubtitleFrame, at time: TimeInterval) {
-        guard onPreview == nil, lastDialogueVisibility != frame.hasDialogue || !frame.subtitles.isEmpty else { return }
+        guard onPreview == nil,
+              lastDialogueVisibility != frame.hasDialogue || !frame.subtitles.isEmpty || !frame.speakerCorrections.isEmpty else { return }
         lastDialogueVisibility = frame.hasDialogue
         onFrame(frame, time)
     }
@@ -319,7 +320,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         // A parsed speaker label is stronger direction evidence than the
         // confidence of a reversed interjection on the same frame.
         let signed = detectSpeakers && primary.map {
-            CharacterDialogue.parse($0.line.text, speakerRule: speakerRule) != nil
+            CharacterDialogue.parse($0.line.text, speakerRule: speakerRule, recognitionPreset: characterProfile) != nil
         } == true
         let checkMirror = orientation.shouldCheckOpposite(primary: primary) && !signed
         guard remotePlay else {

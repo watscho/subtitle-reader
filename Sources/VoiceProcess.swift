@@ -103,6 +103,7 @@ final class VoiceProcess {
     private var resumeOutput: (() -> Void)?
     private var timeout: DispatchWorkItem?
     private var idleExpiry: DispatchWorkItem?
+    private var idleTrim: DispatchWorkItem?
     // The worker is serial. Its newest submitted request includes all preceding work,
     // even when a soft Silero cancellation has detached the playback callback.
     private var generatingID: UUID?
@@ -226,9 +227,26 @@ final class VoiceProcess {
         if !isGenerating { closeProcess() }
     }
 
+    private func scheduleIdleTrim() {
+        guard backend == .voxcpm2, !trimQueued else { return }
+        idleTrim?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isReady, !self.isGenerating else { return }
+            self.idleTrim = nil
+            self.queueCacheTrim()
+        }
+        idleTrim = work
+        scheduleIdleCheck(2, work)
+    }
+
     /// The MLX bootstrap consumes this control between utterances. It never clears active arrays.
     func trimFreeMemory() {
-        guard isGenerating, !trimQueued, backend == .voxcpm2 || backend == .fish,
+        guard isGenerating else { return }
+        queueCacheTrim()
+    }
+
+    private func queueCacheTrim() {
+        guard !trimQueued, backend == .voxcpm2 || backend == .fish,
               let arguments = process?.arguments, arguments.count > 2,
               URL(fileURLWithPath: arguments[2]).lastPathComponent == "mlx_worker_bootstrap.py",
               let input else { return }
@@ -236,10 +254,13 @@ final class VoiceProcess {
         if (try? input.write(contentsOf: Data("{\"control\":\"trimFreeMemory\"}\n".utf8))) != nil { trimQueued = true }
     }
 
-    func prewarm() {
+    func prewarm(extendIdleLifetime: Bool = false) {
         let runtime = runtime
         let languages = backend == .silero ? Set(availableSpeakers.map(\.language)) : []
-        if process?.isRunning == true, (processRuntime == runtime && languages == loadedSileroLanguages) || isGenerating { return }
+        if process?.isRunning == true, (processRuntime == runtime && languages == loadedSileroLanguages) || isGenerating {
+            if extendIdleLifetime, isReady, !isGenerating { scheduleIdleExpiry() }
+            return
+        }
         guard !availableSpeakers.isEmpty, let script else { return }
         closeProcess()
 
@@ -319,6 +340,8 @@ final class VoiceProcess {
         message.append(0x0A)
         idleExpiry?.cancel()
         idleExpiry = nil
+        idleTrim?.cancel()
+        idleTrim = nil
         generatingID = id
         trimQueued = false
         pending = (id, progress, receive)
@@ -359,6 +382,7 @@ final class VoiceProcess {
     private func receive(_ response: Response, consumed: @escaping () -> Void) {
         if response.ready == true, !ready {
             ready = true
+            if !isGenerating { scheduleIdleTrim() }
             pending?.progress?(.generating)
         }
         let finishedChild = response.id != nil && response.id == generatingID && response.pcm?.isEmpty != false ? process : nil
@@ -371,7 +395,12 @@ final class VoiceProcess {
             // The terminal event can synchronously dispatch the next request or replace
             // the child. This also runs when a detached request has no callback left.
             if let finishedChild, process === finishedChild, !isGenerating {
-                if releaseOnIdle { closeProcess() } else { scheduleIdleExpiry() }
+                if releaseOnIdle {
+                    closeProcess()
+                } else {
+                    scheduleIdleTrim()
+                    scheduleIdleExpiry()
+                }
             }
         }
         guard let pending, response.id == pending.id else { consumed(); return }
@@ -400,6 +429,8 @@ final class VoiceProcess {
         trimQueued = false
         idleExpiry?.cancel()
         idleExpiry = nil
+        idleTrim?.cancel()
+        idleTrim = nil
         resumeOutput?()
         resumeOutput = nil
         timeout?.cancel()

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import CoreGraphics
 
@@ -21,15 +22,28 @@ enum OCRWire {
     static let maxReply = 4 * 1024 * 1024
 
     static func read(_ handle: FileHandle, count: Int) throws -> Data {
-        guard count >= 0, count <= maxBytes else { throw CocoaError(.fileReadCorruptFile) }
         var data = Data()
-        while data.count < count {
-            guard let chunk = try handle.read(upToCount: count - data.count), !chunk.isEmpty else {
-                throw CocoaError(.fileReadUnknown)
-            }
-            data.append(chunk)
-        }
+        try read(handle, count: count, into: &data)
         return data
+    }
+
+    static func read(_ handle: FileHandle, count: Int, into data: inout Data) throws {
+        guard count >= 0, count <= maxBytes else { throw CocoaError(.fileReadCorruptFile) }
+        if data.count != count { data = Data(count: count) }
+        let descriptor = handle.fileDescriptor
+        try data.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) throws in
+            guard let base = buffer.baseAddress else { return }
+            var offset = 0
+            while offset < count {
+                let received = Darwin.read(descriptor, base + offset, count - offset)
+                if received < 0 {
+                    if errno == EINTR { continue }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                guard received > 0 else { throw CocoaError(.fileReadUnknown) }
+                offset += received
+            }
+        }
     }
 
     static func header(_ words: [UInt32]) -> Data { words.withUnsafeBytes { Data($0) } }

@@ -62,6 +62,33 @@ struct SubtitleLine: Equatable, Sendable {
     }
 }
 
+/// Levenshtein distance, returning one past the limit for more distant readings.
+enum SubtitleTextDistance {
+    static func bounded(_ left: [Character], _ right: [Character], limit: Int) -> Int {
+        let outside = limit + 1
+        guard abs(left.count - right.count) <= limit else { return outside }
+        guard !left.isEmpty, !right.isEmpty else { return max(left.count, right.count) }
+
+        var previous = Array(0...right.count)
+        var current = [Int](repeating: outside, count: right.count + 1)
+        for i in 1...left.count {
+            let start = max(1, i - limit)
+            let end = min(right.count, i + limit)
+            current[start - 1] = start == 1 ? i : outside
+            var best = current[start - 1]
+            for j in start...end {
+                let substitution = previous[j - 1] + (left[i - 1] == right[j - 1] ? 0 : 1)
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, substitution)
+                best = min(best, current[j])
+            }
+            guard best <= limit else { return outside }
+            if end < right.count { current[end + 1] = outside }
+            swap(&previous, &current)
+        }
+        return min(previous[right.count], outside)
+    }
+}
+
 // Associate each subtitle with its on-screen predecessor before playback can fall behind.
 struct SubtitleScene {
     private var previous: (text: String, time: Double, speaker: String?)?

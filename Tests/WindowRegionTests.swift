@@ -21,6 +21,9 @@ struct WindowRegionTests {
         let resizedContent = CGRect(x: 200, y: 120, width: 1000, height: 560)
         let resizedCrop = region.pixelRect(in: resizedContent)
         precondition(resizedCrop == CGRect(x: 450, y: 540, width: 500, height: 70))
+        let letterboxed = WindowRegion.previewImageBounds(size: CGSize(width: 1920, height: 1080), in: preview)
+        precondition(abs(letterboxed.width / letterboxed.height - 16.0 / 9.0) < 0.000001)
+        precondition(letterboxed.height == preview.height && abs(letterboxed.midX - preview.midX) < 0.000001)
 
         var frame: CVPixelBuffer?
         precondition(CVPixelBufferCreate(nil, 1600, 800, kCVPixelFormatType_32BGRA, nil, &frame) == kCVReturnSuccess)

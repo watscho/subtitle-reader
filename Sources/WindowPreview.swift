@@ -21,11 +21,7 @@ final class WindowPreview: NSObject, SCStreamOutput, SCStreamDelegate {
         var image: CGImage?
         guard let rect = WindowRegion.contentPixels(in: pixels, metadata: frame),
               VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image) == noErr,
-              let snapshot = image?.cropping(to: rect) else {
-            onFailure(BilingualText("Couldn't read the window image. Choose the window again.",
-                                    "Не удалось получить изображение окна. Выбери окно заново."))
-            return
-        }
+              let snapshot = image?.cropping(to: rect) else { return }
         onImage(snapshot)
     }
 

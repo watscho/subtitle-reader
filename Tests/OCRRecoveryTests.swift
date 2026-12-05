@@ -15,6 +15,7 @@ struct OCRRecoveryTests {
     }
 
     static func main() async throws {
+        try checkWireBufferReuse()
         let size = CGSize(width: 640, height: 100)
         if CommandLine.arguments.contains("--blocked-preparation") {
             // The sibling fixture stops before reading stdin, so this covers
@@ -56,5 +57,28 @@ struct OCRRecoveryTests {
         _ = try capture.recognize(in: buffer, observedAt: 1)
         guard let new = workerPID(), old != new else { fatalError("OCR did not replace the stalled worker") }
         print("PASS warmed capture replaces unresponsive Vision worker")
+    }
+
+    private static func checkWireBufferReuse() throws {
+        let pipe = Pipe()
+        let writer = pipe.fileHandleForWriting
+        var pixels = Data()
+        let first = Data((0..<128).map(UInt8.init))
+        let second = Data(first.reversed())
+        try writer.write(contentsOf: first + second + Data([9, 8, 7]))
+        try writer.close()
+        try OCRWire.read(pipe.fileHandleForReading, count: first.count, into: &pixels)
+        precondition(pixels == first)
+        let base = pixels.withUnsafeBytes { UInt(bitPattern: $0.baseAddress) }
+        try OCRWire.read(pipe.fileHandleForReading, count: second.count, into: &pixels)
+        precondition(pixels == second && pixels.withUnsafeBytes { UInt(bitPattern: $0.baseAddress) } == base)
+        try OCRWire.read(pipe.fileHandleForReading, count: 2, into: &pixels)
+        precondition(pixels == Data([9, 8]), "A resized frame must not retain the previous payload")
+        do {
+            try OCRWire.read(pipe.fileHandleForReading, count: 2, into: &pixels)
+            fatalError("An incomplete frame must not be passed to Vision")
+        } catch let error as CocoaError {
+            precondition(error.code == .fileReadUnknown)
+        }
     }
 }
