@@ -109,6 +109,16 @@ enum SubtitleTextSelector {
             }.max { $0.bounds.midY < $1.bounds.midY }
             if let tail { rows.append([tail]) }
         }
+        // A controller prompt can sit directly above the named subtitle column.
+        if hasNamedColumn, let top = selected.filter({ isSigned($0.text) }).map(\.bounds.midY).max() {
+            rows.removeAll { row in
+                guard let first = row.first, first.bounds.midY > top,
+                      !row.contains(where: \.hasObjectiveHighlight) else { return false }
+                let label = row.map(\.text).joined(separator: " ")
+                return label == label.uppercased() && label.range(
+                    of: #"^(?:[LR][12J]|•)\s+\p{L}"#, options: .regularExpression) != nil
+            }
+        }
         let texts = rows.map { $0.map(\.text).joined(separator: " ") }
         let text = texts.joined(separator: rowSeparator)
         guard let line = SubtitleLine(text: text) else { return nil }

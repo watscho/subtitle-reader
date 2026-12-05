@@ -170,6 +170,7 @@ struct ProfileExportOptions: Equatable, Sendable {
 
     func transfer(game: GameProfile, roster: CharacterRoster) -> GameTransfer {
         var profile = game
+        profile.readyProfileID = nil
         var cast = roster
         if !screen {
             profile.capture = nil

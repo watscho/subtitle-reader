@@ -9,7 +9,12 @@ try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: t
 let color = CGColorSpaceCreateDeviceRGB()
 let outline = NSColor.black
 let font = NSFont.systemFont(ofSize: 43, weight: .semibold)
-let scenes: [(String, String, Int, NSColor)] = [
+let bilingual: [(String, String, Int, NSColor)] = [
+    ("Andrea", "We should leave now.", 5, .cyan),
+    ("Монти", "М-м-м...", 5, .cyan),
+    ("Lucia", "Come on, hurry up!", 5, .green)
+]
+let scenes: [(String, String, Int, NSColor)] = (CommandLine.arguments.contains("--bilingual") ? bilingual : []) + [
     ("Джейсон", "Э-э-э... Чего?", 4, .cyan), ("«Братья Гуардиа»", "[По-испански] Давай.", 4, .yellow),
     ("Джейсон", "Беги!", 4, .cyan), ("Лусия", "Беги!", 4, .green), ("", "", 2, .white),
     ("Лусия", "Беги!", 4, .green), ("", "", 7, .white), ("Лусия", "Беги!", 4, .green)]

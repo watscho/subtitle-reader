@@ -240,22 +240,7 @@ struct CharacterSettingsView: View {
                          "Очистятся все три вкладки русского списка, настройки карточек сбросятся. У записанных реплик сохранятся имена. Персонажи могут появиться снова в игре или при синхронизации с TSV."))
         }
         .sheet(isPresented: $showsSettings) { GameProfileSettingsView(reader: reader) }
-        .sheet(isPresented: $showsReadyProfiles) {
-            VStack(spacing: 12) {
-                Image(systemName: "tray.full").font(.largeTitle).foregroundStyle(.secondary)
-                Text(ui.text("Ready-made profiles", "Готовые профили")).font(.title2.bold())
-                Text(ui.text("Coming soon", "Скоро"))
-                    .font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-                Text(ui.text("You’ll be able to download game profiles with characters and recorded dialogue here.",
-                             "Здесь можно будет скачать игровые профили с персонажами и озвученными репликами."))
-                    .multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button(ui.text("Close", "Закрыть")) { showsReadyProfiles = false }
-                    .keyboardShortcut(.cancelAction).padding(.top, 6)
-            }
-            .padding(24).frame(width: 390)
-        }
+        .sheet(isPresented: $showsReadyProfiles) { ReadyProfilesView(reader: reader) }
         .sheet(item: $dialogueLibrary) { selection in
             DialogueLibraryView(reader: reader, selection: selection)
         }

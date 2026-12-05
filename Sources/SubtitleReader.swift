@@ -1661,20 +1661,29 @@ extension Reader {
     }
 
     func importGamePackage(from package: URL, transfer: GameTransfer, roster: CharacterRoster,
-                           destination: UUID, options: ProfileExportOptions = .full, reading: Bool = true) async throws {
+                           destination: UUID, options: ProfileExportOptions = .full, reading: Bool = true,
+                           readyProfileID: String? = nil) async throws {
         guard case .fullProfile(let copy) = transfer else {
             throw BilingualText("Choose a full profile package.", "Выбери полную копию игрового профиля.")
         }
+        func canInstall() -> Bool {
+            !Task.isCancelled && !isPickingSource && activeGame.id == destination
+                && (readyProfileID.map { id in !gameProfiles.contains { $0.readyProfileID == id } } ?? true)
+        }
+        guard canInstall() else { throw CancellationError() }
         let id = UUID()
         let directory = dialogueFiles.directory(for: id)
-        try await Task.detached(priority: .utility) {
+        let job = Task.detached(priority: .utility) {
             try GameProfilePackage.restore(from: package, expected: transfer, roster: roster, options: options, to: directory)
-        }.value
-        guard !isPickingSource, activeGame.id == destination else {
+        }
+        try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+        guard canInstall() else {
             try FileManager.default.removeItem(at: directory)
             throw CancellationError()
         }
-        importGameCopy(copy.template(options: options, reading: reading), roster: roster, id: id)
+        var template = copy.template(options: options, reading: reading)
+        template.readyProfileID = readyProfileID
+        importGameCopy(template, roster: roster, id: id)
     }
 
     func mergeGameProfile(_ document: ImportDocument, into id: UUID, options: ProfileExportOptions,

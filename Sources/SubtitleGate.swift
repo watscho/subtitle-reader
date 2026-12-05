@@ -11,7 +11,7 @@ struct SubtitleGate {
         let key: String
         var line: SubtitleLine
         let confidence: Float
-        let frames: Int
+        var frames: Int
         var speakerKey: String?
         var isObjective: Bool { line.isObjective }
     }
@@ -55,7 +55,12 @@ struct SubtitleGate {
             if candidate.speakerKey == nil { return visibleParts.contains(candidate.key) }
             // A signed row keeps its own first row. A new signed reply may quote the tail.
             guard speakerKey == candidate.speakerKey, visibleParts.count > 1 else { return false }
-            if visibleParts.first == candidate.key { return true }
+            if let first = visibleParts.first {
+                if first == candidate.key { return true }
+                // A clipped wrap can leave one stray glyph at the end of a long first row.
+                if first.count >= 24, candidate.key.count == first.count + 1,
+                   candidate.key.hasPrefix(first), candidate.key.last?.isLetter == true { return true }
+            }
 
             // Vision can omit an interior row while both ends of a wrapped subtitle remain visible.
             guard visibleParts.count >= 3, candidate.key.count < initial.count else { return false }
@@ -108,6 +113,7 @@ struct SubtitleGate {
 
     mutating func discardPendingObservations() {
         previousRows.removeAll()
+        precedingTail = nil
     }
 
     private func speakerLabel(_ label: String, language: AppLanguage) -> String {
@@ -127,6 +133,7 @@ struct SubtitleGate {
     }
 
     private var previousRows: [Candidate] = []
+    private var precedingTail: String?
     private var spokenRows: [SpokenRow] = []
     private var unsignedBlock: (id: UUID, keys: [String])?
     private var lastLanguage: AppLanguage?
@@ -153,7 +160,7 @@ struct SubtitleGate {
                                            recentLabels: recentLabels, speakerRule: speakerRule)
         // All new speakers in this frame share one observation of the selected HUD region.
         lazy var npcName = readNPCName?().map(Self.npcLabel)
-        let rows = lines.map { captured -> Candidate in
+        var rows = lines.map { captured -> Candidate in
             var line = captured
             if let label = line.speakerLabel {
                 line.detectedSpeakerLabel = label
@@ -196,6 +203,26 @@ struct SubtitleGate {
             }
             return row
         }
+        // A short two-row caption may lose its speaker row on both sides of
+        // one complete observation. Require the same long tail on all three.
+        func isolatedTail(_ candidates: [Candidate]) -> String? {
+            guard remotePlay, detectSpeakers, candidates.count == 1, let row = candidates.first,
+                  row.speakerKey == nil, !row.isObjective, row.confidence >= 0.8,
+                  row.key.count >= 16, !row.line.text.contains("\n") else { return nil }
+            return row.key
+        }
+        let tail = isolatedTail(rows)
+        if let tail, precedingTail == tail, previousRows.count == 1 {
+            var complete = previousRows[0]
+            let parts = complete.line.text.split(separator: "\n")
+            if complete.speakerKey != nil, !complete.isObjective, complete.confidence >= 0.8,
+               complete.line.language == rows[0].line.language, parts.count == 2,
+               Self.normalized(parts[1]) == tail {
+                complete.frames = max(complete.frames, 2)
+                rows = [complete]
+            }
+        }
+        precedingTail = isolatedTail(previousRows)
         previousRows = rows
         let hasDialogue = rows.contains { row in
             !row.isObjective && !(lastObjective.map { Self.matchesObjective(row, $0) } ?? false)

@@ -4,11 +4,11 @@ Each game profile saves its own Remote Play setting. The reader uses standard OC
 
 ## How recognition works
 
-The first Apple Vision request uses the original pixels from the selected region. The reader measures the sharpness of visible strokes and changes in brightness at block boundaries. It compares two consecutive observations and enables processing when the degradation persists. It keeps up to three sparse edge maps, timestamps and OCR results. ScreenCaptureKit owns the frame buffers and releases them as processing progresses. A change in capture geometry, a stopped stream or a new session clears the history. Under load, a newer frame can replace a pending one.
+The first Apple Vision request uses the original pixels from the selected region. Build 96 uses the explicit English and Russian recognition languages with automatic language detection disabled. Vision still performs accurate recognition and language correction locally. A parsed speaker label keeps the current reading direction even when a short utterance scores poorly. The reader measures the sharpness of visible strokes and changes in brightness at block boundaries. It compares two consecutive observations and enables processing when the degradation persists. It keeps up to three sparse edge maps, timestamps and OCR results. ScreenCaptureKit owns the frame buffers and releases them as processing progresses. A change in capture geometry, a stopped stream or a new session clears the history. Under load, a newer frame can replace a pending one.
 
 One additional request can check a mirrored orientation, the script of a short line or an image with a gentle tone curve. Remote Play mode allows at most two Vision requests per source frame. The reader skips the retry if a newer frame arrives or if 115 ms have elapsed since processing began. The 115 ms limit applies to starting a retry within the 200 ms capture interval. An individual Vision request can take longer than the entire interval.
 
-The reader compares line positions, Vision confidence, speaker labels, objective text and agreement with the previous fresh line. It uses Vision's normalized coordinates to measure the objective color and the proportion of bright pixels in the original region. The two passes count as one observation for confirmation. A normal line needs two independently captured frames. A sequence in which every confidence score is below 0.5 needs three. The existing additional checks apply when the language changes. Short words without a speaker label or punctuation must match letter for letter. This prevents two different fragments of a fading-in objective from being confirmed as a separate line.
+The reader compares line positions, Vision confidence, speaker labels, objective text and agreement with the previous fresh line. It uses Vision's normalized coordinates to measure the objective color and the proportion of bright pixels in the original region. The two passes count as one observation for confirmation. A normal line needs two independently captured frames. Remote Play also accepts a two-row speaker caption when a single high-confidence full reading is immediately preceded and followed by its identical normalized lower row alone. Each observation must have confidence of at least 0.8 and the lower row must contain at least 16 letters or digits. A sequence in which every confidence score is below 0.5 needs three. The existing additional checks apply when the language changes. Short words without a speaker label or punctuation must match letter for letter. This prevents two different fragments of a fading-in objective from being confirmed as a separate line.
 
 ## Recovery after a stalled request
 
@@ -21,6 +21,57 @@ After a failed live request the reader discards incomplete observations, then re
 The replay tool’s per-frame wall time includes IPC and Vision execution. Its historical CPU field measures the parent process only and omits helper CPU on build 80.
 
 The opt-in native window test (`SUBTITLE_TEST_LIVE_PREVIEW=1 bash Tests/Integration/check-dialogue-library.sh`) freezes the test reader's OCR process with SIGSTOP while capture is active. It checks that the process disappears, the same reader continues capturing and the next fixture subtitle completes playback in English and Russian.
+
+## December 4 recording at 22:05:45
+
+The main failure was a long wait in Apple Vision during overlapping dialogue. A second failure involved a short subtitle that was only partly recognized on adjacent frames. These are offline observations. The recording does not establish the reader's live capture rectangle, queue state or what was actually spoken.
+
+### Reproduction
+
+- Source MOV SHA-256 `a69dbf022a2ce9a22f8ca59da32da1659a9062ed22725103c7811659b871bd09`, 3600 × 2338, 349.61 s. Source revision `89a9063`. Local evidence is in `test-frames/dec04-220545/` (ignored by Git).
+- Extract PNGs with `fps=5:start_time=0:round=up,crop=2480:400:560:1680`. The first 40 seconds start at frame 0. The second extraction uses input seek 40 s and starts at frame 200. This taller crop retains four stacked rows at 00:02.2. The earlier 2500 × 270 crop at (550, 1860) cuts off Andrea when the next caption appears.
+- The stock replay aborted in preflight with Cocoa error 256. A scratch replay skipped preflight, kept the current Remote Play recognition and speaker confirmation code, and treated failed requests as empty observations. The full pass used a **two-second diagnostic deadline per request** to get past stalled frames. Every sampled frame was submitted in order without real-time pacing. Live capture can drop frames during a stall. Its recovery path and deadlines differ.
+- In the first 200 frames the normal-deadline scratch replay and the 1.4.0 control both confirmed the same 16 lines. The first pass still took about five seconds on frame 22. Correct final text can hide substantial waits.
+
+### Two reproducible misses
+
+1. **00:40.6–00:40.8, frames 203–204.** “Ох, мами. Вот бы мне косоглазие, чтобы любоваться тобой с двух сторон.” The helper stalled at native resolution. A process sample during the next request showed Vision waiting on a semaphore in TextRecognition. On the 1240 × 200 copy, the normal deadlines produced consecutive waits of 5.07 and 60.11 seconds. These are test wall times, not measured live silence. On the same 60 frames (190–249), forcing Russian and disabling automatic language detection recovered the line at both sizes. The native-resolution Russian requests took 57 and 50 ms. This experiment changes two settings together and does not isolate a framework defect.
+2. **00:45.6–00:46.0, frames 228–230.** “Я усердно молился, и ты – ответ на мои молитвы.” At native resolution only the second row survived on frames 228 and 230. Frame 229 had both rows. Confirmation never saw the complete caption twice. The Russian-only replay also missed it.
+
+Next test a language-specific retry after a stalled request on Russian, English and mixed-language scenes. Separately test whether matching second rows around a single complete observation can recover the full caption without joining different speakers or repeating a line.
+
+### Incorrect mirrored confirmation at 03:48.2–03:48.8
+
+The frame shows `Монти: М-м-м...`. Frame 1141 returned that text with confidence 0.5. On frames 1142–1144 the selected reading was `...M-M-M :NTHOM` with confidence 1.0. The gate confirmed it without a speaker on frame 1144. Replaying frames 1120–1159 in isolation with the normal deadlines reproduced the same output and no slow requests. The source orientation never changed. Test orientation selection with weak interjections after a reliable speaker label. A high Vision confidence alone did not prevent a reversed reading.
+
+### Full pass and visual checks
+
+The diagnostic replay covered 1,749 frames and emitted 137 confirmations. Of 1,749 observations, 52 took longer than the 200 ms sampling interval, including 24 failed requests at the diagnostic deadline. Median processing time was 43 ms and p95 was 158 ms. These timings include helper restarts and local test load.
+
+The [review table](dec04-ocr-review.tsv) pairs 82 visually checked captions with confirmations. Frame numbers identify visible examples, not necessarily the onset. Compare the spoken text after removing language cues and joining wrapped rows. Of these 82, 73 matched exactly, four differed only in punctuation, two had character substitutions, one was reversed and two were missed. The sample deliberately includes failures. It cannot estimate overall accuracy or count all extra events.
+
+- At 04:36.8, `О-о, какой красавец!` became `0-0, какой красавец]`. At 05:13.2, `coño` became `соо`.
+- At 05:36.2, 05:37.2 and 05:37.6 the gate confirmed the same visible Lucia caption three times. The middle result lost the second row and changed the ending to `а тыс`. At 05:47.4 an interface prompt was confirmed separately without a speaker. These extra events are outside the 82 reference comparisons.
+
+Keep the original frame sequence around these failures for regression checks. The local logs are `full.jsonl`, `errors.txt`, `scaletest.jsonl`, `rutest.jsonl`, `ru-original.jsonl` and `mirror.jsonl`. The original recording, binaries and frame images are excluded from the repository.
+
+### Build 96 follow-up
+
+Replayed all 1,749 frames from the same MOV with the same 5 Hz crop in one extraction. The local single-pass harness logged failures, skipped preflight and used the app’s normal 5 s and 60 s deadlines. Automatic detection was disabled while keeping both English and Russian in Vision’s language list. No new model or network service is required.
+
+| Offline check | Build 95 diagnostic | Build 96 |
+| --- | ---: | ---: |
+| Exact text and name, 82 selected captions | 73 | 75 |
+| Punctuation differences only | 4 | 5 |
+| Other character substitutions | 2 | 2 |
+| Missed / reversed | 2 / 1 | 0 / 0 |
+| Requests exceeding one second | 24 | 0 |
+| Observations exceeding 200 ms | 52 | 55 |
+| Processing time, median / p95 | 43 / 158 ms | 91 / 188 ms |
+
+The [same 82 reference captions](dec04-ocr-build96.tsv) all had the correct speaker. The substitutions at 04:36.8 and 05:13.2 remain. The 137 confirmations in each run have different contents. Comparing the complete sequences showed three recovered lines (frames 204, 230 and 1439), the corrected Monty interjection, a punctuation change, two fewer repeated confirmations of Lucia’s line and removal of the HUD prompt. Frame 1439 was checked visually outside the selected 82.
+
+The earlier diagnostic deadline was two seconds. The new run overlapped other tests and compilation. The measurements describe the two runs and do not isolate CPU load or predict live audio latency. The median increased. Check sustained 5 Hz capture on a less busy Mac before tuning further. The separate 48-frame bilingual fixture confirmed the opening English, Russian and English lines in order. Logs and comparison scripts are local under `test-frames/dec04-220545/updated/`.
 
 ## Recordings and methods
 
@@ -218,6 +269,9 @@ The short-line check uses the same executable and Apple Vision.
 
 ```sh
 swift Tests/RemotePlay/Cues.swift "$work/cues"
+# For the English → Russian → English opening sequence, use a separate folder.
+swift Tests/RemotePlay/Cues.swift "$work/bilingual" --bilingual
+"$work/bin/candidate" "$work/bilingual" remote
 "$work/bin/candidate" "$work/cues" remote
 ```
 

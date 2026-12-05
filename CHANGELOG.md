@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+## [1.7.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.0) · 2026-12-05
+
+- Download and install the GTA VI Russian dubbing profile from **Characters → Ready-made profiles**. The app verifies the 3.19 GB download and adds a separate game profile with 119,627 recordings.
+- Import and play compact game profiles with AAC recordings. Saved clips decode on demand, and existing PCM profiles still play.
+- Apple Vision now uses the configured English and Russian language list directly to avoid recognition stalls on overlapping subtitles. Both languages remain available offline.
+- Game capture keeps the current orientation when it recognizes a speaker label and filters controller prompts above dialogue. Remote Play can recover a brief two-line caption when the same lower line surrounds one complete reading. A clipped first row with one extra letter no longer triggers a repeat of a long wrapped line.
+
 ## [1.6.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.6.0) · 2026-12-04
 
 ### Share game profiles
