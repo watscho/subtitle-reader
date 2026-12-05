@@ -21,6 +21,8 @@ The completed 48 kbps AAC profile is **3.19 GB**. Subtitle Reader build 97 retai
 
 Subtitle Reader 1.7.0 downloads the two numbered profile parts from its versioned GitHub release. Each part is below GitHub's 2 GiB asset limit. The app streams the parts into one temporary archive and verifies its full SHA-256 before opening the SQLite catalogue. It installs the archive as a separate profile and uses a saved catalogue identifier to open the installed copy on subsequent visits. [GitHub release limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
 
+Subtitle Reader 1.7.1 reports live byte counts and saves the partial archive under Application Support. Resume skips completed parts and requests only the remaining bytes in the current part. If a server sends a full response to a range request, the reader restarts that part at its original boundary. Cancel removes the saved file. Installation removes it after the verified profile is ready.
+
 To validate a replacement archive, check the complete file hash, the count of distinct recording keys, and the catalogue integrity checks during import. The release catalogue is a delivery manifest. Reading settings, subtitle text and audio routing come from the verified profile.
 
 ## Production workflow

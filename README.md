@@ -113,7 +113,7 @@ log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND c
 
 ### Move a voiced profile to another Mac
 
-**Ready-made profiles** downloads the 3.19 GB GTA VI Russian dubbing profile with 119,627 recordings. Keep around 7 GB free for download and installation. Subtitle Reader verifies the archive, installs it as a separate profile, and selects it when installation finishes. The downloaded profile uses compressed audio and requires Subtitle Reader 1.7.0 or later.
+**Ready-made profiles** downloads the 3.19 GB GTA VI Russian dubbing profile with 119,627 recordings. Keep around 10 GB free while installing with Subtitle Reader 1.7.1. Pause the download and choose **Resume** after reopening the app or reconnecting. **Cancel download** removes the partial file. Subtitle Reader verifies the archive, installs it as a separate profile, and selects it when installation finishes. The downloaded profile uses compressed audio and requires Subtitle Reader 1.7.0 or later.
 
 Choose **Characters… → Transfer → Export profile…**. By default, the file includes characters, aliases, voice assignments and recorded lines with their audio. The profile name and reading settings are always included. Select the entire text catalogue, recognition history or capture settings separately. History includes raw OCR text and can contain names even if you exclude the character roster. Capture settings may include the window title, display and selected regions.
 

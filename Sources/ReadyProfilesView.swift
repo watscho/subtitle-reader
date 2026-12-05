@@ -9,6 +9,7 @@ struct ReadyProfilesView: View {
     @State private var phase = Phase.download
     @State private var feedback: String?
     @State private var operationID: UUID?
+    @State private var discardOnStop = false
 
     private enum Phase { case download, verify, install }
     private var ui: AppLanguage { reader.interfaceLanguage }
@@ -17,6 +18,8 @@ struct ReadyProfilesView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(ui.text("Ready-made profiles", "Готовые профили")).font(.title2.bold())
             ForEach(ReadyGameProfile.catalogue) { profile in
+                let archive = ReadyProfileDownload.archive(for: profile, in: reader.dialogueFiles.root)
+                let partial = operation == nil ? ReadyProfileDownload.savedBytes(at: archive) : 0
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(profile.title.localized(in: ui)).font(.headline)
@@ -31,7 +34,15 @@ struct ReadyProfilesView: View {
                             dismiss()
                         }
                     } else {
-                        Button(ui.text("Download and install", "Скачать и установить")) { start(profile) }
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Button(partial > 0 ? ui.text("Resume", "Продолжить") :
+                                        ui.text("Download and install", "Скачать и установить")) { start(profile) }
+                            if partial > 0 {
+                                Text(size(partial) + " / " + size(profile.bytes)).foregroundStyle(.secondary)
+                                Button(ui.text("Cancel download", "Отменить загрузку")) { discard(archive) }
+                                    .buttonStyle(.link)
+                            }
+                        }
                     }
                 }
                 .disabled(operation != nil || reader.isPickingSource)
@@ -54,7 +65,11 @@ struct ReadyProfilesView: View {
             HStack {
                 Spacer()
                 if let operation {
-                    Button(ui.text("Cancel", "Отмена")) { operation.cancel() }
+                    Button(ui.text("Cancel download", "Отменить загрузку")) {
+                        discardOnStop = true
+                        operation.cancel()
+                    }
+                    Button(ui.text("Pause", "Пауза")) { operation.cancel() }
                         .keyboardShortcut(.cancelAction)
                 } else {
                     Button(ui.text("Close", "Закрыть")) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -71,30 +86,37 @@ struct ReadyProfilesView: View {
         bytes.formatted(.byteCount(style: .file).locale(ui.locale))
     }
 
+    private func discard(_ archive: URL) {
+        do {
+            try ReadyProfileDownload.discard(at: archive)
+            feedback = ui.text("Download canceled.", "Загрузка отменена.")
+        } catch {
+            feedback = dialogueError(error, ui: ui)
+        }
+    }
+
     private func start(_ profile: ReadyGameProfile) {
         let token = UUID()
         let destination = reader.activeGame.id
+        let archive = ReadyProfileDownload.archive(for: profile, in: reader.dialogueFiles.root)
         operationID = token
         downloading = profile
-        received = 0
+        received = ReadyProfileDownload.savedBytes(at: archive)
         phase = .download
         feedback = nil
+        discardOnStop = false
         operation = Task {
             defer {
+                if discardOnStop { discard(archive) }
                 downloading = nil
                 operation = nil
                 operationID = nil
             }
-            let files = FileManager.default
-            let directory = files.temporaryDirectory.appending(path: "ready-profile-" + token.uuidString)
             do {
-                try files.createDirectory(at: directory, withIntermediateDirectories: false)
-                defer { try? files.removeItem(at: directory) }
-                let archive = directory.appending(path: "download.srpack")
                 try await ReadyProfileDownload.download(profile, to: archive) { bytes in
                     Task { @MainActor in
                         guard operationID == token, phase == .download else { return }
-                        received = max(received, bytes)
+                        received = bytes
                     }
                 }
                 phase = .verify
@@ -106,13 +128,15 @@ struct ReadyProfilesView: View {
                     throw BilingualText("This file does not contain the expected profile.",
                                         "В файле нет ожидаемого профиля.")
                 }
-                try files.removeItem(at: archive)
                 phase = .install
                 try await reader.importGamePackage(from: package, transfer: document.file, roster: copy.roster,
                                                    destination: destination, readyProfileID: profile.id)
+                try? ReadyProfileDownload.discard(at: archive)
                 feedback = ui.text("Installed as a new profile.", "Установлен как новый профиль.")
             } catch {
-                if !Task.isCancelled { feedback = dialogueError(error, ui: ui) }
+                feedback = Task.isCancelled
+                    ? ui.text("Download paused.", "Загрузка приостановлена.")
+                    : dialogueError(error, ui: ui)
             }
         }
     }

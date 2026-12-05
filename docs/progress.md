@@ -4,14 +4,16 @@
 
 | Item | Status |
 | --- | --- |
-| Release build | **1.7.0 (98)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.0) |
-| Local build | **1.7.0 (98)** on `main`. [Profile transfer](../README.md#move-a-voiced-profile-to-another-mac) · [Voice packs](../README.md#download-voices). |
+| Release build | **1.7.1 (99)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.1) |
+| Local build | **1.7.1 (99)** on `main`. [Profile transfer](../README.md#move-a-voiced-profile-to-another-mac) · [Voice packs](../README.md#download-voices). |
 | Installer | `build/Subtitle Reader.dmg`. Ready-made profiles installs the GTA VI Russian dub. The dialogue library also imports local English and Russian TSVs. |
 | Minimum system requirements | Apple silicon (arm64) and macOS 15.0 or later. Screen capture requires Screen Recording permission. [Voice and storage requirements](../README.md#minimum-system-requirements) |
 | Working branch | `main` |
 | Experimental OCR | Branch `codex/remote-play-ocr2-experiment`, candidate commit `23415e8`. Build 33 uses the OCR from 1.4.0. |
 
 ## Verification results
+
+- **Fixed ready-profile progress and added resume.** The released downloader wrote bytes to disk while Foundation's async download returned without intermediate delegate counts. The new downloader reports the bytes written to a saved archive and resumes a partial asset using HTTP Range. Tests covered pause, a dropped connection, resumption in a separate process, cancellation and a server returning a full response to a range request. The English and Russian interface tests confirmed that a saved download offers Resume and Cancel and that Cancel removes it. Verified an actual GitHub asset range and the signed 1.7.1 (99) DMG. [Profile distribution](dubbing-workflow.md#profile-distribution)
 
 - **Verified ready-made profile delivery.** Downloaded the two release parts over local HTTP, verified the 3,188,514,718-byte archive against its full SHA-256, and installed all 119,627 AAC recordings as a new GTA VI profile with 18,525 alternate takes. Three captions played without a speech model. Tests covered the English and Russian interface, corrupt and canceled downloads, duplicate installation, saved settings, existing PCM profiles and the OCR updates. Verified the signed app and the mounted 1.7.0 (98) DMG. [Profile distribution](dubbing-workflow.md#profile-distribution)
 

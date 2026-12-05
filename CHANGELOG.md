@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+## [1.7.1](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.1) · 2026-12-05
+
+- Show live download progress for ready-made profiles. Pause and resume from saved bytes after closing the app or losing the connection. Cancel to remove the partial download.
+
 ## [1.7.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.0) · 2026-12-05
 
 - Download and install the GTA VI Russian dubbing profile from **Characters → Ready-made profiles**. The app verifies the 3.19 GB download and adds a separate game profile with 119,627 recordings.

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 struct ReadyGameProfile: Identifiable, Sendable {
@@ -28,85 +29,83 @@ struct ReadyGameProfile: Identifiable, Sendable {
 
 enum ReadyProfileDownload {
     typealias Progress = @Sendable (Int64) -> Void
-    typealias Fetch = @Sendable (ReadyGameProfile.Part, @escaping Progress) async throws -> URL
-    private static let incomplete = BilingualText("The download is incomplete or damaged. Please try again.",
-                                                  "Загрузка неполная или повреждена. Попробуй ещё раз.")
+    typealias Transfer = @Sendable (ReadyGameProfile.Part, Int64, Int64, FileHandle, @escaping Progress) async throws -> Void
+
+    static let incomplete = BilingualText("The download is incomplete or damaged. Please try again.",
+                                          "Загрузка неполная или повреждена. Попробуй ещё раз.")
+
+    static func archive(for profile: ReadyGameProfile, in library: URL) -> URL {
+        library.appending(path: "Profile Downloads").appending(path: profile.sha256 + ".srpack")
+    }
+
+    static func savedBytes(at archive: URL) -> Int64 {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: archive.path)
+        return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    static func discard(at archive: URL) throws {
+        guard FileManager.default.fileExists(atPath: archive.path) else { return }
+        let output = try lockArchive(at: archive)
+        defer { try? output.close() }
+        try FileManager.default.removeItem(at: archive)
+    }
 
     static func download(_ profile: ReadyGameProfile, to archive: URL,
-                         fetch: Fetch = fetchPart, progress: @escaping Progress) async throws {
+                         transfer: Transfer = ReadyProfileTransfer.run, progress: @escaping Progress) async throws {
+        try Task.checkCancellation()
         let files = FileManager.default
-        let pending = archive.deletingLastPathComponent().appending(path: UUID().uuidString + ".partial")
-        try Data().write(to: pending, options: .withoutOverwriting)
-        defer { try? files.removeItem(at: pending) }
-        let output = try FileHandle(forWritingTo: pending)
-        defer { try? output.close() }
-        var checksum = SHA256()
-        var completed: Int64 = 0
+        try files.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !files.fileExists(atPath: archive.path) {
+            do { try Data().write(to: archive, options: .withoutOverwriting) }
+            catch let error as CocoaError where error.code == .fileWriteFileExists {}
+        }
+        let output = try lockArchive(at: archive)
+        defer {
+            try? output.synchronize()
+            try? output.close()
+        }
+        var saved = Int64(try output.seekToEnd())
+        if saved > profile.bytes {
+            try output.truncate(atOffset: 0)
+            saved = 0
+        }
+        progress(saved)
+        var partStart: Int64 = 0
         for part in profile.parts {
             try Task.checkCancellation()
-            let offset = completed
-            let file = try await fetch(part) { progress(offset + $0) }
-            defer { try? files.removeItem(at: file) }
-            let input = try FileHandle(forReadingFrom: file)
-            defer { try? input.close() }
-            var remaining = part.bytes
-            while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            let partEnd = partStart + part.bytes
+            if saved < partEnd {
+                try await transfer(part, partStart, saved - partStart, output, progress)
                 try Task.checkCancellation()
-                remaining -= Int64(chunk.count)
-                guard remaining >= 0 else { throw incomplete }
-                checksum.update(data: chunk)
-                try output.write(contentsOf: chunk)
+                guard try output.seekToEnd() == UInt64(partEnd) else { throw incomplete }
+                try output.synchronize()
+                saved = partEnd
+                progress(saved)
             }
-            guard remaining == 0 else { throw incomplete }
-            completed += part.bytes
-            progress(completed)
+            partStart = partEnd
         }
         try Task.checkCancellation()
+        let input = try FileHandle(forReadingFrom: archive)
+        defer { try? input.close() }
+        var checksum = SHA256()
+        while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
+            checksum.update(data: chunk)
+        }
         let actual = checksum.finalize().map { String(format: "%02x", $0) }.joined()
-        guard actual == profile.sha256 else { throw incomplete }
-        try output.close()
-        try files.moveItem(at: pending, to: archive)
+        guard actual == profile.sha256 else {
+            try output.truncate(atOffset: 0)
+            throw incomplete
+        }
     }
 
-    @Sendable static func fetchPart(_ part: ReadyGameProfile.Part, progress: @escaping Progress) async throws -> URL {
-        var request = URLRequest(url: part.url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        let delegate = DownloadProgress(limit: part.bytes, progress: progress)
-        let (file, response) = try await URLSession.shared.download(for: request, delegate: delegate)
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
-              response.url?.scheme == part.url.scheme else {
-            try? FileManager.default.removeItem(at: file)
-            throw BilingualText("Could not download the profile. Please try again.",
-                                "Не удалось скачать профиль. Попробуй ещё раз.")
+    private static func lockArchive(at archive: URL) throws -> FileHandle {
+        let output = try FileHandle(forWritingTo: archive)
+        guard flock(output.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else {
+            try? output.close()
+            throw BilingualText("This profile is already being downloaded.",
+                                "Этот профиль уже скачивается.")
         }
-        return file
-    }
-
-    private final class DownloadProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-        private let limit: Int64
-        private let progress: Progress
-        private let lock = NSLock()
-        private var reported: Int64 = 0
-
-        init(limit: Int64, progress: @escaping Progress) {
-            self.limit = limit
-            self.progress = progress
-        }
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                        didFinishDownloadingTo location: URL) {}
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-            guard totalBytesWritten <= limit, totalBytesExpectedToWrite <= limit else {
-                downloadTask.cancel()
-                return
-            }
-            lock.withLock {
-                guard totalBytesWritten - reported >= 4 * 1024 * 1024 else { return }
-                reported = totalBytesWritten
-                progress(reported)
-            }
-        }
+        return output
     }
 }
