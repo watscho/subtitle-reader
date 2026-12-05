@@ -145,6 +145,8 @@ struct DialogueLibraryUICheck {
         let readyProfiles = ui.text("Ready-made profiles", "Готовые профили")
         let gtaProfile = ui.text("GTA VI — Russian dubbing", "GTA VI — русская озвучка")
         let install = ui.text("Download and install", "Скачать и установить")
+        let resume = ui.text("Resume", "Продолжить")
+        let cancelDownload = ui.text("Cancel download", "Отменить загрузку")
         let profileBeforePreview = reader.activeGame.id
         try await press(readyProfiles)
         try await waitFor("ready-made profile and install action") {
@@ -152,6 +154,19 @@ struct DialogueLibraryUICheck {
         }
         try await press(ui.text("Close", "Закрыть"))
         try await waitFor("close ready-made profiles") { named(gtaProfile) == nil }
+        let checkpoint = ReadyProfileDownload.archive(for: .gtaRussian, in: reader.dialogueFiles.root)
+        try FileManager.default.createDirectory(at: checkpoint.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 65_536).write(to: checkpoint)
+        try await press(readyProfiles)
+        try await waitFor("a saved download can be resumed or canceled") {
+            named(resume, actionable: true) != nil && named(cancelDownload, actionable: true) != nil
+        }
+        try await press(cancelDownload)
+        try await waitFor("cancel removes the saved download") {
+            named(install, actionable: true) != nil && !FileManager.default.fileExists(atPath: checkpoint.path)
+        }
+        try await press(ui.text("Close", "Закрыть"))
+        try await waitFor("close ready-made profiles after cancel") { named(gtaProfile) == nil }
         precondition(reader.activeGame.id == profileBeforePreview)
         let gtaSource = ui.text("GTA VI subtitles on GitHub", "Субтитры GTA VI на GitHub")
         func hasDownloadHint() -> Bool {
