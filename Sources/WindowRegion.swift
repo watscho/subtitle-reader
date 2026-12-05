@@ -29,12 +29,19 @@ struct WindowRegion: Codable, Equatable {
               let points = CGRect(dictionaryRepresentation: dictionary),
               let factor = metadata[.scaleFactor] as? NSNumber else { return nil }
         let scale = CGFloat(factor.doubleValue)
-        guard scale.isFinite, scale > 0 else { return nil }
+        guard scale.isFinite, scale > 0, !points.isEmpty,
+              [points.minX, points.minY, points.maxX, points.maxY].allSatisfy(\.isFinite) else { return nil }
         // contentRect already includes the stream's contentScale, but is expressed in points.
         let rect = points.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
         let surface = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         let visible = rect.intersection(surface)
         return visible.isEmpty ? nil : visible
+    }
+
+    static func previewImageBounds(size: CGSize, in area: CGRect) -> CGRect {
+        let scale = min(area.width / size.width, area.height / size.height)
+        let width = size.width * scale, height = size.height * scale
+        return CGRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height)
     }
 
     init?(selection: CGRect, in preview: CGRect) {
@@ -46,10 +53,14 @@ struct WindowRegion: Codable, Equatable {
     }
 
     func pixelRect(in content: CGRect) -> CGRect {
+        projectedRect(in: content).integral
+    }
+
+    func projectedRect(in content: CGRect) -> CGRect {
         CGRect(x: content.minX + fractions.minX * content.width,
                y: content.minY + fractions.minY * content.height,
                width: fractions.width * content.width,
-               height: fractions.height * content.height).integral
+               height: fractions.height * content.height)
     }
 
     func crop(_ pixels: CVPixelBuffer, content: CGRect) -> CVPixelBuffer? {

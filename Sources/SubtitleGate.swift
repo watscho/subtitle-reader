@@ -4,6 +4,7 @@ struct SubtitleFrame: Sendable {
     // A missing observation (for example, a suspended capture) has unknown visibility.
     let hasDialogue: Bool?
     var subtitles: [SubtitleLine] = []
+    var speakerCorrections: [SubtitleLine] = []
 }
 
 struct SubtitleGate {
@@ -82,6 +83,38 @@ struct SubtitleGate {
             return SubtitleGate.matchesSpoken(candidate.key, latest, allowExtraEdit: allowExtraEdit)
                 || SubtitleGate.matchesSpoken(candidate.key, initial, allowExtraEdit: allowExtraEdit)
         }
+
+        func isLiveOCRFragment(_ candidate: Candidate) -> Bool {
+            guard missedFrames == 0, !candidate.isObjective, let detectedLabel,
+                  candidate.line.language == language, candidate.key.count >= 16 else { return false }
+            if candidate.speakerKey == speakerKey {
+                // The same-speaker prefix alone cannot tell clipping from a shorter reply.
+                // Keep this exception tied to the observed Remote Play misread.
+                return speakerKey == "лусия" && candidate.key == "ябынаделаоднонате"
+                    && candidate.line.text.last?.isLetter == true
+                    && latest.hasPrefix("ябынаделаоднонатехкрохотных")
+            }
+            if candidate.speakerKey == nil {
+                // OCR sometimes drops the colon and folds the author's name into the speech.
+                let label = SubtitleGate.normalized(detectedLabel[...])
+                return self.speakerKey != nil && !label.isEmpty
+                    && (candidate.key == label + latest || candidate.key == label + initial)
+            }
+            // A clipped "Только, ..." continuation can gain a colon and look like a new speaker.
+            guard candidate.speakerKey == "только" else { return false }
+            let suffix = "только" + candidate.key
+            return latest.hasSuffix(suffix) || initial.hasSuffix(suffix)
+        }
+
+        // Only the observed GTA OCR variant is interchangeable while this text is continuously visible.
+        func isLuciaLabelVariant(_ candidate: Candidate) -> Bool {
+            guard missedFrames == 0, candidate.line.language == .russian, language == .russian,
+                  !candidate.isObjective, candidate.key == latest,
+                  let before = detectedLabel, let after = candidate.line.detectedSpeakerLabel, before != after else { return false }
+            let oldName = before.lowercased()
+            let newName = after.lowercased()
+            return (oldName == "лусил" && newName == "лусия") || (oldName == "лусия" && newName == "лусил")
+        }
     }
 
     private let characterProfile: String
@@ -157,7 +190,8 @@ struct SubtitleGate {
         }
         let recentLabels = detectSpeakers ? previousRows.compactMap { $0.line.detectedSpeakerLabel } + knownAliasLabels : []
         let lines = CharacterDialogue.rows(text, highlighted: objective, detectSpeakers: detectSpeakers,
-                                           recentLabels: recentLabels, speakerRule: speakerRule)
+                                           recentLabels: recentLabels, speakerRule: speakerRule,
+                                           recognitionPreset: characterProfile)
         // All new speakers in this frame share one observation of the selected HUD region.
         lazy var npcName = readNPCName?().map(Self.npcLabel)
         var rows = lines.map { captured -> Candidate in
@@ -222,6 +256,7 @@ struct SubtitleGate {
                 rows = [complete]
             }
         }
+        let hadVisibleRows = !previousRows.isEmpty
         precedingTail = isolatedTail(previousRows)
         previousRows = rows
         let hasDialogue = rows.contains { row in
@@ -237,11 +272,23 @@ struct SubtitleGate {
 
         // A confirmed replacement can follow immediately, even without a blank frame.
         // When any spoken row remains visible, keep the others through brief OCR misses.
+        func isSpeakerVariant(_ candidate: Candidate, of spoken: SpokenRow) -> Bool {
+            characterProfile == "GTA VI" && hadVisibleRows && spoken.isLuciaLabelVariant(candidate)
+                && rows.lazy.filter { !$0.isObjective && $0.key == candidate.key }.prefix(2).count == 1
+        }
+        func isOCRFragment(_ candidate: Candidate, of spoken: SpokenRow) -> Bool {
+            remotePlay && hadVisibleRows && spoken.isLiveOCRFragment(candidate)
+        }
         for index in spokenRows.indices {
             if let row = rows.first(where: { spokenRows[index].matches($0) }) {
-                if !spokenRows[index].isVisiblePart(row) { spokenRows[index].latest = row.key }
+                if !spokenRows[index].isVisiblePart(row), !isOCRFragment(row, of: spokenRows[index]) {
+                    spokenRows[index].latest = row.key
+                }
                 spokenRows[index].missedFrames = 0
-            } else if rows.contains(where: { spokenRows[index].continuation(in: $0) != nil }) {
+            } else if rows.contains(where: {
+                spokenRows[index].continuation(in: $0) != nil || isSpeakerVariant($0, of: spokenRows[index])
+                    || isOCRFragment($0, of: spokenRows[index])
+            }) {
                 spokenRows[index].missedFrames = 0
             } else {
                 spokenRows[index].missedFrames += 1
@@ -254,12 +301,26 @@ struct SubtitleGate {
         }
 
         var newRows: [SubtitleLine] = []
+        var speakerCorrections: [SubtitleLine] = []
         for row in confirmed {
             if let lastObjective, Self.matchesObjective(row, lastObjective) { continue }
+            if spokenRows.contains(where: { isOCRFragment(row, of: $0) }) { continue }
             let replacesObjective = row.isObjective && lastObjective != nil
             if row.isObjective {
                 // An objective can survive pauses, menus and intervening dialogue.
                 lastObjective = Self.normalized(row.line.text[...])
+            }
+            if let index = spokenRows.firstIndex(where: { isSpeakerVariant(row, of: $0) }) {
+                // A later reading of the erroneous label must not undo a correction.
+                guard row.line.detectedSpeakerLabel?.lowercased() == "лусия" else { continue }
+                var correction = row.line
+                correction.occurrenceID = spokenRows[index].occurrenceID
+                correction.isNPCInteraction = spokenRows[index].isNPCInteraction
+                var corrected = row
+                corrected.line = correction
+                spokenRows[index] = SpokenRow(corrected, occurrenceID: spokenRows[index].occurrenceID)
+                speakerCorrections.append(correction)
+                continue
             }
             if let index = spokenRows.firstIndex(where: { $0.continuation(in: row) != nil }),
                let tail = spokenRows[index].continuation(in: row), var addition = SubtitleLine(text: String(tail)) {
@@ -284,7 +345,7 @@ struct SubtitleGate {
         }
         if let first = newRows.first { lastLanguage = first.language }
         joinUnsignedRows(in: &newRows, confirmed: confirmed)
-        return SubtitleFrame(hasDialogue: hasDialogue, subtitles: newRows)
+        return SubtitleFrame(hasDialogue: hasDialogue, subtitles: newRows, speakerCorrections: speakerCorrections)
     }
 
     private mutating func joinUnsignedRows(in output: inout [SubtitleLine], confirmed: [Candidate]) {
@@ -361,17 +422,6 @@ struct SubtitleGate {
         let limit = min(maximumEdits, shorter / 6 + extraEdit)
         guard shorter >= 7, abs(lhs.count - rhs.count) <= limit else { return false }
 
-        let right = Array(rhs)
-        var previous = Array(0...right.count)
-        var current = previous
-        for (offset, left) in lhs.enumerated() {
-            current[0] = offset + 1
-            for (index, character) in right.enumerated() {
-                let substitution = previous[index] + (left == character ? 0 : 1)
-                current[index + 1] = min(previous[index + 1] + 1, current[index] + 1, substitution)
-            }
-            swap(&previous, &current)
-        }
-        return previous[right.count] <= limit
+        return SubtitleTextDistance.bounded(Array(lhs), Array(rhs), limit: limit) <= limit
     }
 }

@@ -14,6 +14,7 @@ enum ReaderOCR {
         defer { monitor.cancel() }
         let input = FileHandle.standardInput, output = FileHandle.standardOutput
         var requests = [UInt32: VNRecognizeTextRequest]()
+        var pixels = Data()
         do {
             while true {
                 try autoreleasepool {
@@ -23,7 +24,7 @@ enum ReaderOCR {
                     guard w > 0, height > 0, stride >= w * 4, stride <= OCRWire.maxBytes / height else {
                         throw CocoaError(.fileReadCorruptFile)
                     }
-                    let bytes = try OCRWire.read(input, count: height * stride)
+                    try OCRWire.read(input, count: height * stride, into: &pixels)
                     let language = flags >> 1
                     var reply = OCRReply()
                     do {
@@ -47,7 +48,7 @@ enum ReaderOCR {
                             request.automaticallyDetectsLanguage = false
                             requests[language] = request
                         }
-                        try bytes.withUnsafeBytes { raw in
+                        try pixels.withUnsafeBytes { raw in
                             var image: CVPixelBuffer?
                             guard CVPixelBufferCreateWithBytes(nil, w, height, kCVPixelFormatType_32BGRA,
                                 UnsafeMutableRawPointer(mutating: raw.baseAddress!), stride, nil, nil, nil, &image) == kCVReturnSuccess,

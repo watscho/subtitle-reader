@@ -240,6 +240,19 @@ extension DialogueStore {
         return track
     }
 
+    func libraryRecordings(for text: String, language: AppLanguage, characterID: String?,
+                           preferredVoice: String) throws -> [DialogueCachedTrack] {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let words = text.split(whereSeparator: \.isWhitespace)
+        return try db.query("""
+            SELECT \(Self.trackColumns) FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.route_key<>?
+              AND (json_extract(t.tuning,'$.characterID') IS NULL OR json_extract(t.tuning,'$.characterID')=?)
+            ORDER BY (json_extract(t.tuning,'$.characterID') IS NOT NULL) DESC, (t.original_speaker=?) DESC, t.route_key
+            """, [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importRoute),
+                   .optional(characterID), .text(preferredVoice)], Self.readTrack)
+            .filter { $0.spokenText.split(whereSeparator: \.isWhitespace) == words }
+    }
+
     func customTracks(forOriginalSpeaker id: String, language: AppLanguage) throws -> [DialogueCachedTrack] {
         let db = try DialogueDatabase(file.path, readOnly: true)
         return try db.query("SELECT " + Self.trackColumns + """

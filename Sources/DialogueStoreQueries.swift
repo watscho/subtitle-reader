@@ -327,7 +327,7 @@ extension DialogueStore {
                 let input = Array(key)
                 var nearest: String?
                 for (text, norm) in candidates {
-                    let distance = Self.limitedDistance(input, Array(norm))
+                    let distance = SubtitleTextDistance.bounded(input, Array(norm), limit: 2)
                     guard distance <= 2 else { continue }
                     // A second plausible reading vetoes a correction even when one edit closer.
                     guard nearest == nil, distance == 1, Self.safeEdit(key, norm) else { return raw }
@@ -355,7 +355,7 @@ extension DialogueStore {
                     [low, high, head, .text(String(key.suffix(4))), .integer(Int64(remaining))]
                 let alternatives = try db.query(interior, values) { $0.string(0) }
                 guard alternatives.count < remaining,
-                      !alternatives.contains(where: { Self.limitedDistance(input, Array($0)) <= 2 })
+                      !alternatives.contains(where: { SubtitleTextDistance.bounded(input, Array($0), limit: 2) <= 2 })
                 else { return raw }
                 return nearest
             }
@@ -381,24 +381,4 @@ extension DialogueStore {
             left.filter { !$0.isLetter } == right.filter { !$0.isLetter }
     }
 
-    /// Banded Levenshtein, exact up to two edits. Compare full strings, including their boundaries.
-    private static func limitedDistance(_ a: [Character], _ b: [Character]) -> Int {
-        guard abs(a.count - b.count) <= 2, !a.isEmpty, !b.isEmpty else { return 3 }
-        var previous = Array(0...b.count)
-        var current = [Int](repeating: 3, count: b.count + 1)
-        for i in 1...a.count {
-            let start = max(1,i-2), end = min(b.count,i+2)
-            guard start <= end else { return 3 }
-            current[start-1] = start == 1 ? i : 3
-            var best = current[start-1]
-            for j in start...end {
-                current[j] = min(previous[j]+1, current[j-1]+1, previous[j-1] + (a[i-1] == b[j-1] ? 0 : 1))
-                best = min(best,current[j])
-            }
-            guard best <= 2 else { return 3 }
-            if end < b.count { current[end+1] = 3 }
-            swap(&previous,&current)
-        }
-        return previous[b.count]
-    }
 }

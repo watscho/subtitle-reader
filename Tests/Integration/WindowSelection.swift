@@ -30,9 +30,11 @@ struct WindowSelectionCheck {
         window.orderFrontRegardless()
         defer { window.close() }
         window.makeFirstResponder(view)
-        let image = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 64,
+        let image = CGContext(data: nil, width: 82, height: 55, bitsPerComponent: 8, bytesPerRow: 328,
                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         view.showWindowFrame(image.makeImage()!)
+        precondition(view.cursor(at: CGPoint(x: 5, y: 300)) == .arrow)
+        precondition(view.cursor(at: CGPoint(x: 400, y: 375)) == .crosshair)
         var previews: [CGRect] = []
         var redraws = 0
         var selected: (CGRect, CGRect?, Bool)?

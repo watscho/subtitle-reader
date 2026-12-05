@@ -1,17 +1,35 @@
 # Project progress
 
-## Status on December 5, 2026
+## Status on December 6, 2026
 
 | Item | Status |
 | --- | --- |
-| Release build | **1.7.1 (99)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.1) |
-| Local build | **1.7.1 (99)** on `main`. [Profile transfer](../README.md#move-a-voiced-profile-to-another-mac) · [Voice packs](../README.md#download-voices). |
+| Release build | **1.7.2 (107)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.2) |
+| Local build | **1.7.2 (107)** on `main`, verified in the packaged app's `Info.plist`. [Profile transfer](../README.md#move-a-voiced-profile-to-another-mac) · [Voice packs](../README.md#download-voices). |
 | Installer | `build/Subtitle Reader.dmg`. Ready-made profiles installs the GTA VI Russian dub. The dialogue library also imports local English and Russian TSVs. |
 | Minimum system requirements | Apple silicon (arm64) and macOS 15.0 or later. Screen capture requires Screen Recording permission. [Voice and storage requirements](../README.md#minimum-system-requirements) |
 | Working branch | `main` |
 | Experimental OCR | Branch `codex/remote-play-ocr2-experiment`, candidate commit `23415e8`. Build 33 uses the OCR from 1.4.0. |
 
 ## Verification results
+
+- **Verified build 107 on recorded GTA VI frames.** The OCR worker used 2.8% less CPU time on identical input. All 120 raw results and the separate 60-frame subtitle gate replay matched, including speaker labels and objectives. The standard Swift and native integration suite and 28 Python checks passed. The mounted 1.7.2 (107) app passed deep signature verification. New live GPU and playback latency measurements await the next PlayStation session. [OCR input and replay results](remote-play-ocr.md#build-107-ocr-input-reuse)
+
+- **Verified VoxCPM2 idle trimming in build 106.** In live GTA VI the worker returned to 2,372 MiB between lines and stayed ready in the same process. The two VoxCPM2 requests took 1,272 and 1,416 ms to the first buffer. Reader, OCR and both voice workers averaged 75.3% of one logical CPU core during the active exchange. In the controlled comparison, footprint fell from 2,883–2,885 MiB to 2,371–2,372 MiB and matching PCM was identical. Warm-up, worker-lifetime and memory-pressure regressions passed. The signed DMG passed verification. [Idle memory and timing measurements](remote-play-ocr.md#build-106-voxcpm2-memory-between-exchanges)
+
+- **Verified VoxCPM2 warm-up in build 105.** The first live GTA VI VoxCPM2 request found the worker ready and took 593 ms to its first buffer and 735 ms to audio scheduling. On the same Russian line, the packaged worker took 807–865 ms when warm and 2,930–3,552 ms when cold. In the dense live minute, the reader and OCR averaged 64.3% of one logical CPU core, and the warm idle VoxCPM2 worker occupied 2,940 MiB. The integration test verified assigned voices, library-only capture, idle deadline extension and pressure cleanup. [VoxCPM2 measurements](remote-play-ocr.md#build-105-voxcpm2-warm-up)
+
+- **Verified the Game-mode queue deadline and cast priority in build 104.** Two live GTA VI samples recorded 19 dialogue starts with a 2,775 ms maximum queue wait and seven deadline drops. During the first active exchange, the reader and OCR averaged 81.4% of one logical CPU core and peaked at 99.6%. The slowest audio start took 5,001 ms, including 4,087 ms before the first VoxCPM2 buffer. On identical Russian stress-scene input, the longest queue wait fell from 3,320 ms to 1,927 ms and all four cast replies played in both builds. Native tests covered expired history, fresh playback, Russian and English Silero and cached recordings. The signed DMG was checked. [Queue deadline and measurements](remote-play-ocr.md#build-104-game-dialogue-queue-deadline)
+
+- **Verified local build 102 in GTA VI.** The gate tests passed for the observed false speaker, missing colon and clipped prefix. The audio integration test played a saved synthesized take in library-only mode, skipped a line with no recording and reopened the saved setting. The native selector checks passed in English and Russian. The first live Silero buffer arrived in 610 ms. A dense dialogue still reached 5,445 ms before playback, including 5,022 ms in the queue, with reader and OCR CPU averaging 84.3% of one logical core. The library editor’s full UI test stopped at a direction menu and, on a separate run, at catalogue selection. [Build 102 changes and measurements](remote-play-ocr.md#build-102-playback-and-window-capture)
+
+- **Measured live dubbing latency in build 101.** In 19 logged synthesis-path playbacks, the median from the confirming frame to audio scheduling was 670 ms and the maximum was 5,338 ms. The worst line waited 5,097 ms in the queue. The first synthesis of a new session took 3,348 ms to produce audio with almost no queue wait. OCR variants and repeated fragments added queued work. A separate idle interval had no new history entries and the OCR worker was waiting for a request. [Timing and process measurements](remote-play-ocr.md#live-latency-and-resource-follow-up)
+
+- **Fixed the clipped `усия:` label in local build 101.** The isolated playback test confirmed one history entry and one completed playback with either order of clipped and complete labels. The signed DMG and the English and Russian native integration suites passed. The packaged app reopened the saved GTA VI capture, stored live Remote Play dialogue and completed automatic playback. The clipped Lucia label was exercised in the controlled test. [Regression and live evidence](remote-play-ocr.md#build-101-clipped-speaker-label)
+
+- **Fixed Lucia's duplicate playback in local build 100.** The isolated playback check completed once and the history row kept its original ID, timestamp, position and text. A new speaker and a new appearance of the same text still played separately. The signed DMG and the English and Russian integration suites passed. The packaged app resumed the saved GTA VI Remote Play capture and played live dialogue. Subtitle Reader and its OCR helper averaged 53.0% of one logical CPU core and peaked at 96.1% in the live minute with 13 new history entries. A clipped speaker label and some truncated readings still produce separate history entries. [Fix and verification](remote-play-ocr.md#build-100-speaker-correction)
+
+- **Observed live GTA VI capture and reproduced duplicate playback in 1.7.1 (99).** The live history stored the same phrase under `Лусил` and `Лусия` about 250 ms apart. An isolated diagnostic reproduced two completed automatic playbacks when the label changed and one with a stable label. The live session also exposed two missed catalogue corrections. Subtitle Reader and its OCR helper averaged a combined 62.9% and 79.4% of one logical CPU core across two live samples. The higher peak was 120.1%. [Live findings and measurements](remote-play-ocr.md#december-5-live-observations-in-build-99)
 
 - **Fixed ready-profile progress and added resume.** The released downloader wrote bytes to disk while Foundation's async download returned without intermediate delegate counts. The new downloader reports the bytes written to a saved archive and resumes a partial asset using HTTP Range. Tests covered pause, a dropped connection, resumption in a separate process, cancellation and a server returning a full response to a range request. The English and Russian interface tests confirmed that a saved download offers Resume and Cancel and that Cancel removes it. Verified an actual GitHub asset range and the signed 1.7.1 (99) DMG. [Profile distribution](dubbing-workflow.md#profile-distribution)
 
@@ -474,6 +492,6 @@
 
 For the next Reader refactor, exercise starting live capture, stopping it during recognition preparation, and switching to a second profile with a saved source. Keep the order of these actions visible in Reader while moving ownership of the live stream. Region preview can now be tested independently.
 
-1. **Next PS Remote Play session.** Test a fast exchange with L2 enabled. In a separate run, select English subtitles on the console. To test the menu filter, reproduce the false positive on the “Джейсон и Лусия” pause screen.
+1. **Next PS Remote Play session.** Record CPU, GPU and confirmed-frame-to-audio timing for a dense GTA VI exchange on build 107. A separate fast exchange can test L2, English console subtitles and the menu filter on the “Джейсон и Лусия” pause screen.
 2. **VoxCPM2 volume.** Listen to the recordings of identical lines and choose how to compensate for variation in loudness. Use the release build for the live check with L2 and character dialogue priority enabled.
 3. **Next OCR test.** On a separate scene with short captions, measure the cost of using another independent frame while keeping the confirmation deadline. To test frame fusion, find a scene with visibly blurry or blocky subtitles. The fusion filter never activated in the 13:35:20 chase recording. [Plan and acceptance criteria](superpowers/plans/2026-12-02-remote-play-ocr-character-playback.md)

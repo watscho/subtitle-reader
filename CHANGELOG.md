@@ -4,6 +4,19 @@
 
 ## Unreleased
 
+## [1.7.2](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.2) · 2026-12-06
+
+- Reuse the OCR helper’s input buffer so it can read changing game frames with fewer allocations and copies.
+- Reclaim unused VoxCPM2 buffers after brief pauses while keeping the model ready for the next line.
+- Warm VoxCPM2 ahead of game dialogue when the selected profile can use it. Recent dialogue keeps the worker ready within its idle timeout.
+- Skip automatic Game-mode dialogue still waiting three seconds after recognition. Reserve time for successive cast replies, keep skipped text in history and finish the current line normally.
+- Keep cropped and repeated OCR readings of a visible subtitle out of game narration. Start warming Silero when capture is requested.
+- Add a per-profile library-only mode for automatic playback of saved audio.
+- Keep the subtitle and speaker regions aligned when the window preview changes shape and show the appropriate selection, move and resize cursors.
+- Correct Lucia's speaker label in the existing GTA VI history entry when OCR changes `Лусил` to `Лусия` on the same visible subtitle. The saved line plays once.
+- Recognize the clipped GTA VI speaker label `усия:` as Lucia so the same subtitle stays in one history entry and plays once.
+- Compare nearby OCR readings using bounded edit distance to reduce subtitle matching work while retaining the same acceptance thresholds.
+
 ## [1.7.1](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.1) · 2026-12-05
 
 - Show live download progress for ready-made profiles. Pause and resume from saved bytes after closing the app or losing the connection. Cancel to remove the partial download.

@@ -43,7 +43,7 @@ final class RegionSelector {
         }
         func overlap(_ display: CGRect) -> CGFloat {
             let part = display.intersection(window.frame)
-            return part.width * part.height
+            return part.isNull ? 0 : part.width * part.height
         }
         guard let (screen, display) = displays.max(by: { overlap($0.1) < overlap($1.1) }) else {
             cancel()
@@ -55,12 +55,12 @@ final class RegionSelector {
         let initialNPC = npcRegion?.pixelRect(in: bounds).intersection(bounds)
         let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), language: language,
                                  windowBounds: bounds, npcRect: initialNPC)
-        show(view, on: frame, onRedraw: onRedraw, preview: { rect in
-            guard let region = WindowRegion(selection: rect, in: bounds) else { return }
+        show(view, on: frame, onRedraw: onRedraw, preview: { [weak view] rect in
+            guard let view, let region = WindowRegion(selection: rect, in: view.selectionBounds) else { return }
             preview(region)
-        }, completion: { rect, npcRect, enabled in
-            guard let region = WindowRegion(selection: rect, in: bounds) else { cancel(); return }
-            let nameRegion = npcRect == initialNPC ? npcRegion : npcRect.flatMap { WindowRegion(selection: $0, in: bounds) }
+        }, completion: { [weak view] rect, npcRect, enabled in
+            guard let view, let region = WindowRegion(selection: rect, in: view.selectionBounds) else { cancel(); return }
+            let nameRegion = npcRect.flatMap { WindowRegion(selection: $0, in: view.selectionBounds) }
             completion(region, nameRegion, enabled)
         }, cancel: cancel)
         windows.last?.makeKey()
@@ -153,7 +153,9 @@ final class SelectionView: NSView {
     private var start: CGPoint?
     private var region = CGRect.zero
     private let language: AppLanguage
-    private let windowBounds: CGRect?
+    private let previewEnvelope: CGRect?
+    private var windowBounds: CGRect?
+    private var cursorTracking: NSTrackingArea?
     private var npcRect: CGRect?
     private enum NPCDrag {
         case move(origin: CGPoint, start: CGPoint)
@@ -183,6 +185,7 @@ final class SelectionView: NSView {
     init(frame frameRect: NSRect, language: AppLanguage, windowBounds: CGRect? = nil,
          npcRect: CGRect? = nil) {
         self.language = language
+        self.previewEnvelope = windowBounds
         self.windowBounds = windowBounds
         self.npcRect = npcRect
         super.init(frame: frameRect)
@@ -261,20 +264,60 @@ final class SelectionView: NSView {
     }
 
     func showWindowFrame(_ frame: CGImage) {
+        if let old = windowBounds, let envelope = previewEnvelope, start == nil, npcDrag == nil {
+            let fit = WindowRegion.previewImageBounds(size: CGSize(width: frame.width, height: frame.height), in: envelope)
+            if abs(old.width - fit.width) > 2 || abs(old.height - fit.height) > 2 {
+                let selection = WindowRegion(selection: region, in: old)
+                let name = npcRect.flatMap { WindowRegion(selection: $0, in: old) }
+                windowBounds = fit
+                npcRect = name?.projectedRect(in: fit).intersection(fit)
+                if let selection {
+                    region = selection.projectedRect(in: fit).intersection(fit)
+                    didBegin?()
+                    if region.width >= minimumSize.width, region.height >= minimumSize.height { displaySelection() }
+                    else { clearSelection() }
+                }
+            }
+        }
         image = NSImage(cgImage: frame, size: selectionBounds.size)
         needsDisplay = true
     }
 
-    private var selectionBounds: CGRect { windowBounds ?? bounds }
+    var selectionBounds: CGRect { windowBounds ?? bounds }
 
-    override func resetCursorRects() {
-        addCursorRect(selectionBounds, cursor: .crosshair)
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let cursorTracking { removeTrackingArea(cursorTracking) }
+        let tracking = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .cursorUpdate, .mouseMoved],
+                                      owner: self)
+        addTrackingArea(tracking)
+        cursorTracking = tracking
+    }
+
+    override func cursorUpdate(with event: NSEvent) { updateCursor(for: event) }
+    override func mouseMoved(with event: NSEvent) { updateCursor(for: event) }
+
+    private func updateCursor(for event: NSEvent) {
+        cursor(at: convert(event.locationInWindow, from: nil)).set()
+    }
+
+    func cursor(at point: CGPoint) -> NSCursor {
+        if case .move = npcDrag { return .closedHand }
+        if case let .resize(_, _, left, top) = npcDrag { return resizeCursor(left: left, top: top) }
+        if start != nil { return .crosshair }
+        guard selectionBounds.contains(point), !panel.frame.contains(point), windowBounds == nil || image != nil else { return .arrow }
         if let npcRect, npcToggle.state == .on {
-            addCursorRect(npcRect, cursor: .openHand)
-            for corner in corners(of: npcRect) {
-                addCursorRect(handle(at: corner).intersection(selectionBounds), cursor: .crosshair)
+            if let corner = corners(of: npcRect).first(where: { handle(at: $0).contains(point) }) {
+                return resizeCursor(left: corner.x == npcRect.minX, top: corner.y == npcRect.minY)
             }
+            if npcRect.contains(point) { return .openHand }
         }
+        return .crosshair
+    }
+
+    private func resizeCursor(left: Bool, top: Bool) -> NSCursor {
+        let position: NSCursor.FrameResizePosition = top ? (left ? .topLeft : .topRight) : (left ? .bottomLeft : .bottomRight)
+        return .frameResize(position: position, directions: .all)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -331,7 +374,6 @@ final class SelectionView: NSView {
 
     @objc private func toggleNPC() {
         needsDisplay = true
-        window?.invalidateCursorRects(for: self)
     }
 
     @objc private func toggleHelp() {
@@ -356,10 +398,12 @@ final class SelectionView: NSView {
                 let anchor = CGPoint(x: left ? rect.maxX : rect.minX, y: top ? rect.maxY : rect.minY)
                 let offset = CGSize(width: corner.x - point.x, height: corner.y - point.y)
                 npcDrag = .resize(anchor: anchor, offset: offset, left: left, top: top)
+                updateCursor(for: event)
                 return
             }
             if rect.contains(point) {
                 npcDrag = .move(origin: rect.origin, start: point)
+                updateCursor(for: event)
                 return
             }
         }
@@ -369,6 +413,7 @@ final class SelectionView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        updateCursor(for: event)
         let end = convert(event.locationInWindow, from: nil)
         if let npcDrag, let rect = npcRect {
             let area = selectionBounds
@@ -398,12 +443,13 @@ final class SelectionView: NSView {
         if npcDrag != nil {
             mouseDragged(with: event)
             npcDrag = nil
-            window?.invalidateCursorRects(for: self)
+            updateCursor(for: event)
             return
         }
         guard start != nil else { return }
         mouseDragged(with: event)
         start = nil
+        updateCursor(for: event)
         guard region.width >= minimumSize.width, region.height >= minimumSize.height else {
             clearSelection()
             return

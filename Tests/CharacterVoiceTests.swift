@@ -163,13 +163,14 @@ struct CharacterVoiceTests {
             return output
         }
         let allLines = ["Давай!", "Следуйте за Рокси.", "Пойдём."]
-        precondition(queued(.game, 4, prioritize: true) == allLines,
-                     "With NPC mode off, automatic crowd lines keep foreground priority")
+        let freshLines = Array(allLines.dropFirst())
+        precondition(queued(.game, 4, prioritize: true) == freshLines,
+                     "Apply the Game deadline even with cast priority enabled")
         precondition(queued(.game, 2, prioritize: true) == allLines)
-        precondition(queued(.game, 4, prioritize: false) == allLines)
+        precondition(queued(.game, 4, prioritize: false) == freshLines)
         precondition(queued(.movie, 4, prioritize: true) == allLines)
         crowdLibrary.setStatus(.approved, id: crowdLibrary.entry(for: crowd)!.id)
-        precondition(queued(.game, 4, prioritize: true) == allLines)
+        precondition(queued(.game, 2, prioritize: true) == allLines)
         let crowdID = crowdLibrary.entry(for: crowd)!.id
         crowdLibrary.assign(.aidar, id: crowdID)
         crowdLibrary.setPlayback(.background, id: crowdID)
@@ -177,17 +178,19 @@ struct CharacterVoiceTests {
         crowdLibrary = CharacterLibrary.load(from: defaults)
         precondition(crowdLibrary.isBackgroundRole(crowd))
         precondition(crowdLibrary.voice(for: crowd, available: voices, fallback: fallback) == .aidar)
-        precondition(queued(.game, 4, prioritize: true) == Array(allLines.dropFirst()))
+        precondition(queued(.game, 4, prioritize: true) == freshLines)
 
         var late = SubtitleQueue(mode: .game)
         late.append(lead, at: 0)
         for i in 1...4 { late.append(crowd, at: Double(i)) }
-        precondition(late.next(at: 4, backgroundRole: crowdLibrary.isBackgroundRole)?.subtitle == lead)
+        for _ in 1...3 {
+            precondition(late.next(at: 4, backgroundRole: crowdLibrary.isBackgroundRole)?.subtitle == crowd)
+        }
         precondition(!late.hasPending && late.pendingSeconds == 0)
 
         var quiet = SubtitleQueue(mode: .game)
-        quiet.append(lead, at: 0)
-        quiet.append(crowd, at: 1)
+        quiet.append(lead, at: 1.2)
+        quiet.append(crowd, at: 1.5)
         quiet.observeDialogue(false, at: 2)
         quiet.expireSilentDialogue(at: 4, backgroundRole: crowdLibrary.isBackgroundRole)
         precondition(quiet.next(at: 4)?.subtitle == lead && !quiet.hasPending)

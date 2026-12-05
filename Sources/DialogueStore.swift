@@ -340,6 +340,21 @@ final class DialogueStore: @unchecked Sendable {
         return try db.query("SELECT target FROM character_redirects WHERE source=?", [.text(id)]) { $0.string(0) }.first ?? id
     }
 
+    func correctSpeaker(sessionID: UUID, occurrenceID: UUID, language: AppLanguage,
+                        characterID: String?, rawSpeaker: String, rawCaption: String) throws -> Bool {
+        let db = try DialogueDatabase(file.path)
+        return try db.transaction {
+            let characterID = try Self.resolved(characterID, in: db)
+            if let characterID, try Self.characterLanguage(characterID) != language { throw Self.wrongLanguage }
+            try db.run("""
+                UPDATE events SET raw_speaker=?,raw_caption=?,speaker=CASE WHEN assigned=1 THEN speaker ELSE ? END
+                WHERE id=? AND session=? AND phrase IN (SELECT id FROM phrases WHERE id=events.phrase AND language=?)
+                """, [.text(rawSpeaker), .text(rawCaption), .optional(characterID), .text(occurrenceID.uuidString),
+                         .text(sessionID.uuidString), .text(language.rawValue)])
+            return sqlite3_changes(db.db) > 0
+        }
+    }
+
     func record(sessionID: UUID, occurrenceID: UUID, date: Date, rawText: String, finalText: String,
                 language: AppLanguage, characterID: String?, rawSpeaker: String? = nil, rawCaption: String? = nil) throws {
         guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

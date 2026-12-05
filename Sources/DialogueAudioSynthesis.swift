@@ -113,6 +113,8 @@ final class DialogueAudioSynthesis {
 
     var activeBackend: VoiceBackend? { job?.request.speaker.backend }
 
+    func preventLiveGeneration() { live?.mayGenerate = false }
+
     func setMemoryPressure(_ level: VoiceMemoryPressure) {
         memoryPressure = level
         switch level {
@@ -125,7 +127,7 @@ final class DialogueAudioSynthesis {
             generationSuspended = true
             // An outstanding lookup may still play a cache hit. A miss for this turn must
             // never start a worker, even if normal pressure returns before disk replies.
-            live?.mayGenerate = false
+            preventLiveGeneration()
             pauseManualJobIfNeeded()
         }
     }

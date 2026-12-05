@@ -1,11 +1,24 @@
+import Foundation
+
 @main
 struct SubtitleQueueTests {
     static func main() {
+        checkGameDialogueDeadline()
         checkPriorityReplies()
         var timed = SubtitleQueue(mode: .game)
         timed.append(SubtitleLine(text: "Джеки — это кто?")!, at: 51.8, observedAt: 51.6)
         let measured = timed.next(at: 52.0)!
         precondition(measured.observedAt == 51.6 && measured.enqueuedAt == 51.8)
+        var label = SubtitleLine(text: "Мы уже туда едем.")!
+        label.occurrenceID = UUID()
+        label.speakerLabel = "Лусил"
+        timed.append(label, at: 53.5, observedAt: 53.4)
+        label.speakerLabel = "Лусия"
+        label.detectedSpeakerLabel = "Лусия"
+        timed.correctQueuedSpeaker(with: label)
+        let corrected = timed.next(at: 54)!
+        precondition(corrected.subtitle == label && corrected.observedAt == 53.4 && corrected.enqueuedAt == 53.5)
+        precondition(!timed.hasPending)
 
         var queue = SubtitleQueue()
         let short = ["Да.", "Нет.", "Да."]
@@ -46,6 +59,48 @@ struct SubtitleQueueTests {
         print("Duration estimates, FIFO, replay, stop, smooth ramp, speed cap and recovery passed.")
     }
 
+    private static func checkGameDialogueDeadline() {
+        let playing = SubtitleLine(text: "Продолжай, я тебя слушаю.")!
+        let stale = SubtitleLine(text: "Да, ты замечательный малый. Молодец. Герой.")!
+        let fresh = SubtitleLine(text: "Идём.")!
+        let objective = SubtitleLine(text: "Следуйте за Эйбом.", isObjective: true)!
+        func queued(_ mode: ReadingMode) -> SubtitleQueue {
+            var queue = SubtitleQueue(mode: mode)
+            queue.append(playing, at: 0)
+            let current = queue.next(at: 0)!
+            queue.append(stale, at: 0.2)
+            queue.append(objective, at: 1)
+            queue.append(fresh, at: 4.8)
+            queue.didFinish(current)
+            return queue
+        }
+        var game = queued(.game)
+        var monitored = game
+        precondition(monitored.dialogueDeadline == 3.2)
+        precondition(monitored.discardExpiredDialogue(at: 3.19) == 0)
+        precondition(monitored.discardExpiredDialogue(at: 3.2) == 1)
+        precondition(monitored.dialogueDeadline == 7.8 && monitored.count == 2)
+        expectNear(monitored.pendingSeconds,
+                   SubtitleQueue.Item(subtitle: objective, isReplay: false, at: 1).estimatedSeconds +
+                   SubtitleQueue.Item(subtitle: fresh, isReplay: false, at: 4.8).estimatedSeconds)
+        precondition(game.requestReplay())
+        precondition(game.next(at: 5.3)?.isReplay == true)
+        precondition(game.next(at: 5.3)?.subtitle == objective,
+                     "Do not start game dialogue after it has spent five seconds waiting")
+        precondition(game.next(at: 5.3)?.subtitle == fresh)
+        precondition(!game.hasPending && game.pendingSeconds == 0)
+        var movie = queued(.movie)
+        for expected in [stale, objective, fresh] {
+            precondition(movie.next(at: 5.3)?.subtitle == expected)
+        }
+        var delayedCapture = SubtitleQueue(mode: .game)
+        delayedCapture.append(fresh, at: 5, observedAt: 4.9)
+        delayedCapture.append(stale, at: 5.1, observedAt: 2)
+        precondition(delayedCapture.dialogueDeadline == 5)
+        precondition(delayedCapture.discardExpiredDialogue(at: 5.2) == 1)
+        precondition(delayedCapture.next(at: 5.2)?.subtitle == fresh && !delayedCapture.hasPending)
+    }
+
     private static func checkPriorityReplies() {
         let earlier = SubtitleLine(text: "Первые друзья совершенно точно пока ещё ожидают ответа.")!
         let objective = SubtitleLine(text: "Открой дверь.", isObjective: true)!
@@ -77,8 +132,26 @@ struct SubtitleQueueTests {
         older.append(reply, at: 0)
         for second in 1...4 { older.append(recent, at: Double(second)) }
         var expired = older
-        precondition(older.next(at: 4.1, priorityReply: preferred)?.subtitle == reply)
-        precondition(expired.next(at: 7, priorityReply: preferred)?.subtitle == recent)
+        precondition(older.next(at: 4.1, priorityReply: preferred)?.subtitle == recent)
+        precondition(expired.next(at: 7, priorityReply: preferred) == nil)
+
+        let chatter = SubtitleLine(text: "Осторожно, тележка!")!
+        let firstReply = SubtitleLine(text: "Я уже здесь. Помаши мне рукой.")!
+        let secondReply = SubtitleLine(text: "Вижу тебя!")!
+        var exchange = SubtitleQueue(mode: .game)
+        exchange.append(chatter, at: 3.4)
+        exchange.append(firstReply, at: 3.6)
+        exchange.append(secondReply, at: 3.9)
+        let cast: (SubtitleLine) -> Bool = { $0 == firstReply || $0 == secondReply }
+        precondition(exchange.next(at: 4.8, priorityReply: cast)?.subtitle == firstReply,
+                     "Reserve time for both waiting replies before starting chatter")
+        precondition(exchange.next(at: 6.8, priorityReply: cast)?.subtitle == secondReply)
+
+        var mixed = SubtitleQueue(mode: .game)
+        mixed.append(chatter, at: 1.0)
+        mixed.append(firstReply, at: 1.5)
+        precondition(mixed.next(at: 1.7, backgroundRole: { $0 == chatter }, priorityReply: cast)?.subtitle == firstReply,
+                     "A waiting foreground reply takes precedence over background speech")
     }
 
     private static func expectNear(_ actual: Double, _ expected: Double) {

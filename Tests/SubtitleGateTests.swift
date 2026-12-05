@@ -83,6 +83,75 @@ struct SubtitleGateTests {
 
     static func main() {
         do {
+            var gate = SubtitleGate()
+            func confirm(_ text: String) -> [SubtitleLine] {
+                _ = gate.readFrame(text, detectSpeakers: true, remotePlay: true)
+                return gate.readFrame(text, detectSpeakers: true, remotePlay: true).subtitles
+            }
+            let body = "Валентина сказала, ваш общий друг оплатил машины."
+            precondition(confirm("Сантино: " + body).count == 1)
+            precondition(confirm("Сантино " + body).isEmpty, "A lost colon must not enqueue the same line")
+            precondition(confirm("Роб: " + body).count == 1, "A different speaker may repeat the same words")
+            let tail = "как будете там, обязательно спросите Роба."
+            precondition(confirm("Сантино: Что тебе по карману, то ничего и не стоит, верно? Только, " + tail).count == 1)
+            precondition(confirm("Только: " + tail).isEmpty, "A clipped suffix must not become a new speaker")
+            precondition(confirm("Роб: " + tail).count == 1, "Keep explicitly attributed replies")
+            precondition(confirm("Лусия: Я бы надела одно на тех крохотных.").count == 1)
+            precondition(confirm("Лусия: Я бы надела одно на те").isEmpty, "Keep the already spoken line across a clipped prefix")
+            var replacement = SubtitleGate(characterProfile: "GTA VI")
+            func show(_ text: String) -> [SubtitleLine] {
+                _ = replacement.readFrame(text, detectSpeakers: true, remotePlay: true)
+                return replacement.readFrame(text, detectSpeakers: true, remotePlay: true).subtitles
+            }
+            for ending in [".", ""] {
+                replacement = SubtitleGate(characterProfile: "GTA VI")
+                precondition(show("Джейсон: Нам нужно уехать сегодня утром, пока не стемнело.").count == 1)
+                precondition(show("Джейсон: Нам нужно уехать сегодня утром" + ending).count == 1,
+                             "A complete caption must not be treated as a clipped prefix")
+            }
+            replacement = SubtitleGate(characterProfile: "GTA VI")
+            precondition(show("Джейсон: Нам нужно уехать завтрашним рейсом.").count == 1)
+            precondition(show("Джейсон: Нам нужно уехать завтра").count == 1,
+                         "A complete word can also prefix a longer word in the previous caption")
+            _ = gate.readFrame("", detectSpeakers: true, remotePlay: true)
+            precondition(confirm("Сантино " + body).count == 1, "A new appearance must be eligible for playback")
+        }
+        do {
+            let raw = "усия: Возьми мне «Текилу санрайз»."
+            let repaired = CharacterDialogue.parse(raw, recognitionPreset: "GTA VI")
+            precondition(repaired?.speakerLabel == "Лусия" && repaired?.caption == raw)
+            precondition(CharacterDialogue.parse(raw, recognitionPreset: "Other Game") == nil)
+            precondition(CharacterDialogue.parse("Усия: Доброе утро.", recognitionPreset: "GTA VI")?.speakerLabel == "Усия")
+        }
+        for (left, right, distance) in [("", "", 0), ("", "а", 1), ("Лусил", "Лусия", 1),
+                                         ("Джеимсон", "Джейсон!", 3), ("Кафе\u{301}", "Кафé", 1),
+                                         ("prefix one two tail", "prefix 1 2 tail", 6)] {
+            for limit in 0...8 {
+                let expected = min(distance, limit + 1)
+                precondition(SubtitleTextDistance.bounded(Array(left), Array(right), limit: limit) == expected)
+                precondition(SubtitleTextDistance.bounded(Array(right), Array(left), limit: limit) == expected)
+            }
+        }
+        do {
+            let text = "Ну, пахнет лучше, чем у Буби."
+            let old = "Лусил: " + text
+            let new = "Лусия: " + text
+            var gate = SubtitleGate()
+            func read(_ text: String) -> SubtitleFrame {
+                gate.readFrame(text, detectSpeakers: true, remotePlay: true)
+            }
+            _ = read(old)
+            let first = read(old).subtitles.first?.occurrenceID
+            _ = read("")
+            _ = read(new)
+            let afterGap = read(new)
+            precondition(first != nil && afterGap.subtitles.count == 1 && afterGap.subtitles[0].occurrenceID != first)
+            precondition(afterGap.speakerCorrections.isEmpty)
+            _ = read(new + "\n" + old)
+            let twoSpeakers = read(new + "\n" + old)
+            precondition(twoSpeakers.subtitles.first?.detectedSpeakerLabel == "Лусил" && twoSpeakers.speakerCorrections.isEmpty)
+        }
+        do {
             let tail = "и ты - ответ на мои молитвы."
             let full = "Незнакомый человек: Я усердно молился,\n" + tail
             var gate = SubtitleGate()

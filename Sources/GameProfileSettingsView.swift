@@ -9,6 +9,7 @@ struct GameProfileSettingsView: View {
     @State private var deleteError: String?
     @State private var name: String
     @State private var remotePlay: Bool
+    @State private var libraryOnly: Bool
     @State private var rule: SpeakerRule
 
     init(reader: Reader) {
@@ -17,6 +18,7 @@ struct GameProfileSettingsView: View {
         savedName = reader.activeGame.name
         _name = State(initialValue: reader.activeGame.name)
         _remotePlay = State(initialValue: reader.activeGame.remotePlay)
+        _libraryOnly = State(initialValue: reader.activeGame.libraryOnly == true)
         _rule = State(initialValue: reader.activeGame.rule)
     }
 
@@ -25,6 +27,9 @@ struct GameProfileSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(language.text("Settings", "Настройки")).font(.title2.bold())
             TextField(language.text("Profile name", "Название профиля"), text: $name)
+            Toggle(language.text("Library recordings only", "Только записи из библиотеки"), isOn: $libraryOnly)
+                .help(language.text("During capture, play saved recordings and skip subtitles without audio.",
+                                    "При захвате воспроизводятся сохранённые записи. Субтитры без записи пропускаются."))
             Toggle(language.text("PS Remote Play OCR", "Улучшать распознавание в PS Remote Play"), isOn: $remotePlay)
                 .help(language.text("Experimental. Checks difficult captions again on compressed frames.",
                                     "Экспериментальный режим. Повторно проверяет трудные для чтения субтитры на сжатых кадрах."))
@@ -44,6 +49,7 @@ struct GameProfileSettingsView: View {
                 Button(language.text("Cancel", "Отмена")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(language.text("Save", "Сохранить")) {
                     reader.renameGame(name)
+                    reader.setLibraryOnly(libraryOnly)
                     reader.setCaptureOptions(rule: rule, remotePlay: remotePlay)
                     dismiss()
                 }
