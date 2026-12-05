@@ -2,10 +2,11 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// Mono signed little-endian 16-bit PCM. The header binds the payload to its synthesis key.
+/// The header binds a PCM or AAC payload to its recording key. Readers deliver mono 16-bit PCM.
 enum DialogueAudioFile {
     static let chunkSize = 16_384
-    private static let magic = Data("SRPCM001".utf8)
+    private static let pcmMagic = Data("SRPCM001".utf8)
+    private static let aacMagic = Data("SRAAC001".utf8)
     private static let headerSize = 8 + 4 + 8 + 64 + 32
 
     struct Packet {
@@ -23,6 +24,25 @@ enum DialogueAudioFile {
 
     static func validate(_ url: URL) throws {
         _ = try Reader(url)
+    }
+
+    /// A profile merge can assign a new key without changing the recording's codec or samples.
+    static func copyRekeyed(_ source: URL, to destination: URL) throws {
+        let key = try checkName(destination)
+        try validate(source)
+        let files = FileManager.default
+        try files.copyItem(at: source, to: destination)
+        do {
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            let handle = try FileHandle(forWritingTo: destination)
+            defer { try? handle.close() }
+            try handle.seek(toOffset: 20)
+            try handle.write(contentsOf: Data(key.utf8))
+            try handle.synchronize()
+        } catch {
+            try? files.removeItem(at: destination)
+            throw error
+        }
     }
 
     /// Called once per profile on the disk queue. Every producer obtains its lock in the
@@ -49,6 +69,7 @@ enum DialogueAudioFile {
     /// Access each Reader/Writer on the serial disk queue. Audio playback requests bounded packets.
     final class Reader {
         private let handle: FileHandle
+        private let decoder: DialogueAACDecoder?
         let rate: Double
         private(set) var remaining: UInt64
 
@@ -60,11 +81,13 @@ enum DialogueAudioFile {
             var info = stat()
             guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
                   let header = try handle.read(upToCount: headerSize), header.count == headerSize,
-                  header.prefix(8) == magic, header[20..<84] == Data(key.utf8)
+                  header[20..<84] == Data(key.utf8)
             else { throw CocoaError(.fileReadCorruptFile) }
+            let format = header.prefix(8)
+            guard format == pcmMagic || format == aacMagic else { throw CocoaError(.fileReadCorruptFile) }
             let hz = header.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)) }
             let size = header.withUnsafeBytes { UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: 12, as: UInt64.self)) }
-            guard (8_000...96_000).contains(hz), size > 0, size.isMultiple(of: 2),
+            guard (8_000...96_000).contains(hz), size > 0, format != pcmMagic || size.isMultiple(of: 2),
                   info.st_size >= headerSize, size == UInt64(info.st_size - Int64(headerSize))
             else { throw CocoaError(.fileReadCorruptFile) }
             var hash = SHA256()
@@ -76,17 +99,27 @@ enum DialogueAudioFile {
                 bytes -= UInt64(chunk.count)
             }
             guard header.suffix(32) == Data(hash.finalize()) else { throw CocoaError(.fileReadCorruptFile) }
-            try handle.seek(toOffset: UInt64(headerSize))
-            remaining = size
             rate = Double(hz)
+            if format == aacMagic {
+                let decoder = try DialogueAACDecoder(handle: handle, offset: Int64(headerSize),
+                                                     length: Int64(size), rate: rate)
+                self.decoder = decoder
+                remaining = UInt64(decoder.frames) * 2
+            } else {
+                decoder = nil
+                try handle.seek(toOffset: UInt64(headerSize))
+                remaining = size
+            }
         }
 
         func next() throws -> Packet? {
             guard remaining > 0 else { return nil }
             let count = Int(min(UInt64(chunkSize), remaining))
-            guard let data = try handle.read(upToCount: count), data.count == count
-            else { throw CocoaError(.fileReadCorruptFile) }
-            remaining -= UInt64(count)
+            let data = try decoder?.read(upToBytes: count) ?? handle.read(upToCount: count)
+            guard let data, !data.isEmpty, decoder != nil || data.count == count else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            remaining -= UInt64(data.count)
             return Packet(data: data, rate: rate)
         }
     }
@@ -150,7 +183,7 @@ enum DialogueAudioFile {
         func finish(exclusive: Bool = false) throws {
             guard var hz = rate?.littleEndian, length > 0 else { throw CocoaError(.fileReadCorruptFile) }
             var count = length.littleEndian
-            var header = magic
+            var header = pcmMagic
             withUnsafeBytes(of: &hz) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: &count) { header.append(contentsOf: $0) }
             header.append(contentsOf: key.utf8)

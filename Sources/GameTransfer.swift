@@ -40,6 +40,7 @@ struct FullGameCopy: Codable {
 
     func template(options: ProfileExportOptions, reading: Bool) -> GameProfile {
         var game = profile
+        game.readyProfileID = nil
         if !reading {
             game.adoptReadingSettings(from: GameProfile(name: profile.name, rosterKey: "", recognitionPreset: profile.recognitionPreset,
                                                        settings: ProfileVoiceSettings(VoiceSettings()), mode: .game, prioritizeCast: true))

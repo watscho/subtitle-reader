@@ -86,11 +86,7 @@ extension DialogueStore {
                     if local == key {
                         try files.copyItem(at: original, to: target)
                     } else {
-                        // The PCM header includes the file key. Re-key without resampling the payload.
-                        let reader = try DialogueAudioFile.Reader(original)
-                        let writer = try DialogueAudioFile.Writer(target)
-                        while let packet = try reader.next() { try writer.append(packet.data, rate: packet.rate) }
-                        try writer.finish(exclusive: true)
+                        try DialogueAudioFile.copyRekeyed(original, to: target)
                     }
                     created.append(target)
                     try mapPCM.run([.text(key), .text(local)])

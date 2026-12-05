@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -16,6 +17,7 @@ struct DialogueAudioTests {
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
         try checkFiles(in: root)
+        try checkAAC(in: root)
         try checkKeys(in: root)
         try await checkLegacyKeys(in: root)
         try await checkScheduling(in: root)
@@ -73,6 +75,69 @@ struct DialogueAudioTests {
         try handle.write(contentsOf: Data([0]))
         try handle.close()
         precondition((try? DialogueAudioFile.validate(url)) == nil)
+    }
+
+    private static func checkAAC(in root: URL) throws {
+        let pcm = root.appending(path: String(repeating: "a", count: 64) + ".pcm")
+        let samples = (0..<12_000).map { frame in
+            Int16(8_000 * sin(Double(frame) * 0.05)).littleEndian
+        }
+        try samples.withUnsafeBytes { bytes in
+            let writer = try DialogueAudioFile.Writer(pcm)
+            try writer.append(Data(bytes), rate: 48_000)
+            try writer.finish()
+        }
+        let wav = root.appending(path: "tone.wav")
+        try DialogueAudioExport.write(from: pcm, to: wav)
+        let m4a = root.appending(path: "tone.m4a")
+        let encoder = Process()
+        encoder.executableURL = URL(fileURLWithPath: "/usr/bin/afconvert")
+        encoder.arguments = ["-f", "m4af", "-d", "aac", "-b", "48000", wav.path, m4a.path]
+        try encoder.run()
+        encoder.waitUntilExit()
+        precondition(encoder.terminationStatus == 0)
+        let encoded = try Data(contentsOf: m4a)
+        let key = String(repeating: "b", count: 64)
+        let compressed = root.appending(path: key + ".pcm")
+        var recording = Data("SRAAC001".utf8)
+        withUnsafeBytes(of: UInt32(48_000).littleEndian) { recording.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt64(encoded.count).littleEndian) { recording.append(contentsOf: $0) }
+        recording.append(contentsOf: key.utf8)
+        recording.append(contentsOf: SHA256.hash(data: encoded))
+        recording.append(encoded)
+        try recording.write(to: compressed)
+
+        let reader = try DialogueAudioFile.Reader(compressed)
+        precondition(reader.remaining == 24_000 && reader.rate == 48_000)
+        var decoded = Data()
+        while let packet = try reader.next() {
+            precondition(packet.data.count <= DialogueAudioFile.chunkSize && packet.rate == 48_000)
+            decoded.append(packet.data)
+        }
+        precondition(decoded.count == 24_000 && decoded.contains { $0 != 0 })
+        let rekeyed = root.appending(path: String(repeating: "c", count: 64) + ".pcm")
+        try files.setAttributes([.posixPermissions: 0o400], ofItemAtPath: compressed.path)
+        try DialogueAudioFile.copyRekeyed(compressed, to: rekeyed)
+        let copied = try Data(contentsOf: rekeyed)
+        precondition(copied.prefix(20) == recording.prefix(20) && copied.dropFirst(84) == recording.dropFirst(84))
+        let export = root.appending(path: "exported-aac.wav")
+        try DialogueAudioExport.write(from: rekeyed, to: export)
+        let exported = try Data(contentsOf: export)
+        precondition(exported.count == decoded.count + 44)
+        // Separate Core Audio conversions to 16-bit PCM can differ by dither at the least significant bit.
+        decoded.withUnsafeBytes { expected in
+            exported.withUnsafeBytes { actual in
+                for offset in stride(from: 0, to: decoded.count, by: 2) {
+                    let a = expected.loadUnaligned(fromByteOffset: offset, as: Int16.self)
+                    let b = actual.loadUnaligned(fromByteOffset: offset + 44, as: Int16.self)
+                    precondition(abs(Int(a) - Int(b)) <= 2, "AAC export changed the decoded sample")
+                }
+            }
+        }
+        recording[recording.count - 1] ^= 1
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: compressed.path)
+        try recording.write(to: compressed)
+        precondition((try? DialogueAudioFile.validate(compressed)) == nil)
     }
 
     private static func checkKeys(in root: URL) throws {

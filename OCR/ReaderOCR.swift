@@ -42,7 +42,9 @@ enum ReaderOCR {
                                 reply.unsupportedLanguages = true
                                 throw CocoaError(.featureUnsupported)
                             }
-                            request.automaticallyDetectsLanguage = language == 0
+                            // Use Vision’s explicit language list. Automatic detection can stall on
+                            // stacked bilingual captions even when both languages are supported.
+                            request.automaticallyDetectsLanguage = false
                             requests[language] = request
                         }
                         try bytes.withUnsafeBytes { raw in

@@ -93,6 +93,7 @@ struct GameProfile: Codable, Identifiable {
     var requiresSourceConfirmation = false
     var rule = SpeakerRule()
     var remotePlay = false
+    var readyProfileID: String?
     private(set) var voiceTunings: [String: VoiceTuning]?
     private(set) var missingRecordingModelID: String?
 

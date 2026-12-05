@@ -82,6 +82,31 @@ struct SubtitleGateTests {
     }
 
     static func main() {
+        do {
+            let tail = "и ты - ответ на мои молитвы."
+            let full = "Незнакомый человек: Я усердно молился,\n" + tail
+            var gate = SubtitleGate()
+            func read(_ text: String) -> [SubtitleLine] {
+                gate.readFrame(text, detectSpeakers: true, remotePlay: true).subtitles
+            }
+            precondition(read(tail).isEmpty && read(full).isEmpty)
+            let recovered = read(tail)
+            precondition(recovered.map(\.text) == ["Я усердно молился,\n" + tail])
+            precondition(recovered.first?.speakerLabel == "Незнакомый человек")
+            precondition(read(full).isEmpty && read(full).isEmpty)
+            gate = SubtitleGate()
+            precondition(read(tail).isEmpty && read(full).isEmpty)
+            gate.discardPendingObservations()
+            precondition(read(tail).isEmpty)
+            gate = SubtitleGate()
+            precondition(read(tail).isEmpty && read(full).isEmpty && read("Аня: " + tail).isEmpty)
+            gate = SubtitleGate()
+            let first = "Лусия: Давай, что ли, я возьмусь за ноги, а ты"
+            let both = first + "...\nДа, да, да"
+            precondition(read(both).isEmpty && read(both).count == 1)
+            for frame in [first + "...", first + "с", both, both] { precondition(read(frame).isEmpty) }
+        }
+
         checkNPCInteractions()
         var gate = SubtitleGate()
         precondition(gate.accept("Нам пора") == nil)

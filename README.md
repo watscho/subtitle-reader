@@ -17,7 +17,7 @@ Use it with **GTA VI through PS Remote Play** or another game visible on your Ma
 
 PS Remote Play video can look blurry or heavily compressed, especially when the connection is unstable. Small letters may be misread or missed entirely. **If the game has a subtitle size setting, choose a larger size.** Then check the preview in Subtitle Reader and redraw the capture region if the larger text extends outside it.
 
-On a fresh installation, the built-in **GTA VI** profile opens in Game mode with **PS Remote Play OCR** enabled. If you have a prepared profile, open its `.srpack` file. To add local subtitles manually, choose **Characters… → Dialogue library → Import subtitles…**. Select your PS Remote Play window and mark the subtitle area on your Mac. You can change the OCR option in **Characters… → Settings**. [OCR comparison](docs/remote-play-ocr.md)
+On a fresh installation, the built-in **GTA VI** profile opens in Game mode with **PS Remote Play OCR** enabled. For Russian dubbing, choose **Characters… → Ready-made profiles → Download and install**. You can also open a prepared `.srpack` file. To add local subtitles manually, choose **Characters… → Dialogue library → Import subtitles…**. Select your PS Remote Play window and mark the subtitle area on your Mac. You can change the OCR option in **Characters… → Settings**. [OCR comparison](docs/remote-play-ocr.md)
 
 ## Record and manage dialogue
 
@@ -113,7 +113,7 @@ log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND c
 
 ### Move a voiced profile to another Mac
 
-**Ready-made profiles** currently shows **Coming soon**. You can already share profiles directly as files.
+**Ready-made profiles** downloads the 3.19 GB GTA VI Russian dubbing profile with 119,627 recordings. Keep around 7 GB free for download and installation. Subtitle Reader verifies the archive, installs it as a separate profile, and selects it when installation finishes. The downloaded profile uses compressed audio and requires Subtitle Reader 1.7.0 or later.
 
 Choose **Characters… → Transfer → Export profile…**. By default, the file includes characters, aliases, voice assignments and recorded lines with their audio. The profile name and reading settings are always included. Select the entire text catalogue, recognition history or capture settings separately. History includes raw OCR text and can contain names even if you exclude the character roster. Capture settings may include the window title, display and selected regions.
 

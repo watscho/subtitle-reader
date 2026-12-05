@@ -4,6 +4,14 @@ import CoreGraphics
 struct SubtitleTextSelectorTests {
     static func main() {
         let wide = CGSize(width: 1920, height: 650)
+        let promptDialogue = observation("Andrea: Come on!", x: 0.50, y: 0.13, white: 0.2)
+        for prompt in ["L1 OPEN INVENTORY", "• OPEN INVENTORY", "LJ OPEN INVENTORY"] {
+            let hud = observation(prompt, x: 0.5, y: 0.22, white: 0.2)
+            precondition(SubtitleTextSelector.recognize(from: [hud, promptDialogue], frameSize: wide,
+                detectSpeakers: true)?.line.text == promptDialogue.text)
+            precondition(SubtitleTextSelector.recognize(from: [hud], frameSize: wide)?.line.text == prompt)
+        }
+
         let signs = [
             observation("ОТКРЫТО", x: 0.13, y: 0.23, white: 0.24),
             observation("ВЫХОД", x: 0.50, y: 0.79, white: 0.28),

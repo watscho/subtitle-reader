@@ -132,9 +132,17 @@ struct DialogueProfileCheck {
         let recipient = Reader(defaults: otherDefaults, warmVoices: false, libraryRoot: root.appending(path: "recipient"),
                                voice: SubtitleVoice(processes: [:]), bundledCatalogue: nil)
         let originalID = recipient.activeGame.id
-        try await recipient.importGamePackage(from: contents, transfer: portable.file, roster: portableCopy.roster, destination: originalID)
+        try await recipient.importGamePackage(from: contents, transfer: portable.file, roster: portableCopy.roster,
+                                              destination: originalID, readyProfileID: "fixture-ready-profile")
         let importedID = recipient.activeGame.id
         precondition(importedID != originalID && recipient.gameProfiles.count == 2)
+        precondition(GameWorkspace.load(from: otherDefaults).active.readyProfileID == "fixture-ready-profile")
+        do {
+            try await recipient.importGamePackage(from: contents, transfer: portable.file, roster: portableCopy.roster,
+                                                  destination: importedID, readyProfileID: "fixture-ready-profile")
+            fatalError("Created a second ready-made profile")
+        } catch is CancellationError {}
+        precondition(recipient.activeGame.id == importedID && recipient.gameProfiles.count == 2)
         let received = try recipient.dialogueStore(for: importedID)
         let receivedTracks = try received.tracks(for: received.catalog(search: sentence)[0])
         let receivedHistory = try received.history()

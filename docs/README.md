@@ -8,6 +8,7 @@ To pick up work after a break, start with [project progress](progress.md).
 | How do I install the app, choose voices, and start reading subtitles? | [User guide](../README.md) |
 | How do I set up game profiles, characters, personal voices, and background speech? | [Game mode](game-mode.md) |
 | How do I import bilingual subtitles, preview a voice or manage recordings in bulk? | [Dialogue library](dialogue-library.md) |
+| How does bulk dubbing reuse prompts and reduce model tokens? | [Dubbing workflow and token budget](dubbing-workflow.md) |
 | How did the OCR methods compare, and why did we keep the current one? | [PS Remote Play OCR evaluation](remote-play-ocr.md) |
 | How did we check L2, duplicate lines, speech queue behavior, and pronunciation? | [NPC dialogue and voice comparisons](npc-dialogue-audio.md) |
 | How did earlier scenes perform with different capture regions? | [Gameplay scenes and baseline measurements](research/gta-vi-game-optimization-ru.md) |

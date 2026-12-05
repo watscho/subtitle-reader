@@ -143,12 +143,15 @@ struct DialogueLibraryUICheck {
         try await checkCharacterTuning(ui, reader: reader, voice: voice, defaults: defaults)
         try FileManager.default.removeItem(at: root.appending(path: "requests"))
         let readyProfiles = ui.text("Ready-made profiles", "Готовые профили")
-        let comingSoon = ui.text("Coming soon", "Скоро")
+        let gtaProfile = ui.text("GTA VI — Russian dubbing", "GTA VI — русская озвучка")
+        let install = ui.text("Download and install", "Скачать и установить")
         let profileBeforePreview = reader.activeGame.id
         try await press(readyProfiles)
-        try await waitFor("ready-made profiles preview") { named(comingSoon) != nil }
+        try await waitFor("ready-made profile and install action") {
+            named(gtaProfile) != nil && named(install, actionable: true) != nil
+        }
         try await press(ui.text("Close", "Закрыть"))
-        try await waitFor("close ready-made profiles") { named(comingSoon) == nil }
+        try await waitFor("close ready-made profiles") { named(gtaProfile) == nil }
         precondition(reader.activeGame.id == profileBeforePreview)
         let gtaSource = ui.text("GTA VI subtitles on GitHub", "Субтитры GTA VI на GitHub")
         func hasDownloadHint() -> Bool {

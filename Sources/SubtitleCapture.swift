@@ -316,16 +316,20 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             guard history.begin(sample: sample, at: observedAt, size: size) else { return nil }
         }
         let primary = try recognition(in: pixels, original: original, mirrored: mirrored)
-        let checkMirror = orientation.shouldCheckOpposite(primary: primary)
+        // A parsed speaker label is stronger direction evidence than the
+        // confidence of a reversed interjection on the same frame.
+        let signed = detectSpeakers && primary.map {
+            CharacterDialogue.parse($0.line.text, speakerRule: speakerRule) != nil
+        } == true
+        let checkMirror = orientation.shouldCheckOpposite(primary: primary) && !signed
         guard remotePlay else {
             let opposite = checkMirror ? try recognition(in: pixels, original: original, mirrored: !mirrored) : nil
             return orientation.select(primary: primary, opposite: opposite)
         }
         let knownOrientation = orientation.hasReliableDirection
         let previous = history.recent.dropLast().last?.reading
-        let unsignedFragment = detectSpeakers && primary.map {
+        let unsignedFragment = detectSpeakers && !signed && primary.map {
             $0.highlightedObjective == nil && $0.line.text.count < 16
-                && CharacterDialogue.parse($0.line.text, speakerRule: speakerRule) == nil
         } == true
         let changed = primary?.line.text != previous?.line.text
         let weak = unsignedFragment || (changed && (primary.map { !$0.isReliable } ?? true))
@@ -393,7 +397,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         guard let match = subtitle(from: results, in: original, mirrored: mirrored) else { return nil }
         let line = match.line
 
-        // A short lookalike can be assigned to the wrong alphabet by automatic detection.
+        // A short lookalike can be assigned to the wrong alphabet by bilingual recognition.
         guard line.text.count <= 12, !line.text.contains(where: \.isWhitespace),
               let original = results.first(where: {
                   $0.text == line.text && $0.confidence <= 0.5
