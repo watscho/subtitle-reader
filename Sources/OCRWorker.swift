@@ -14,6 +14,8 @@ final class OCRWorker: @unchecked Sendable {
     private var child: Child?
     private var closed = false
     private var active: UUID?
+    private var sendingFirstFrame = false
+    private(set) var lastVisionMS = -1
     private static let log = Logger(subsystem: "local.subtitlesreader.reader", category: "OCRRecovery")
 
     deinit { close() }
@@ -32,7 +34,9 @@ final class OCRWorker: @unchecked Sendable {
         active = nil
     }
 
-    func perform(_ pixels: CVPixelBuffer, mirrored: Bool = false, language: AppLanguage? = nil) throws -> [OCRRow] {
+    func perform(_ pixels: CVPixelBuffer, mirrored: Bool = false, language: AppLanguage? = nil,
+                 retryVision: () -> Bool = { true }) throws -> [OCRRow] {
+        lastVisionMS = -1
         let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
         let stride = CVPixelBufferGetBytesPerRow(pixels)
         guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA, height > 0,
@@ -54,9 +58,23 @@ final class OCRWorker: @unchecked Sendable {
                 child = c
             }
             active = id
+            sendingFirstFrame = !child!.warm
             return child!
         }
+        // A blocked pipe means the helper hasn't consumed the first crop. Once it
+        // has, allow Vision to finish compiling models even on a cold system.
         let seconds = current.warm ? 5 : 60
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        if !current.warm {
+            queue.asyncAfter(deadline: .now() + .seconds(8)) { [weak self] in
+                guard let self else { return }
+                self.lock.withLock {
+                    guard self.active == id, self.sendingFirstFrame else { return }
+                    Self.log.error("OCR worker failed to read its first frame within 8 s.")
+                    self.discardChild()
+                }
+            }
+        }
         let deadline = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.lock.withLock {
@@ -65,9 +83,9 @@ final class OCRWorker: @unchecked Sendable {
                 self.discardChild()
             }
         }
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .seconds(seconds), execute: deadline)
+        queue.asyncAfter(deadline: .now() + .seconds(seconds), execute: deadline)
         defer { deadline.cancel() }
-        do {
+        func exchange() throws -> OCRReply {
             let flags: UInt32 = (language == nil ? 0 : (language == .english ? 2 : 4)) + (mirrored ? 1 : 0)
             let writer = current.input.fileHandleForWriting, reader = current.output.fileHandleForReading
             try writer.write(contentsOf: OCRWire.header([UInt32(width), UInt32(height), UInt32(stride), flags]))
@@ -77,9 +95,20 @@ final class OCRWorker: @unchecked Sendable {
                 guard let base = CVPixelBufferGetBaseAddress(pixels) else { throw CocoaError(.fileReadUnknown) }
                 try writer.write(contentsOf: Data(bytesNoCopy: base, count: height * stride, deallocator: .none))
             }
+            if !current.warm { lock.withLock { sendingFirstFrame = false } }
             let count = Int(OCRWire.word(try OCRWire.read(reader, count: 4), 0))
             guard count > 0, count <= OCRWire.maxReply else { throw CocoaError(.fileReadCorruptFile) }
-            let reply = try JSONDecoder().decode(OCRReply.self, from: OCRWire.read(reader, count: count))
+            return try JSONDecoder().decode(OCRReply.self, from: OCRWire.read(reader, count: count))
+        }
+        do {
+            var reply = try exchange()
+            // A failed Vision request can leave the helper and pipes healthy.
+            // Keep the original deadline, including the time spent on the first attempt.
+            if reply.error != nil, !reply.unsupportedLanguages, retryVision() {
+                Self.log.info("Retrying a failed Vision request in the same OCR worker.")
+                reply = try exchange()
+            }
+            lastVisionMS = reply.visionMS ?? -1
             if reply.unsupportedLanguages { throw BilingualText("This Mac cannot recognize both subtitle languages.",
                                                                  "На этом Mac недоступно распознавание обоих языков.") }
             if let error = reply.error { throw NSError(domain: "Vision", code: 1, userInfo: [NSLocalizedDescriptionKey: error]) }

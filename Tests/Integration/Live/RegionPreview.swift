@@ -29,6 +29,10 @@ struct RegionPreviewLiveCheck {
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let reader = Reader(defaults: defaults, warmVoices: false, libraryRoot: root, bundledCatalogue: nil)
         reader.setInterfaceLanguage(language)
+        if stall {
+            reader.setReadingMode(.game)
+            reader.setCaptureOptions(rule: .init(), remotePlay: true)
+        }
         let window = NSWindow(contentRect: CGRect(x: 100, y: 150, width: 650, height: 270), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -178,6 +182,22 @@ struct RegionPreviewLiveCheck {
                 throw fail("Capture or playback did not recover from stalled OCR: \(reader.subtitle), \(reader.status)")
             }
             print("PASS stalled OCR worker replaced, next live subtitle played", language.rawValue)
+            // Keep the same crop and font. A changed name or short answer must
+            // break the stable reading even while the window is still animated.
+            let replies = language == .english
+                ? ["Jason: Wait for me!", "Lucia: Wait for me!", "Lucia: Go!"]
+                : ["Джейсон: Подожди меня!", "Лусия: Подожди меня!", "Лусия: Иди!"]
+            for reply in replies {
+                captionLabels[1].stringValue = reply
+                window.display()
+                let end = ContinuousClock.now + .seconds(10)
+                while !reader.subtitle.contains(reply) && ContinuousClock.now < end {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard reader.subtitle.contains(reply) else { throw fail("Expected \(reply), saw \(reader.subtitle)") }
+                try await Task.sleep(for: .milliseconds(550))
+            }
+            print("PASS stable caption, speaker change and short reply", language.rawValue)
             return
         }
         selection.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,

@@ -83,6 +83,7 @@ final class DialogueAudioSynthesis {
         var isPublishing: Bool { receivedPCM && !started && !finished }
         weak var batch: Batch?
         var written: UInt64 = 0
+        var writtenSeconds: TimeInterval = 0
 
         init(_ request: DialogueAudioRequest, id: UUID = UUID(), renderCompletion: ((Result<Void, Error>) -> Void)? = nil) {
             self.request = request
@@ -93,6 +94,7 @@ final class DialogueAudioSynthesis {
 
     private let processes: [VoiceBackend: VoiceProcess]
     private let disk = DispatchQueue(label: "SubtitleReader.DialogueAudio", qos: .userInitiated)
+    private static let maintenance = DispatchQueue(label: "SubtitleReader.AudioCleanup", qos: .utility)
     private let keys = DialogueAudioKeys()
     private let discovery = DialogueAudioDiscovery()
     private var openedDirectories = Set<URL>()
@@ -112,6 +114,23 @@ final class DialogueAudioSynthesis {
     init(processes: [VoiceBackend: VoiceProcess]) { self.processes = processes }
 
     var activeBackend: VoiceBackend? { job?.request.speaker.backend }
+
+    // The player schedules only three packets ahead. A verified file or a completed
+    // spool can be much longer. Never read the disk queue's mutable file position.
+    var recordedDuration: TimeInterval? {
+        if let reader = live?.reader { return reader.duration }
+        guard let job = live?.following, job.finished, job.url != nil else { return nil }
+        return job.writtenSeconds
+    }
+
+    enum PlaybackSource: String { case library, cache, synthesis }
+
+    // Read at first PCM, after the asynchronous natural-key lookup has resolved.
+    var playbackSource: PlaybackSource? {
+        guard let live else { return nil }
+        if live.request == nil { return .library }
+        return live.reader != nil ? .cache : .synthesis
+    }
 
     func preventLiveGeneration() { live?.mayGenerate = false }
 
@@ -198,11 +217,17 @@ final class DialogueAudioSynthesis {
         let keys = keys
         let firstUse = openedDirectories.insert(directory.standardizedFileURL).inserted
         onDisk({
-            if firstUse { DialogueAudioFile.removeAbandonedWrites(in: directory) }
             let key = try keys.key(for: request, assets: assets, worker: worker)
             let url = directory.appendingPathComponent(key).appendingPathExtension("pcm")
             return (url, try? DialogueAudioFile.Reader(url))
-        }, then: done)
+        }) { result in
+            done(result)
+            // Let the player request its first packet before starting directory maintenance.
+            // Later packets and misses must also never queue behind a full profile scan.
+            if firstUse {
+                Self.maintenance.async { DialogueAudioFile.removeAbandonedWrites(in: directory) }
+            }
+        }
     }
 
     func speak(_ request: DialogueAudioRequest, in directory: URL?,
@@ -399,6 +424,7 @@ final class DialogueAudioSynthesis {
                 switch result {
                 case .success:
                     current.written += UInt64(data.count)
+                    current.writtenSeconds += Double(data.count) / (2 * rate)
                     if self.live?.following === current { self.pump() }
                     consumed()
                 case .failure(let error):

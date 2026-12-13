@@ -4,6 +4,27 @@
 
 ## Unreleased
 
+## [1.7.3](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.3) · 2026-12-13
+
+### Dialogue and playback
+
+- Keep more replies in fast Game-mode exchanges. The reader estimates when each queued line can start using the remaining recording length and the replies ahead of it. When several replies risk starting late, playback at the default 1.12× can briefly reach 1.96×. The current line finishes and the 2× limit stays in place.
+- With cast priority on, background voices waiting in the queue no longer speed up a foreground line on their own.
+- Warm the selected Silero voices while choosing a capture source. Check that the requested voices are ready and keep them warm during active dialogue, including playback from saved recordings.
+- Start playing a matching recording while cleanup of a large audio folder runs in the background.
+- Limit the playback history kept for duplicate detection and reduce the work needed to advance a long Movie-mode queue.
+
+### Recognition
+
+- Reduce repeated OCR work on stable game captions with a speaker name. Check for new text and speaker changes across the entire selected area.
+- Read the first frame after a pause immediately. Limit extra Remote Play OCR passes to the time available before the next sample.
+- Retry a failed Vision request once when the frame is still needed. Recover sooner if the OCR helper cannot read its first frame.
+- Avoid repeating a visible line when OCR misreads a Spanish language cue or drops the second row of a wrapped caption. Find saved recordings even if OCR misses one dot in an ellipsis.
+- Improve recognition of GTA VI speaker names, including Billy, Buck Wilder, Lucia and quoted group names such as Last Chapter.
+- Keep the race-car objective and gameplay prompts, including Russian rifle prompts, out of spoken dialogue.
+
+[Gameplay replay and performance measurements](docs/research/performance-build112.md) · [Updated English screenshots](README.md#screenshots)
+
 ## [1.7.2](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.2) · 2026-12-06
 
 - Reuse the OCR helper’s input buffer so it can read changing game frames with fewer allocations and copies.

@@ -5,6 +5,10 @@ struct SubtitleQueueTests {
     static func main() {
         checkGameDialogueDeadline()
         checkPriorityReplies()
+        checkBacklogAndPace()
+        checkShortReplies()
+        checkSustainedExchange()
+        checkRecentPlayback()
         var timed = SubtitleQueue(mode: .game)
         timed.append(SubtitleLine(text: "Джеки — это кто?")!, at: 51.8, observedAt: 51.6)
         let measured = timed.next(at: 52.0)!
@@ -57,6 +61,114 @@ struct SubtitleQueueTests {
         for _ in 0..<30 { pace.advance(remainingSeconds: 8, queue: queue, base: 1, elapsed: 0.1) }
         expectNear(pace.speed(base: 1.12), 1.12)
         print("Duration estimates, FIFO, replay, stop, smooth ramp, speed cap and recovery passed.")
+    }
+
+    private static func checkShortReplies() {
+        let now = 100.0
+        let line = SubtitleLine(text: "Go!")!
+        var game = SubtitleQueue(mode: .game)
+        var pace = SubtitlePace()
+        game.append(line, at: now)
+        pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now)
+        expectNear(pace.speed(base: 1), 1)
+        game.clearPending()
+        game.append(line, at: now - 1.8)
+        pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now, backgroundRole: { _ in true })
+        expectNear(pace.speed(base: 1), 1)
+        pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now)
+        precondition(pace.speed(base: 1) > 1, "A late reply should not lose priority because its text is short")
+    }
+
+    private static func checkSustainedExchange() {
+        // Junction at the default rate. Use measured Silero lengths, a 40 ms
+        // warm start and 120 ms for the player to finish each scheduled take.
+        let arrivals = [0.0, 0.55, 1.1, 1.65, 2.2, 2.75, 3.3, 4.0]
+        let text = ["Смотри, мост закрывают!", "Направо!", "Здесь тупик!", "Вижу другой выезд.",
+                    "Где именно?", "За синим автобусом!", "Вижу, держись!", "Проехали. Теперь прямо."]
+        let duration = [1.95, 0.8875, 1.15, 1.5125, 1.05, 1.6, 1.3375, 2.1125]
+        var queue = SubtitleQueue(mode: .game), pace = SubtitlePace()
+        var offered = 0, started = 0
+        var remaining = 0.0, ready = 0.0, drained = 0.0
+        for tick in 0..<1000 {
+            let now = Double(tick) / 100
+            while offered < arrivals.count && now >= arrivals[offered] {
+                queue.append(SubtitleLine(text: text[offered])!, at: arrivals[offered])
+                offered += 1
+            }
+            if remaining <= 0, now >= drained, let item = queue.next(at: now) {
+                precondition(item.subtitle.text == text[started], "A cast line expired during the burst")
+                ready = now + (started == 0 ? 0.15 : 0.04)
+                remaining = duration[started]
+                started += 1
+            }
+            if tick >= 65, tick % 10 == 5 {
+                pace.advance(remainingSeconds: max(0, remaining), queue: queue, base: 1.12, elapsed: 0.1, at: now)
+            }
+            let speed = pace.speed(base: 1.12)
+            precondition(speed <= 2)
+            if remaining > 0, now >= ready {
+                remaining -= speed / 100
+                if remaining <= 0 { drained = now + 0.12 }
+            }
+        }
+        precondition(started == text.count, "The last reply missed its deadline")
+    }
+
+    private static func checkRecentPlayback() {
+        var recent = RecentPlaybackIDs()
+        let ids = (0..<250).map { _ in UUID() }
+        for id in ids { recent.insert(id) }
+        precondition(recent.count == RecentPlaybackIDs.capacity)
+        precondition(ids.suffix(RecentPlaybackIDs.capacity).allSatisfy(recent.contains))
+        precondition(!recent.contains(ids[0]))
+    }
+
+    private static func checkBacklogAndPace() {
+        var movie = SubtitleQueue(mode: .movie)
+        for i in 0..<5000 { movie.append(SubtitleLine(text: "Next ferry number \(i).")!, at: 0) }
+        for i in 0..<5000 {
+            precondition(movie.next(at: 20)?.subtitle.text == "Next ferry number \(i).")
+        }
+        precondition(movie.count == 0 && movie.pendingSeconds == 0)
+
+        let line = SubtitleLine(text: "The ferry is almost here.")!
+        var game = SubtitleQueue(mode: .game)
+        game.append(line, at: 0)
+        var pace = SubtitlePace()
+        pace.advance(remainingSeconds: 2, queue: game, base: 1, elapsed: 0.1, backgroundRole: { _ in true })
+        expectNear(pace.speed(base: 1), 1)
+        for _ in 0..<4 { pace.advance(remainingSeconds: 2, queue: game, base: 1, elapsed: 0.1) }
+        expectNear(pace.speed(base: 1), 1.5)
+        expectNear(pace.speed(base: 1.5), 2)
+        let background = SubtitleLine(text: "Over here!")!
+        game.append(background, at: 0)
+        for _ in 0..<4 {
+            pace.advance(remainingSeconds: 2, queue: game, base: 1.12, elapsed: 0.1, at: 1,
+                         backgroundRole: { $0 == background })
+        }
+        expectNear(pace.speed(base: 1.12), 1.68)
+        for _ in 0..<4 { pace.advance(remainingSeconds: 2, queue: game, base: 1.12, elapsed: 0.1, at: 1) }
+        expectNear(pace.speed(base: 1.12), 1.96)
+        expectNear(pace.speed(base: 1.5), 2)
+        game.clearPending()
+        for _ in 0..<26 { pace.advance(remainingSeconds: 2, queue: game, base: 1, elapsed: 0.1) }
+        expectNear(pace.speed(base: 1), 1)
+
+        // Exercise both priority removal and silence expiry with a nonzero slice index.
+        let reply = SubtitleLine(text: "Go.")!
+        let short = SubtitleLine(text: "Yes.")!
+        for cue in [line, short, reply] { game.append(cue, at: 1) }
+        precondition(game.next(at: 1)?.subtitle == line)
+        var cached = game
+        precondition(cached.next(at: 3, priorityReply: { $0 == reply }, startup: { _ in 0.01 })?.subtitle == short)
+        precondition(game.next(at: 3, priorityReply: { $0 == reply }, startup: { _ in 0.5 })?.subtitle == reply)
+        game.append(short, at: 4)
+        game.append(line, at: 4)
+        game.append(reply, at: 4)
+        _ = game.next(at: 4)
+        game.observeDialogue(false, at: 4)
+        game.expireSilentDialogue(at: 6)
+        precondition(game.count == 1 && game.next(at: 6)?.subtitle == reply)
     }
 
     private static func checkGameDialogueDeadline() {

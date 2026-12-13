@@ -53,14 +53,19 @@ enum ReaderOCR {
                             guard CVPixelBufferCreateWithBytes(nil, w, height, kCVPixelFormatType_32BGRA,
                                 UnsafeMutableRawPointer(mutating: raw.baseAddress!), stride, nil, nil, nil, &image) == kCVReturnSuccess,
                                 let image else { throw CocoaError(.fileReadCorruptFile) }
+                            let start = ProcessInfo.processInfo.systemUptime
                             try VNImageRequestHandler(cvPixelBuffer: image,
                                 orientation: flags & 1 == 1 ? .upMirrored : .up).perform([request])
+                            reply.visionMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
                         }
                         reply.rows = (request.results ?? []).compactMap { row in
                             row.topCandidates(1).first.map { OCRRow(text: $0.string, bounds: row.boundingBox,
                                 confidence: row.confidence, candidateConfidence: $0.confidence) }
                         }
-                    } catch { reply.error = error.localizedDescription }
+                    } catch {
+                        requests[language] = nil
+                        reply.error = error.localizedDescription
+                    }
                     let data = try JSONEncoder().encode(reply)
                     guard data.count <= OCRWire.maxReply else { throw CocoaError(.fileReadCorruptFile) }
                     try output.write(contentsOf: OCRWire.header([UInt32(data.count)]))

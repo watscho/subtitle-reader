@@ -36,11 +36,14 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     private let characterProfile: String
     private var gate: SubtitleGate
     private var consecutiveErrors = 0
-    private var retryAfter = -Double.infinity
+    private let sampleInterval: TimeInterval
+    private var nextSampleAt: TimeInterval = 0
+    private var sampleScheduled = false
+    private var stopped = false
+    private var replacedFrames = 0
     private let onRecovery: (@Sendable (Bool) -> Void)?
     private var latestImage: (pixels: CVPixelBuffer, content: CGRect?, at: TimeInterval, generation: UInt64)?
     private var lastPreview: String?
-    private var timer: DispatchSourceTimer?
     private var lastDialogueVisibility: Bool?
     private let onFrame: @Sendable (SubtitleFrame, TimeInterval) -> Void
     private let onFailure: @Sendable (BilingualText) -> Void
@@ -68,13 +71,8 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         self.windowRegion = windowRegion
         self.npcRegion = npcRegion
         self.worker = preparedRecognition?.worker ?? OCRWorker()
+        self.sampleInterval = remotePlay && onPreview == nil ? 0.125 : 0.2
         super.init()
-        let timer = DispatchSource.makeTimerSource(queue: recognitionQueue)
-        let interval = remotePlay && onPreview == nil ? 125 : 200
-        timer.schedule(deadline: .now(), repeating: .milliseconds(interval), leeway: .milliseconds(20))
-        timer.setEventHandler { [weak self] in self?.sampleSubtitle() }
-        self.timer = timer
-        timer.resume()
     }
 
     func setSpeakerDetection(_ enabled: Bool) {
@@ -91,7 +89,10 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     }
 
     func stopRecognition() {
-        timer?.cancel()
+        imageLock.withLock {
+            stopped = true
+            latestImage = nil
+        }
         worker.close()
     }
 
@@ -165,18 +166,21 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             let geometry = content ?? CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels),
                                              height: CVPixelBufferGetHeight(pixels))
             imageLock.withLock {
+                guard !stopped else { return }
                 if timestamp.isNumeric, let lastTimestamp, lastTimestamp.isNumeric, timestamp <= lastTimestamp { return }
                 if let incomingGeometry, incomingGeometry != geometry { generation &+= 1 }
                 incomingGeometry = geometry
                 lastTimestamp = timestamp
                 lastSuspended = false
+                if latestImage != nil { replacedFrames += 1 }
                 latestImage = (pixels, content, ProcessInfo.processInfo.systemUptime, generation)
+                scheduleSampleIfNeeded()
             }
         case .idle:
             break // The previously observed screen is still visible.
         default:
             let changed = imageLock.withLock {
-                guard !lastSuspended else { return false }
+                guard !stopped, !lastSuspended else { return false }
                 lastSuspended = true
                 incomingGeometry = nil
                 generation &+= 1
@@ -193,9 +197,26 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         }
     }
 
+    // Called under imageLock. A fresh frame after silence starts immediately. While
+    // Vision is busy, keep only the latest frame and never enqueue a second timer.
+    private func scheduleSampleIfNeeded() {
+        guard !stopped, !sampleScheduled, latestImage != nil else { return }
+        sampleScheduled = true
+        let delay = max(0, nextSampleAt - ProcessInfo.processInfo.systemUptime)
+        recognitionQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.sampleSubtitle()
+        }
+    }
+
     private func sampleSubtitle() {
-        guard ProcessInfo.processInfo.systemUptime >= retryAfter else { return }
+        defer {
+            imageLock.withLock {
+                sampleScheduled = false
+                scheduleSampleIfNeeded()
+            }
+        }
         let pending = imageLock.withLock {
+            if latestImage != nil { nextSampleAt = ProcessInfo.processInfo.systemUptime + sampleInterval }
             defer { latestImage = nil }
             return latestImage
         }
@@ -221,7 +242,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             let recognized = try recognize(in: pixels, observedAt: observedAt)
             func isCurrent() -> Bool {
                 imageLock.withLock {
-                    generation == image.generation
+                    !stopped && generation == image.generation
                         && (!remotePlay || latestImage.map { $0.at - image.at <= RemotePlayFrames.historyWindow } ?? true)
                 }
             }
@@ -254,18 +275,19 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             if consecutiveErrors > 0 { onRecovery?(false) }
             consecutiveErrors = 0
         } catch let permanent as BilingualText {
-            timer?.cancel()
+            stopRecognition()
             onFailure(permanent)
         } catch {
+            guard !imageLock.withLock({ stopped }) else { return }
             resetHistory()
             publish(SubtitleFrame(hasDialogue: nil), at: observedAt)
             consecutiveErrors += 1
             if consecutiveErrors == 1 { onRecovery?(true) }
             let delay = min(8, 1 << min(consecutiveErrors - 1, 3))
-            retryAfter = ProcessInfo.processInfo.systemUptime + Double(delay)
             Self.timing.warning("OCR failed. Retrying in \(delay, privacy: .public) s: \(error.localizedDescription, privacy: .public)")
             imageLock.withLock {
-                if generation == image.generation && !lastSuspended && latestImage == nil { latestImage = image }
+                nextSampleAt = ProcessInfo.processInfo.systemUptime + Double(delay)
+                if !stopped && generation == image.generation && !lastSuspended && latestImage == nil { latestImage = image }
             }
         }
     }
@@ -297,7 +319,8 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
 
     private var timeForRetry: Bool {
         guard remotePlay else { return true }
-        return visionPasses < 2 && ProcessInfo.processInfo.systemUptime < retryDeadline
+        // Budget a second pass using the cost of the first, including IPC.
+        return visionPasses < 2 && ProcessInfo.processInfo.systemUptime + visionMS / 1000 < retryDeadline
             && imageLock.withLock { latestImage == nil && !lastSuspended }
     }
 
@@ -309,12 +332,13 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         visionPasses = 0
         visionMS = 0
         usedRemoteRetry = false
-        // Reserve time for a second request within the 200 ms capture period.
-        retryDeadline = start + 0.115
+        retryDeadline = start + sampleInterval
         let sample = remotePlay ? RemotePlaySample(pixels: original) : nil
+        let canReuse = detectSpeakers && onPreview == nil && pixels === original
         if let sample {
             let size = CGSize(width: CVPixelBufferGetWidth(original), height: CVPixelBufferGetHeight(original))
             guard history.begin(sample: sample, at: observedAt, size: size) else { return nil }
+            if canReuse, let stable = history.reuseStableReading(in: pixels) { return stable }
         }
         let primary = try recognition(in: pixels, original: original, mirrored: mirrored)
         // A parsed speaker label is stronger direction evidence than the
@@ -344,10 +368,11 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             let selected = history.select(raw: primary, filtered: alternative, detectSpeakers: detectSpeakers, rule: speakerRule)
             result = orientation.select(primary: selected, opposite: nil)
         } else {
-            let opposite = checkMirror && timeForRetry ? try recognition(in: pixels, original: original, mirrored: !mirrored) : nil
+            let checkDirection = checkMirror && (!knownOrientation || primary != nil || sample?.hasTextEdges != false)
+            let opposite = checkDirection && timeForRetry ? try recognition(in: pixels, original: original, mirrored: !mirrored) : nil
             result = orientation.select(primary: primary, opposite: opposite)
         }
-        history.finish(result)
+        history.finish(result, signedPixels: canReuse && signed && visionPasses == 1 ? pixels : nil)
         return result
     }
 
@@ -388,9 +413,17 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         defer {
             let ms = (ProcessInfo.processInfo.systemUptime - start) * 1000
             visionMS += ms
-            if ms >= 500 { Self.timing.info("Vision request took \(Int(ms), privacy: .public) ms") }
+            if ms >= sampleInterval * 1000 {
+                let replaced = imageLock.withLock { replacedFrames }
+                Self.timing.info("Slow OCR request total_ms=\(Int(ms), privacy: .public) vision_ms=\(self.worker.lastVisionMS, privacy: .public) replaced_total=\(replaced, privacy: .public)")
+            }
         }
-        return try worker.perform(pixels, mirrored: mirrored, language: language)
+        return try worker.perform(pixels, mirrored: mirrored, language: language) {
+            guard visionPasses == 1,
+                  imageLock.withLock({ !stopped && !lastSuspended && latestImage == nil }) else { return false }
+            visionPasses += 1
+            return true
+        }
     }
 
     private func recognition(in pixels: CVPixelBuffer, original: CVPixelBuffer, mirrored: Bool) throws -> SubtitleRecognition? {

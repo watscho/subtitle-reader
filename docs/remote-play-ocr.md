@@ -4,9 +4,11 @@ Each game profile saves its own Remote Play setting. The reader uses standard OC
 
 ## How recognition works
 
-The first Apple Vision request uses the original pixels from the selected region. Build 96 uses the explicit English and Russian recognition languages with automatic language detection disabled. Vision still performs accurate recognition and language correction locally. A parsed speaker label keeps the current reading direction even when a short utterance scores poorly. The reader measures the sharpness of visible strokes and changes in brightness at block boundaries. It compares two consecutive observations and enables processing when the degradation persists. It keeps up to three sparse edge maps, timestamps and OCR results. ScreenCaptureKit owns the frame buffers and releases them as processing progresses. A change in capture geometry, a stopped stream or a new session clears the history. Under load, a newer frame can replace a pending one.
+The first Apple Vision request uses the original pixels from the selected region. The reader uses the explicit English and Russian recognition languages with automatic language detection disabled. Vision still performs accurate recognition and language correction locally. A parsed speaker label keeps the current reading direction even when a short utterance scores poorly. The reader measures the sharpness of visible strokes and changes in brightness at block boundaries. It compares two consecutive observations and enables processing when the degradation persists. It keeps up to three sparse edge maps, timestamps and OCR results. ScreenCaptureKit owns the frame buffers and releases them as processing progresses. A change in capture geometry, a stopped stream or a new session clears the history. Under load, a newer frame can replace a pending one.
 
-One additional request can check a mirrored orientation, the script of a short line or an image with a gentle tone curve. Remote Play mode allows at most two Vision requests per source frame. The reader skips the retry if a newer frame arrives or if 115 ms have elapsed since processing began. The 115 ms limit applies to starting a retry within the 200 ms capture interval. An individual Vision request can take longer than the entire interval.
+Active Remote Play capture samples at 8 Hz (125 ms). The preview samples at 5 Hz (200 ms). A second request can check a mirrored orientation, the script of a short line or an image with a gentle tone curve. The reader estimates the cost from the first pass including IPC. It skips this check if the estimate exceeds the time left or a newer frame is waiting. Once the reading direction is established, an empty result with no text edges needs no mirror check. A single request can still exceed the interval.
+
+For Game mode with Remote Play OCR, three reliable matching readings can establish a stable speaker caption. The last reading must come from one pass on the original crop, include a parsed name and have no highlighted objective. The reader checks bright strokes over the entire area, including space above and below the line. A newly visible or missing high-contrast mark triggers fresh OCR. The reader can reuse the result for up to two samples within 260 ms of the last full check. It keeps at most 1 MiB of stroke data without retaining the source buffer. Preview and large crops bypass reuse. [Build 112 test conditions and limits](research/performance-build112.md)
 
 The reader compares line positions, Vision confidence, speaker labels, objective text and agreement with the previous fresh line. It uses Vision's normalized coordinates to measure the objective color and the proportion of bright pixels in the original region. The two passes count as one observation for confirmation. A normal line needs two independently captured frames. Remote Play also accepts a two-row speaker caption when a single high-confidence full reading is immediately preceded and followed by its identical normalized lower row alone. Each observation must have confidence of at least 0.8 and the lower row must contain at least 16 letters or digits. A sequence in which every confidence score is below 0.5 needs three. The existing additional checks apply when the language changes. Short words without a speaker label or punctuation must match letter for letter. This prevents two different fragments of a fading-in objective from being confirmed as a separate line.
 
@@ -16,7 +18,9 @@ In a silent PS Remote Play session on build 78, a process sample showed the live
 
 Build 80 sends the selected BGRA crop through private pipes to a local helper, `ReaderOCR`. It returns text, bounds and confidence scores. The app retains capture, subtitle confirmation, session history and the speech queue. A separate timer kills an unresponsive helper after five seconds for a warmed request or sixty seconds for its first request, which can include model compilation. The deadline covers both writing the crop and receiving the result. Quiet scenes with no pending OCR request do not trigger a timeout.
 
-After a failed live request the reader discards incomplete observations, then retries the latest available frame. Repeated failures space retries at one, two, four and up to eight seconds. Successful recognition clears the delay. If preparation times out, live capture starts with a fresh helper. Pressing Stop closes the active helper and cancels unfinished preparation. Missing helper binaries and unsupported recognition languages are reported as setup errors. Loss of screen recording permission and a stopped screen capture stream still require separate attention.
+If the helper has not consumed its first crop within eight seconds, the reader closes it. If Vision returns an explicit request error, the helper clears the failed request. Preparation and the first live pass can retry once within the original deadline. A live retry uses the second pass for that frame and requires that no newer sample is waiting. Unsupported languages, transport failures and timeouts bypass this retry.
+
+After an unrecovered live error the reader discards incomplete observations, then retries the latest available frame. Repeated failures space retries at one, two, four and up to eight seconds. Successful recognition clears the delay. If preparation times out, live capture starts with a fresh helper. Pressing Stop closes the active helper and cancels unfinished preparation. Missing helper binaries and unsupported recognition languages are reported as setup errors. Loss of screen recording permission and a stopped screen capture stream still require separate attention.
 
 The replay tool’s per-frame wall time includes IPC and Vision execution. Its historical CPU field measures the parent process only and omits helper CPU on build 80.
 
@@ -394,7 +398,92 @@ The helper comparison used the same 120 BGRA crops at 8 Hz from a stored GTA VI 
 | Build 106 | 2.799–2.816 CPU s | 4.24–4.27 s | 38.6–38.9 ms |
 | Build 107 | 2.718–2.742 CPU s | 4.21–4.23 s | 38.1–38.3 ms |
 
-Mean helper CPU time fell by 2.8% on this workload. A separate 60-frame comparison fed both helpers through the same subtitle gate. Per-frame text, confidence, objectives and confirmed events, including speakers, were identical. The PlayStation was turned off before the repeat live run. GPU and subtitle-to-speech latency in the game were last measured on build 106. The replay timings here cover OCR request processing only.
+Mean helper CPU time fell by 2.8% on this workload. A separate 60-frame comparison fed both helpers through the same subtitle gate. Per-frame text, confidence, objectives and confirmed events, including speakers, were identical. These timings cover OCR request processing on recorded frames.
+
+### Build 107 live GTA VI combat
+
+On December 6, the installed 1.7.2 (107) app was already capturing PS Remote Play in Russian Game mode with the full GTA VI dubbing profile. The Remote Play window showed live combat. The reader displayed `Терро: Я прикрою, мама. Беги.` and later `Гадюка: Иди сюда, встань на виду... Делай, что я тебе скажу.` with capture active and Repeat available.
+
+From 21:04:14 to 21:05:54 Tbilisi time, the system log recorded 40 first buffers scheduled for playback. Of the 36 dialogue starts, 21 used saved recordings and 15 used synthesis. Three dialogue entries expired in the Game-mode queue. The four objective starts used synthesis and remained eligible after the dialogue deadline.
+
+| Playback kind | Starts | Confirming frame to audio scheduling, median / max | Queue wait, median / max |
+| --- | ---: | ---: | ---: |
+| Dialogue, all | 36 | 1,355 / 3,236 ms | 1,058 / 2,776 ms |
+| Dialogue, saved recording | 21 | 1,323 / 2,880 ms | 1,029 / 2,658 ms |
+| Dialogue, synthesis | 15 | 1,763 / 3,236 ms | 1,157 / 2,776 ms |
+| Objective | 4 | 3,130 / 3,990 ms | 2,866 / 3,672 ms |
+
+The longest dialogue start waited 2,776 ms in the queue and 320 ms for its first PCM buffer. The longest objective start waited 3,672 ms in the queue. The timing starts at the frame that confirmed the subtitle and ends when the first buffer is scheduled by the player. The session also logged one OCR read error at 20:59:27 and scheduled a retry. The same reader process logged the later playback starts.
+
+The saved history exposed two OCR issues. At 21:05:26.797, the subtitle `Мия: Вот сюда, ага. Хоть отдышитесь сейчас.` included an extra OCR row `L1 ПИСТОЛЕТ GIRARDIES9`. At 21:05:28.832, history saved the same line with `отдымитесь`. Both entries aligned with playback starts when reconstructed enqueue times were compared with history, within 14 ms. At 21:06:29, `Незнакомка: [Ло-испански] Гнида!` and `Незнакомка: [По-испански) Гнида!` entered history 277 ms apart. Their estimated enqueue times aligned with separate synthesis and saved-recording starts within 14 ms. A clean spelling of the cue also appeared in history at 21:06:26.838, with a saved-recording start. The available observations leave open whether that earlier instance was a separate appearance in the game.
+
+A later 30-second gameplay sample used 15 two-second `top` intervals. The reader averaged 13.7% CPU, ReaderOCR 32.1%, and their simultaneous sum averaged 45.8% and peaked at 70.3%. Remote Play averaged 9.6%. CPU percentages use one logical core as 100%. Mac-wide GPU utilization across 16 readings from 21:06:50 to 21:07:23 averaged 68.4% and peaked at 72%. These resource readings cover a later stretch of gameplay than the playback table.
+
+## Build 108 combat subtitle filtering
+
+The dialogue parser now recognizes `[Ло-испански]` as a damaged language cue before comparing consecutive readings. It preserves the raw caption in history, so the OCR evidence remains available. The same visible `Гнида!` confirms once through both cue readings. A different speaker and a fresh appearance after a gap still confirm separately.
+
+In Game mode, a controller button followed by a Russian or English weapon label is excluded before selecting the subtitle column. The selector also checks rows assembled from separate Vision observations. The test uses the live `L1 ПИСТОЛЕТ GIRARDIES9` reading directly below Mia's subtitle, an English counterpart and a split button and label. Signed dialogue about a weapon still passes through the selector.
+
+Both regression tests failed on build 107's code and passed with the fix. The native playback check fed the captured OCR strings through selection, confirmation and the reader. Both subtitles produced one history entry and one completed playback each. The weapon prompt stayed out of both entries. The complete Swift and native integration suite passed, including the English and Russian interface checks. All 28 Python checks passed. The packaged 1.7.2 (108) app passed deep signature verification and the DMG checksum passed.
+
+The installed build reopened the saved Game-mode selection. macOS showed the earlier permission as enabled while rejecting capture for the updated app. After local authentication, removing the existing permission entry and adding the installed bundle restored access. The reader resumed the saved Russian Game-mode capture from PS Remote Play.
+
+At 21:27:13–21:27:17 Tbilisi time, the live check recorded `Оставьте полицейский Impaler в тоннеле.` and `Выйдите из машины.` once each in history and matched them with two scheduled Silero starts. The interface displayed the latter line and enabled Repeat after playback. The live sample did not show the original weapon prompt or the damaged Spanish cue. Their end-to-end playback results come from the captured OCR strings above.
+
+## Build 109 Ambrosia dialogue follow-up
+
+The December 6 baseline used installed build 108 with the full Russian profile, Game mode and cast priority. The sample from 22:13:20 to 22:24:30 Tbilisi time covered the briefing, the race and the subsequent encounter. History contained 194 entries. The system log recorded 168 dialogue starts, including 100 from saved recordings and 68 from synthesis. It separately recorded eight objective starts and 25 dialogue entries expiring in the queue. A history entry represents a confirmed reading, and the timing log counts audio scheduled for playback.
+
+| Scene | Dialogue starts | Saved / synthesized | Expired in queue | Confirming frame to audio scheduling, median / max |
+| --- | ---: | ---: | ---: | ---: |
+| Briefing, 22:13:20–22:15:25 | 41 | 4 / 37 | 3 | 1,487 / 3,487 ms |
+| Drive and race, 22:15:29–22:18:34 | 43 | 25 / 18 | 10 | 1,412 / 4,461 ms |
+| Encounter, 22:18:34–22:23:15 | 72 | 61 / 11 | 11 | 1,148 / 6,450 ms |
+| Complete baseline window | 168 | 100 / 68 | 25 | 1,168 / 6,450 ms |
+| After the pause, 22:25:30–22:34:30 | 110 | 56 / 54 | 12 | 918 / 4,128 ms |
+
+Across the baseline, median dialogue queue wait was 828 ms and the maximum was 2,838 ms. The slowest line, `Билли: Мы в шоколаде. Прям не верится, что нам так свезло!`, waited 2,642 ms in the queue and 3,692 ms for Silero’s first buffer. The previous Silero synthesis was 71 seconds earlier. The last two library starts before this line logged the worker as unready, consistent with the 60-second idle deadline. At 22:14:29 Vision exceeded the warm worker deadline of five seconds. The reader replaced it and scheduled speech again at 22:14:31. A 30-second sample during the briefing had 15 two-second CPU intervals. Subtitle Reader and ReaderOCR averaged a combined 56.4% of one logical core, peaked at 93.2% and averaged 31.5% and 24.9% separately. Remote Play averaged 10.2%.
+
+The scene yielded the following regressions for build 109.
+
+- At 22:15:31, OCR read `Джей и Бриттни..` before the rest of the wrapped caption. The catalogue contained `Джей и Бриттни... Мы едем на позицию с видом на трассу. Вломитесь оттуда.` and an imported recording. Build 108 used synthesis. Build 109 looks for a unique catalogue match with the repaired ellipsis after trying the original typography. It uses the existing typography index and records the two-dot OCR caption in history.
+- At 22:15:59–22:16:01, the wrapped `Джейсон: «Последний чаптер» и копы. | В Амброзий так заведено.` produced two extra history entries when the lower row disappeared, OCR read `чалтер`, and the full caption returned. The regression keeps one occurrence through this sequence and permits a new appearance or another speaker.
+- At 22:17:44–22:17:46, `Зак Уайлдер` and lowercase `бак Уайлдер` produced extra readings of the announcer's visible caption, including a repeated synthesis start. The GTA VI preset now maps the observed variants to `Бак Уайлдер`. At 22:18:36, the lowercase `билли:` row was appended to the preceding guard line, and the clipped `илли:` reading entered history again. The preset recognizes both spellings as Billy and preserves the raw OCR caption. It also resolves the observed `Тусия:` reading to Lucia.
+- At 22:16:55–22:17:02, `Тараньте гоночные машины.` was treated as dialogue and then appended to a nearby speaker's caption. The GTA VI Remote Play preset recognizes that bottom-row objective when its color highlight is absent. It queues the objective once and keeps it out of dialogue history.
+- Silero now extends its existing idle deadline during confirmed gameplay dialogue, including stretches that use saved recordings. The existing 15-second warm-up rate limit, library-only behavior and memory-pressure behavior still apply.
+- At 22:25:43 and 22:25:45, the embedded quotation marks in `Член «Последнего чаптера»:` prevented speaker parsing. One capture also put the entire label on its own row. Both forms now attach the following text to the speaker while preserving the line break in raw history. At 22:27:19–22:27:21, OCR also alternated `Последний чалтер:` and `Последний чаптер:` on the same captions. The GTA VI preset now resolves those observed labels to one speaker.
+- At 22:33:40, the reader voiced `• ШТУРМОВАЯ ВИНТОВКА DUKE 556` as an unsigned line. The weapon filter now handles the Russian rifle qualifier as part of the HUD label. The selector test checks this exact prompt with and without adjacent dialogue.
+
+After the pause, the build 108 history contained another 123 entries, and the log contained five objective starts alongside the dialogue in the table. The first post-pause Silero request took 3,884 ms to deliver audio. A pause longer than the 60-second idle deadline can still require a cold start. Later history from the active build 108 also showed the pickup prompts `• ОБОБРАТЬ` and `ВЗЯТЬ`. These appeared after the timing sample, so their audio route was unavailable.
+
+The gate fixtures use the recorded OCR strings. The catalogue test and native playback check exercise the saved recording with the dropped ellipsis. The Swift and native integration suite passed, including the English and Russian interfaces. After the final Lucia-label and rifle-prompt rules were added, the gate and selector suites passed again. All 28 Python checks passed. The final DMG passed checksum validation and its mounted 1.7.2 (109) app passed deep signature verification. The live baseline continued using build 108 while gameplay was in progress.
+
+## Vision and PaddleOCR v5 replay
+
+The replay used 1,323 original-size 2480 × 400 crops at 5 Hz from two Remote Play recordings. The December 2 Halifax chase contains 1,263 frames and 81 annotated lines. The December 4 club sequence contains frames 190–249 and 14 lines, including three simultaneous speakers and wrapped dialogue. The first club line was already visible when the clip began. It uses frame 190 as the replay onset. The annotations include 638 frames with no target dialogue.
+
+The benchmark ran on arm64 macOS 27.2.1. It used the app's bilingual Vision worker (`accurate`, English and Russian, language correction enabled, automatic language detection disabled), the current subtitle selector and the GTA VI confirmation gate. The Vision comparison uses one upright request per crop. This isolates the engines from the app's orientation and enhancement retries. PaddleOCR used the PP-OCRv5 mobile detector and the East Slavic mobile recognizer in RapidOCR 3.10.0 with ONNX Runtime 1.32.0 on CPU, four inference threads and a detector size limit of 2,560 pixels. A geometry adapter grouped adjacent Paddle fragments on the same row before sending them to the shared selector. [Detector configuration](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det/raw/main/inference.yml) · [Recognizer configuration](https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec/raw/main/inference.yml) · [ONNX recognizer export](https://huggingface.co/monkt/paddleocr-onnx/tree/e354f8b/languages/eslav)
+
+The selective pass starts with Vision. It tries Paddle when Vision finishes within 115 ms and yields an unsigned or low-confidence reading, or when it yields an empty reading with visible edges within three frames of a signed reading. Highlighted objectives bypass the retry. The alternate must supply a speaker label. If both readings have labels, the existing overlap and stability checks control replacement. This rule used 47 retries (3.6% of frames) and accepted 16 alternate readings.
+
+| Mode | Missed / 95 | Repeated | Unmatched confirmations | Confirmation latency p50 / p95 | Processing per frame p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vision | 1 | 0 | 0 | 236.8 / 249.8 ms | 25.2 / 44.7 ms |
+| PaddleOCR v5 | 6 | 27 | 5 | 315.0 / 762.7 ms | 68.7 / 139.0 ms |
+| Vision with selective PaddleOCR v5 | 1 | 0 | 0 | 237.3 / 250.3 ms | 26.3 / 48.7 ms |
+
+Confirmation latency starts at the first visible frame and uses the same 89 lines recognized in all three modes. The test measured each warm OCR request offline, then replayed the recorded durations on a 200 ms capture schedule with the selector and gate timings. Retries were charged both measured OCR durations serially. There were zero dropped frames in the simulation. This estimates warm capture-to-confirmation latency. It excludes live capture, concurrent OCR model load and audio scheduling.
+
+The project scorer associates outputs with the visible reference by text similarity and counts later outputs for the same interval as repeats. Many Paddle outputs were clipped or had a damaged speaker prefix. With a stricter 25% character-edit threshold after punctuation normalization, it still missed the same six lines, with 14 close repeats and 18 unmatched confirmations. The three modes emitted zero confirmations on the 638 frames without annotated dialogue. Paddle missed six chase lines and confirmed all 14 club lines. It repeated 26 chase lines or fragments and one club line under the project scorer.
+
+- All modes read the tourist's “Дорогуша, в чем дело?” on frame 718. It lasted a single sample and the confirmation gate did not emit it.
+- At frame 228 in the club, Vision read only the second row of “Я усердно молился, и ты – ответ на мои молитвы.” Paddle supplied the complete text. The selective pass confirmed it on frame 229, one sample and 192 ms earlier than Vision. Across the two clips it confirmed three lines at least 150 ms earlier and recovered zero additional lines.
+- Paddle dropped the club speaker label on frames 242–243. The gate confirmed “Привет, детка.” without a speaker and repeated it on frame 245 after the label reappeared. Vision and the selective pass each confirmed the second instance of the greeting once with the correct label.
+
+Vision is the preferred default on these samples. The selective pass helped specific wrapped or weak readings. At the measured retry rate its overall coverage and latency were effectively the same as Vision alone. The standalone Paddle result applies to the tested CPU configuration and subtitle layout. The measurements cover Russian dialogue and signals from two recordings. English dialogue, cold start and concurrent live playback were outside the test.
+
+The local harness, two annotation files, model and source checksums, raw OCR, replay logs and both scorings are in `test-frames/vision-paddle-v5/`. The three scorer unit tests passed and the stored logs reproduced the aggregate results.
 
 ## Comparison with version 1.4.0, December 2
 

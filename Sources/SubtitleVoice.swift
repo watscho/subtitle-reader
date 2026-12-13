@@ -44,6 +44,7 @@ final class SubtitleVoice {
     var isSpeaking: Bool { phraseID != nil }
     var isSpeakingInBackground: Bool { isSpeaking && background }
     var isSynthesizing: Bool { synthesis.activeBackend != nil }
+    var playbackSource: DialogueAudioSynthesis.PlaybackSource? { synthesis.playbackSource }
     var onCachedAudio: ((DialogueAudioRequest, URL) -> Void)? {
         get { synthesis.onCachedAudio }
         set { synthesis.onCachedAudio = newValue }
@@ -52,7 +53,7 @@ final class SubtitleVoice {
     func isSpeaking(using backend: VoiceBackend) -> Bool { activeBackend == backend }
 
     func remainingNormalSeconds(estimate: Double) -> Double {
-        let total = synthesisFinished ? scheduledSeconds : max(scheduledSeconds, estimate)
+        let total = synthesisFinished ? scheduledSeconds : max(scheduledSeconds, synthesis.recordedDuration ?? estimate)
         guard player.isPlaying, let renderTime = player.lastRenderTime,
               let position = player.playerTime(forNodeTime: renderTime), position.sampleRate > 0 else {
             return total
@@ -74,6 +75,7 @@ final class SubtitleVoice {
     }
 
     func isWorkerReady(_ backend: VoiceBackend) -> Bool { processes[backend]?.isReady == true }
+    func isWorkerWarming(_ backend: VoiceBackend) -> Bool { processes[backend]?.isWarming == true }
 
     func preventLiveGeneration() { synthesis.preventLiveGeneration() }
 
@@ -295,7 +297,16 @@ final class SubtitleVoice {
                     self.finishIfPlayed()
                 }
             }
-            if !player.isPlaying { player.play() }
+            if !player.isPlaying {
+                // A disconnected output can fail to start an I/O cycle. Surface
+                // the error through the normal completion path on newer systems.
+                #if compiler(>=6.4)
+                if #available(macOS 27, *) { try player.playAudio() }
+                else { player.play() }
+                #else
+                player.play()
+                #endif
+            }
         } catch {
             fail(BilingualText("Audio playback failed. \(error.localizedDescription)",
                                "Не удалось воспроизвести голос. \(error.localizedDescription)"))

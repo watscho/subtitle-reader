@@ -14,6 +14,26 @@ enum ReadingMode: String, Codable {
     }
 }
 
+/// Corrections and continuations refer to recent visible rows. Keep only a small
+/// window of successful library admissions, independent of the length of play.
+struct RecentPlaybackIDs {
+    static let capacity = 64
+    private var ids: [UUID] = []
+    private var next = 0
+
+    var count: Int { ids.count }
+    func contains(_ id: UUID) -> Bool { ids.contains(id) }
+
+    mutating func insert(_ id: UUID) {
+        if ids.count < Self.capacity {
+            ids.append(id)
+        } else {
+            ids[next] = id
+            next = (next + 1) % Self.capacity
+        }
+    }
+}
+
 struct SubtitleQueue {
     private static let dialogueAgeLimit: TimeInterval = 3
 
@@ -41,7 +61,7 @@ struct SubtitleQueue {
         }
     }
 
-    private var lines: [Item] = []
+    private var lines: ArraySlice<Item> = []
     private var requestedReplay: SubtitleLine?
     private(set) var lastCompleted: SubtitleLine?
     private(set) var pendingSeconds = 0.0
@@ -54,6 +74,25 @@ struct SubtitleQueue {
 
     var count: Int { lines.count }
     var hasPending: Bool { !lines.isEmpty || requestedReplay != nil }
+
+    func pacingWork(at now: TimeInterval, base: Double, backgroundRole: ((SubtitleLine) -> Bool)?)
+        -> (duration: Double, firstWait: Double?, laterWait: Double?) {
+        guard mode == .game else { return (pendingSeconds, nil, nil) }
+        // Crowd chatter alone should never rush a foreground reply.
+        var duration = 0.0
+        var first: Double?
+        var later: Double?
+        for item in lines where item.subtitle.isObjective || backgroundRole?(item.subtitle) != true {
+            // Predict when each reply could start, excluding its own duration.
+            if !item.subtitle.isObjective {
+                let wait = max(0, now - item.observedAt) + duration / base
+                if first == nil { first = wait }
+                else { later = max(later ?? 0, wait) }
+            }
+            duration += item.estimatedSeconds
+        }
+        return (duration, first, later)
+    }
 
     mutating func append(_ line: SubtitleLine, at time: TimeInterval = ProcessInfo.processInfo.systemUptime,
                          observedAt: TimeInterval? = nil) {
@@ -108,7 +147,7 @@ struct SubtitleQueue {
 
     private mutating func discardDialogue(before end: Int) {
         let objectives = lines[..<end].filter { $0.subtitle.isObjective }
-        guard objectives.count < end else { return }
+        guard objectives.count < end - lines.startIndex else { return }
         lines.replaceSubrange(..<end, with: objectives)
         pendingSeconds = lines.reduce(0) { $0 + $1.estimatedSeconds }
     }
@@ -141,6 +180,7 @@ struct SubtitleQueue {
     mutating func next(at time: TimeInterval = ProcessInfo.processInfo.systemUptime,
                        baseSpeed: Double = 1, backgroundRole: ((SubtitleLine) -> Bool)? = nil,
                        priorityReply: ((SubtitleLine) -> Bool)? = nil,
+                       startup: (SubtitleLine) -> TimeInterval = { _ in 0.13 },
                        where canRead: (SubtitleLine) -> Bool = { _ in true }) -> Item? {
         discardExpiredDialogue(at: time)
         expireSilentDialogue(at: time, backgroundRole: backgroundRole)
@@ -148,12 +188,17 @@ struct SubtitleQueue {
             self.requestedReplay = nil
             if canRead(requestedReplay) { return Item(subtitle: requestedReplay, isReplay: true, at: time) }
         }
-        if mode == .game, let priorityReply {
+        if mode == .game, lines.count > 1, let priorityReply {
             reserveReplyTime(at: time, baseSpeed: baseSpeed, isReply: priorityReply,
-                             isBackground: backgroundRole, canRead: canRead)
+                             isBackground: backgroundRole, startup: startup, canRead: canRead)
         }
         while !lines.isEmpty {
             let item = lines.removeFirst()
+            // Pop in constant time. Periodically release consumed captions and their backing storage.
+            if lines.isEmpty { lines = [] }
+            else if lines.startIndex >= 64 && lines.startIndex >= lines.count {
+                lines = ArraySlice(Array(lines))
+            }
             pendingSeconds = lines.isEmpty ? 0 : max(0, pendingSeconds - item.estimatedSeconds)
             if canRead(item.subtitle) { return item }
         }
@@ -162,18 +207,20 @@ struct SubtitleQueue {
 
     private mutating func reserveReplyTime(at time: TimeInterval, baseSpeed: Double,
                                            isReply: (SubtitleLine) -> Bool, isBackground: ((SubtitleLine) -> Bool)?,
+                                           startup: (SubtitleLine) -> TimeInterval,
                                            canRead: (SubtitleLine) -> Bool) {
-        // A warm VoiceDesign request needs about 130 ms before its first playable buffer.
-        let startup = 0.13
         var required = 0.0
         var replies: [(index: Int, spare: Double)] = []
         var optional: [(index: Int, duration: Double, background: Bool)] = []
-        for (index, item) in lines.enumerated() where canRead(item.subtitle) {
-            let duration = item.estimatedSeconds / baseSpeed + startup
+        for index in lines.indices {
+            let item = lines[index]
+            guard canRead(item.subtitle) else { continue }
+            let delay = startup(item.subtitle)
+            let duration = item.estimatedSeconds / baseSpeed + delay
             if item.subtitle.isObjective {
                 required += duration
             } else if isReply(item.subtitle) {
-                let spare = Self.dialogueAgeLimit - (time - item.observedAt) - startup - required
+                let spare = Self.dialogueAgeLimit - (time - item.observedAt) - delay - required
                 replies.append((index, spare))
                 required += duration
             } else {
@@ -216,11 +263,28 @@ struct SubtitlePace {
         min(2, base * (1 + boost))
     }
 
-    mutating func advance(remainingSeconds: Double, queue: SubtitleQueue, base: Double, elapsed: Double) {
-        // Brief overlaps stay at the selected rate. Sustained overlap reaches full boost at six seconds.
-        let secondsAtBase = queue.count > 0 ? (remainingSeconds + queue.pendingSeconds) / base : 0
-        let target = min(0.50, max(0, (secondsAtBase - 1.5) / 9))
-        let maxChange = min(0.25, max(0, elapsed)) * (target > boost ? 0.65 : 0.30)
+    mutating func advance(remainingSeconds: Double, queue: SubtitleQueue, base: Double, elapsed: Double,
+                          at now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                          backgroundRole: ((SubtitleLine) -> Bool)? = nil) {
+        let game = queue.mode == .game
+        let pending = queue.pacingWork(at: now, base: base, backgroundRole: backgroundRole)
+        let secondsAtBase = pending.duration > 0 ? (remainingSeconds + pending.duration) / base : 0
+        var pressure = game ? (secondsAtBase - 1.25) / 2.5 : (secondsAtBase - 1.5) / 9
+        // A short answer can already be late even when very little speech remains.
+        // Allow a natural overlap, then ramp up before the three-second deadline.
+        if let wait = pending.firstWait {
+            let projectedWait = wait + remainingSeconds / base
+            pressure = max(pressure, (projectedWait - 0.8) / 1.2)
+        }
+        var target = min(0.50, max(0, pressure))
+        // Reserve the faster ramp for a burst with another reply behind the
+        // first. Leave room for the player to drain and start the next take.
+        if let later = pending.laterWait {
+            let projectedWait = later + remainingSeconds / base
+            target = max(target, min(0.75, (projectedWait - 0.8) / 1.6))
+        }
+        let ramp = game ? 1.6 : 0.65
+        let maxChange = min(0.25, max(0, elapsed)) * (target > boost ? ramp : 0.30)
         boost += min(maxChange, max(-maxChange, target - boost))
     }
 }

@@ -12,7 +12,7 @@ Use the profile picker or **+** in **Characters…** to select or create a profi
 
 During reading, selecting another profile clears the previous game's audio and resumes from the saved source. A window is matched by its application and title. If the matching window is missing or ambiguous, or the crop no longer fits, choose the source and confirm the subtitle box. When reading is stopped, choose a profile and press **Start** when ready.
 
-In Game mode, **Ready** means recognition has finished preparing and a voice is available. Press **Start** to capture subtitles. If you press it early, the reader finishes preparation automatically. **Stop** cancels the pending start and releases idle voice engines. A matching recording plays from disk. A new line starts the required engine, which unloads after 60 seconds without generation. If macOS stays critically low on memory after cleanup, the reader skips unfinished live speech and continues to play saved recordings. [Memory and playback checks](research/voice-memory-build71.md)
+In Game mode, **Ready** after warm-up means recognition and the voices requested for preparation have finished loading. Press **Start** to capture subtitles. If you press it early, the reader finishes recognition preparation automatically. **Stop** cancels the pending start and releases idle voice engines. A matching recording plays from disk. Idle engines can unload after 60 seconds. Starting capture and recent dialogue can renew that deadline. If macOS stays critically low on memory after cleanup, the reader skips unfinished live speech and continues to play saved recordings. [Memory and playback checks](research/performance-build110.md)
 
 ## GTA VI starter cast
 
@@ -64,7 +64,11 @@ When **PS Remote Play OCR** is enabled, the active capture samples at 8 Hz. See 
 
 ## Diagnose playback delay
 
-The local system log shows separate timings for capture, queue wait, the first PCM buffer, and scheduling it for playback. It records the voice identifier and millisecond values.
+For voices using the standard speed control, Game mode speeds up gradually when replies overlap. The reader uses the duration of the current recording when available and checks how long the next reply has already waited. Even a short answer can trigger a speed increase. With priority enabled, waiting background speech alone does not speed up the foreground speaker.
+
+At the default 1.12× rate, a single waiting line can raise the target to 1.68×. When at least two eligible dialogue lines are waiting, the reader estimates how late each will start, including the duration of the replies ahead of it. If a later reply would wait more than 1.6 seconds, the target can rise to 1.96×. Speed returns gradually to the selected rate. The absolute limit is 2×. The reader still lets the current recording finish and keeps the three-second expiry for pending replies. [Gameplay and queue measurements](research/performance-build112.md)
+
+The local system log shows separate timings for capture, queue wait, the first PCM buffer and scheduling it for playback. It records an occurrence ID, the voice and the actual source of the audio. The values are `library` for an explicitly selected recording, `cache` for a matching generated file and `synthesis` for newly generated speech. [Before and after measurements](research/performance-build110.md)
 
 ```sh
 log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND category == "SpeechTiming"'

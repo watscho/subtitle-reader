@@ -8,6 +8,7 @@ struct RemotePlayAudioReplay {
     struct Frame: Decodable {
         struct Event: Decodable { let name: String; let text: String }
         let t: Double
+        let fps: Double?
         let ready: Double
         let match: String
         let objective: String?
@@ -46,6 +47,7 @@ struct RemotePlayAudioReplay {
         var failure: BilingualText?
         let clock = ProcessInfo.processInfo
         let start = clock.systemUptime
+        let fps = frames.first?.fps ?? 5
         var i = 0
         while i < frames.count || queue.hasPending || voice.isSpeaking {
             if let failure { throw failure }
@@ -69,7 +71,7 @@ struct RemotePlayAudioReplay {
                 voice.speak(text, speaker: speaker, settings: settings, speed: 1.25,
                             previousDialogue: item.subtitle.previousDialogue, compactPauses: true,
                             background: cast.isBackgroundRole(item.subtitle), onFirstBuffer: { received, scheduled in
-                    let record: [String: Any] = ["source": source, "frame": item.observedAt - start,
+                    let record: [String: Any] = ["source": source, "fps": fps, "frame": item.observedAt - start,
                                                  "enqueued": item.enqueuedAt - start, "requested": now - start,
                                                  "pcm": received - start, "scheduled": scheduled - start,
                                                  "name": item.subtitle.speakerLabel ?? "", "text": text]

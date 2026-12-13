@@ -2,7 +2,7 @@ import AppKit
 import CoreVideo
 import ImageIO
 
-/// Replay real, sequential 5 Hz subtitle-region crops. JSON Lines can also feed the audio replay.
+/// Replay sequential subtitle crops at their sampling rate (5 Hz by default).
 @main
 struct RemotePlayReplay {
     private static func images(at path: String) throws -> [URL] {
@@ -34,6 +34,8 @@ struct RemotePlayReplay {
     static func main() throws {
         let arguments = CommandLine.arguments
         guard arguments.count >= 2 else { throw CocoaError(.fileReadInvalidFileName) }
+        let rate = arguments.first { $0.hasPrefix("--fps=") }?.dropFirst("--fps=".count) ?? "5"
+        guard let fps = Double(rate), fps.isFinite, fps > 0 else { throw CocoaError(.coderInvalidValue) }
         let frames = try images(at: arguments[1])
         let variant = arguments.dropFirst(3).first { !$0.hasPrefix("--") }
         let compared = try variant.map(images) ?? frames
@@ -47,7 +49,7 @@ struct RemotePlayReplay {
                     let original = try pixels(from: frame)
                     guard let sample = RemotePlaySample(pixels: original) else { throw CocoaError(.coderInvalidValue) }
                     let size = CGSize(width: CVPixelBufferGetWidth(original), height: CVPixelBufferGetHeight(original))
-                    _ = history.begin(sample: sample, at: Double(index) / 5, size: size)
+                    _ = history.begin(sample: sample, at: Double(index) / fps, size: size)
                     let row: [String: Any] = ["index": index, "degraded": history.degraded, "ink": sample.hasTextEdges,
                                               "edgeStrength": sample.edgeStrength, "blocking": sample.blocking]
                     print(String(decoding: try JSONSerialization.data(withJSONObject: row), as: UTF8.self))
@@ -72,7 +74,7 @@ struct RemotePlayReplay {
                 #if RELEASE_BASELINE
                 _ = try capture.recognize(in: buffer)
                 #else
-                _ = try capture.recognize(in: buffer, observedAt: Double(i - frames.count) / 5)
+                _ = try capture.recognize(in: buffer, observedAt: Double(i - frames.count) / fps)
                 #endif
             }
         }
@@ -87,14 +89,14 @@ struct RemotePlayReplay {
         let cpuStart = cpuSeconds()
         let epoch = clock.systemUptime
         for index in frames.indices {
-            let due = epoch + Double(index) / 5
+            let t = Double(index) / fps
+            let due = epoch + t
             if paced {
                 let remaining = due - clock.systemUptime
-                if remaining <= -0.2 { continue }
+                if remaining <= -1 / fps { continue }
                 if remaining > 0 { Thread.sleep(forTimeInterval: remaining) }
             }
             try autoreleasepool {
-                let t = Double(index) / 5
                 let original = try pixels(from: frames[index])
                 let input = try compared[index] == frames[index] ? original : pixels(from: compared[index])
                 let start = clock.systemUptime
@@ -111,7 +113,7 @@ struct RemotePlayReplay {
                 #endif
                 let elapsed = (clock.systemUptime - start) * 1000
                 let events = frame.subtitles.map { ["text": $0.text, "name": $0.speakerLabel ?? ""] }
-                var entry: [String: Any] = ["t": t, "ms": elapsed, "match": result?.line.text ?? "",
+                var entry: [String: Any] = ["t": t, "fps": fps, "ms": elapsed, "match": result?.line.text ?? "",
                                             "objective": result?.highlightedObjective ?? "", "events": events,
                                             "confidence": result?.confidence ?? 0]
                 entry["cpuSeconds"] = cpuSeconds() - cpuStart

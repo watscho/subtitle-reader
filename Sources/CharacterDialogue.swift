@@ -96,14 +96,16 @@ enum CharacterDialogue {
         let russian = #"по[\h\p{Pd}]*(?:испански|английски|французски|немецки|итальянски|русски)й?"#
         let english = #"(?:in|speaking)\h+(?:spanish|english|russian|french|german|italian)"#
         let note = "(?i:(?:" + russian + "|" + english + "))"
+        // Vision can read the initial П as Л in the Spanish cue.
+        let bracketedNote = "(?:" + note + #"|(?i:ло[\h\p{Pd}]+испански))"#
         let opening = #"[\[(]\h*"#
         let closing = #"\h*[\])]"#
         // Require at least one bracket. If Vision loses the closer, a capitalized
         // next word or the end of the row marks the end of the language cue.
-        let intact = opening + note + closing
-        let missingCloser = opening + note + #"(?=\h+\p{Lu}|\h*$)"#
+        let intact = opening + bracketedNote + closing
+        let missingCloser = opening + bracketedNote + #"(?=\h+\p{Lu}|\h*$)"#
         let beforeInterjection = note + #"(?=\h+(?:Эй|Hey)[,!])"#
-        let damaged = [missingCloser, note + closing, beforeInterjection].joined(separator: "|")
+        let damaged = [missingCloser, bracketedNote + closing, beforeInterjection].joined(separator: "|")
         let pattern = intact + #"\h*|(?:^|(?<=[:：]))(\h*)(?:"# + damaged + #")\h*"#
         return try! NSRegularExpression(pattern: pattern, options: .anchorsMatchLines)
     }()
@@ -137,7 +139,9 @@ enum CharacterDialogue {
 
     static func parse(_ row: String, speakerRule: SpeakerRule = SpeakerRule(),
                       recognitionPreset: String? = nil) -> SubtitleLine? {
-        signedRow(row, recentLabels: [], speakerRule: speakerRule, recognitionPreset: recognitionPreset).flatMap(cleanForSpeech)
+        guard let fields = signedFields(row, recentLabels: [], speakerRule: speakerRule,
+                                        recognitionPreset: recognitionPreset) else { return nil }
+        return signedLine(fields.speech, label: fields.label, caption: row).flatMap(cleanForSpeech)
     }
 
     private static func colonFields(_ row: String) -> (String, String)? {
@@ -156,8 +160,8 @@ enum CharacterDialogue {
         return (String(row[..<separator.lowerBound]), String(row[separator.upperBound...]))
     }
 
-    private static func signedRow(_ row: String, recentLabels: [String], speakerRule: SpeakerRule,
-                                  recognitionPreset: String?) -> SubtitleLine? {
+    private static func signedFields(_ row: String, recentLabels: [String], speakerRule: SpeakerRule,
+                                     recognitionPreset: String?) -> (label: String, speech: String)? {
         let trimmed = row.trimmingCharacters(in: .whitespaces)
         let fields: (String, String)?
         switch speakerRule.format {
@@ -182,21 +186,33 @@ enum CharacterDialogue {
         if label.trimmingCharacters(in: quotes).first?.isLowercase == true {
             if let known = recentLabels.first(where: { key($0) == key(label) }) {
                 label = known
-            } else if recognitionPreset == "GTA VI", speakerRule.format == .colon, label == "усия" {
-                // Remote Play can crop off Lucia's initial letter. Keep the original caption as evidence.
-                label = "Лусия"
+            } else if recognitionPreset == "GTA VI", speakerRule.format == .colon {
+                // Keep the original caption when Vision crops or lowercases a known label.
+                switch label {
+                case "усия": label = "Лусия"
+                case "билли", "илли": label = "Билли"
+                case "бак Уайлдер", "бак уайлдер": label = "Бак Уайлдер"
+                default: break
+                }
             }
         }
-        let name = label.trimmingCharacters(in: quotes)
+        var name = label.trimmingCharacters(in: quotes)
+        if let quotedGroup = label.range(of: " «"), label.last == "»" {
+            // Some GTA speaker labels name an affiliation, such as Член «Последнего чаптера».
+            name = String(label[..<quotedGroup.lowerBound]) + " " + String(label[quotedGroup.upperBound...].dropLast())
+        }
         guard (1...48).contains(name.count), name.first?.isUppercase == true,
               name.split(whereSeparator: \.isWhitespace).count <= 5,
               name.allSatisfy({ $0.isLetter || $0.isNumber || $0.isWhitespace || "-‑'’.".contains($0) }),
               !nonSpeakers.contains(key(name)) else { return nil }
         if let first = key(name).split(separator: " ").first, sentenceOpeners.contains(String(first)) { return nil }
-        let speech = rawSpeech.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (label, rawSpeech.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func signedLine(_ speech: String, label: String, caption: String) -> SubtitleLine? {
         guard var result = SubtitleLine(text: speech) else { return nil }
         result.speakerLabel = label
-        result.originalCaption = row
+        result.originalCaption = caption
         return result
     }
 
@@ -205,9 +221,21 @@ enum CharacterDialogue {
                      recentLabels: [String] = [], speakerRule: SpeakerRule = SpeakerRule(),
                      recognitionPreset: String? = nil) -> [SubtitleLine] {
         var lines: [SubtitleLine] = []
+        var pendingSpeaker: (label: String, caption: String)?
         for raw in text.split(whereSeparator: \.isNewline).map(String.init) {
-            if detectSpeakers, let signed = signedRow(raw, recentLabels: recentLabels, speakerRule: speakerRule,
-                                                    recognitionPreset: recognitionPreset) {
+            let fields = detectSpeakers ? signedFields(raw, recentLabels: recentLabels, speakerRule: speakerRule,
+                                                       recognitionPreset: recognitionPreset) : nil
+            if let pending = pendingSpeaker {
+                pendingSpeaker = nil
+                if fields == nil, raw != highlighted,
+                   let line = signedLine(raw, label: pending.label, caption: pending.caption + "\n" + raw) {
+                    lines.append(line)
+                    continue
+                }
+            }
+            if let fields, fields.speech.isEmpty, raw != highlighted {
+                pendingSpeaker = (fields.label, raw)
+            } else if let fields, let signed = signedLine(fields.speech, label: fields.label, caption: raw) {
                 lines.append(signed)
             } else if detectSpeakers, raw != highlighted, let previous = lines.last, let label = previous.speakerLabel,
                       var wrapped = SubtitleLine(text: previous.text + "\n" + raw) {
@@ -241,6 +269,9 @@ enum CharacterNames {
         guard profile == "GTA VI" else { return label }
         switch CharacterDialogue.key(label) {
         case "дрекуан", "дре куан", "дре'куан", "дрейкуан": return "Дре'куан"
+        case "тусия": return "Лусия"
+        case "зак уайлдер", "бак уайлдер": return "Бак Уайлдер"
+        case "последний чалтер", "последний чаптер": return "Последний чаптер"
         default: return label
         }
     }

@@ -12,6 +12,25 @@ struct SubtitleTextSelectorTests {
             precondition(SubtitleTextSelector.recognize(from: [hud], frameSize: wide)?.line.text == prompt)
         }
 
+        for (caption, prompt) in [("Мия: Вот сюда, ага. Хоть отдышитесь сейчас.", "L1 ПИСТОЛЕТ GIRARDIES9"),
+                                  ("Лусия: Блин.", "• ШТУРМОВАЯ ВИНТОВКА DUKE 556"),
+                                  ("Mia: Come over here.", "L1 PISTOL GIRARDIES9")] {
+            let dialogue = observation(caption, x: 0.5, y: 0.22, white: 0.2)
+            let hud = observation(prompt, x: 0.5, y: 0.13, white: 0.2)
+            precondition(SubtitleTextSelector.recognize(from: [dialogue, hud], frameSize: wide,
+                rowSeparator: "\n", detectSpeakers: true)?.line.text == caption,
+                "A weapon prompt below dialogue must not become part of the subtitle")
+            precondition(SubtitleTextSelector.recognize(from: [hud], frameSize: wide, detectSpeakers: true) == nil)
+            precondition(SubtitleTextSelector.recognize(from: [hud], frameSize: wide)?.line.text == prompt)
+        }
+        let button = observation("L1", x: 0.445, y: 0.13, white: 0.2)
+        let weapon = observation("ПИСТОЛЕТ GIRARDIES9", x: 0.555, y: 0.13, white: 0.2)
+        precondition(SubtitleTextSelector.recognize(from: [button, weapon], frameSize: wide, detectSpeakers: true) == nil,
+                     "Vision may split a weapon prompt into two observations")
+        let weaponDialogue = observation("Мия: ПИСТОЛЕТ GIRARDIES9!", x: 0.5, y: 0.13, white: 0.2)
+        precondition(SubtitleTextSelector.recognize(from: [weaponDialogue], frameSize: wide,
+            detectSpeakers: true)?.line.text == weaponDialogue.text)
+
         let signs = [
             observation("ОТКРЫТО", x: 0.13, y: 0.23, white: 0.24),
             observation("ВЫХОД", x: 0.50, y: 0.79, white: 0.28),

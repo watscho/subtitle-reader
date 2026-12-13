@@ -83,6 +83,107 @@ struct SubtitleGateTests {
 
     static func main() {
         do {
+            let full = "Джейсон: «Последний чаптер» и копы.\nВ Амброзий так заведено."
+            let clipped = "Джейсон: «Последний чалтер» и копы."
+            let restored = "Джейсон: «Последний чаптер» и копы.\nВ Амброзии так заведено"
+            var gate = SubtitleGate()
+            func show(_ text: String) -> [SubtitleLine] {
+                _ = gate.readFrame(text, detectSpeakers: true, remotePlay: true)
+                return gate.readFrame(text, detectSpeakers: true, remotePlay: true).subtitles
+            }
+            let initial = show(full)
+            precondition(initial.count == 1)
+            precondition(show(clipped).isEmpty, "An OCR typo on a wrapped line's visible first row must not create an occurrence")
+            precondition(show(restored).isEmpty, "The restored lower row must not replay the same caption")
+            precondition(show("Бриттни: «Последний чалтер» и копы.").map(\.speakerLabel) == ["Бриттни"])
+            for _ in 0..<5 { _ = gate.readFrame("") }
+            let repeated = show(clipped)
+            precondition(repeated.count == 1 && repeated.first?.occurrenceID != initial[0].occurrenceID)
+        }
+        do {
+            var gate = SubtitleGate()
+            let misread = "Зак Уайлдер: Сможет ли кто-нибудь из наших храбрых, могучих.\nумелых водителей"
+            let clipped = "бак Уайлдер: Сможет ли кто-нибудь из наших храбрых, могучих,"
+            _ = gate.readFrame(misread, detectSpeakers: true, remotePlay: true)
+            let first = gate.readFrame(misread, detectSpeakers: true, remotePlay: true).subtitles
+            precondition(first.map(\.speakerLabel) == ["Бак Уайлдер"] && first.first?.caption == misread)
+            _ = gate.readFrame(clipped, detectSpeakers: true, remotePlay: true)
+            precondition(gate.readFrame(clipped, detectSpeakers: true, remotePlay: true).subtitles.isEmpty)
+            precondition(CharacterDialogue.parse(clipped, recognitionPreset: "GTA VI")?.speakerLabel == "Бак Уайлдер")
+            precondition(CharacterNames.canonicalLabel("Зак Уайлдер", profile: "Other Game") == "Зак Уайлдер")
+        }
+        do {
+            var gate = SubtitleGate()
+            let guardCaption = "Охранник: Да что за черт? Все уже шло к концу!"
+            let billyCaption = "билли: Так, Рики, будь здесь, держи байки наготове. Мы быстро."
+            let clippedCaption = "илли: Так, Рики, будь здесь, держи байки наготове. Мы быстро."
+            let frame = guardCaption + "\n" + billyCaption
+            _ = gate.readFrame(frame, detectSpeakers: true, remotePlay: true)
+            let lines = gate.readFrame(frame, detectSpeakers: true, remotePlay: true).subtitles
+            precondition(lines.map(\.speakerLabel) == ["Охранник", "Билли"], "A lowercase game speaker must not be read as the guard's continuation")
+            precondition(lines.map(\.caption) == [guardCaption, billyCaption])
+            _ = gate.readFrame(clippedCaption, detectSpeakers: true, remotePlay: true)
+            precondition(gate.readFrame(clippedCaption, detectSpeakers: true, remotePlay: true).subtitles.isEmpty)
+            precondition(CharacterDialogue.parse("Илли: Хорошо.", recognitionPreset: "GTA VI")?.speakerLabel == "Илли")
+        }
+        do {
+            var gate = SubtitleGate()
+            let objective = "Тараньте гоночные машины."
+            _ = gate.readFrame(objective, detectSpeakers: true, remotePlay: true)
+            let task = gate.readFrame(objective, detectSpeakers: true, remotePlay: true).subtitles
+            precondition(task.count == 1 && task[0].isObjective, "The race objective may lose its color highlight")
+            let dialogue = "Местный житель: Ты обезобразил полицейский транспорт?\nМы обезобразим тебя!"
+            let frame = dialogue + "\n" + objective
+            _ = gate.readFrame(frame, detectSpeakers: true, remotePlay: true)
+            let lines = gate.readFrame(frame, detectSpeakers: true, remotePlay: true).subtitles
+            precondition(lines.map(\.caption) == [dialogue] && lines.first?.isObjective == false)
+            _ = gate.readFrame(dialogue, detectSpeakers: true, remotePlay: true)
+            precondition(gate.readFrame(dialogue, detectSpeakers: true, remotePlay: true).subtitles.isEmpty)
+        }
+        do {
+            var gate = SubtitleGate()
+            let name = "Член «Последнего чаптера»"
+            for (caption, speech) in [(name + ": Билли...\nОй, бля. Они здесь!", "Билли...\nОй, бля. Они здесь!"),
+                                      (name + ":\nКуда вы там спрятались? Выходите!", "Куда вы там спрятались? Выходите!")] {
+                _ = gate.readFrame(caption, detectSpeakers: true, remotePlay: true)
+                let lines = gate.readFrame(caption, detectSpeakers: true, remotePlay: true).subtitles
+                precondition(lines.map(\.speakerLabel) == [name], "A quoted group name belongs to the speaker label")
+                precondition(lines.map(\.text) == [speech] && lines.first?.caption == caption)
+            }
+        }
+        do {
+            var gate = SubtitleGate()
+            let bad = "Последний чалтер: Мексиканцы такие. Если пролезли куда-то,\nпотом хрен выгонишь."
+            let good = bad.replacingOccurrences(of: "чалтер:", with: "чаптер:")
+            _ = gate.readFrame(bad, detectSpeakers: true, remotePlay: true)
+            let first = gate.readFrame(bad, detectSpeakers: true, remotePlay: true).subtitles
+            precondition(first.count == 1 && first.first?.caption == bad)
+            _ = gate.readFrame(good, detectSpeakers: true, remotePlay: true)
+            precondition(gate.readFrame(good, detectSpeakers: true, remotePlay: true).subtitles.isEmpty,
+                         "An OCR variant of the known group label must not replay the visible line")
+            precondition(first.first?.speakerLabel == "Последний чаптер")
+        }
+        do {
+            let damaged = "Незнакомка: [Ло-испански] Гнида!"
+            let corrected = "Незнакомка: [По-испански) Гнида!"
+            for (first, second) in [(damaged, corrected), (corrected, damaged)] {
+                var gate = SubtitleGate()
+                func read(_ text: String) -> [SubtitleLine] {
+                    _ = gate.readFrame(text, detectSpeakers: true, remotePlay: true)
+                    return gate.readFrame(text, detectSpeakers: true, remotePlay: true).subtitles
+                }
+                let initial = read(first)
+                precondition(initial.count == 1 && initial[0].caption == first)
+                precondition(read(second).isEmpty, "A damaged language cue must not replay a visible line")
+                precondition(initial[0].text == "Гнида!", "A damaged language cue must not be spoken")
+                precondition(read("Гадюка: Гнида!").map(\.speakerLabel) == ["Гадюка"])
+                for _ in 0..<5 { _ = gate.readFrame("") }
+                let repeated = read(second)
+                precondition(repeated.map(\.text) == ["Гнида!"] && repeated.first?.occurrenceID != initial[0].occurrenceID)
+            }
+            precondition(CharacterDialogue.parse("Мия: [Смеется] Сюда.")?.text == "[Смеется] Сюда.")
+        }
+        do {
             var gate = SubtitleGate()
             func confirm(_ text: String) -> [SubtitleLine] {
                 _ = gate.readFrame(text, detectSpeakers: true, remotePlay: true)
@@ -122,6 +223,7 @@ struct SubtitleGateTests {
             precondition(repaired?.speakerLabel == "Лусия" && repaired?.caption == raw)
             precondition(CharacterDialogue.parse(raw, recognitionPreset: "Other Game") == nil)
             precondition(CharacterDialogue.parse("Усия: Доброе утро.", recognitionPreset: "GTA VI")?.speakerLabel == "Усия")
+            precondition(CharacterNames.canonicalLabel("Тусия", profile: "GTA VI") == "Лусия")
         }
         for (left, right, distance) in [("", "", 0), ("", "а", 1), ("Лусил", "Лусия", 1),
                                          ("Джеимсон", "Джейсон!", 3), ("Кафе\u{301}", "Кафé", 1),
