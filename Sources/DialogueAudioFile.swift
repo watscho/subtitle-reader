@@ -45,15 +45,21 @@ enum DialogueAudioFile {
         }
     }
 
-    /// Called once per profile on the disk queue. Every producer obtains its lock in the
+    /// Called once per profile on the maintenance queue. Every producer obtains its lock in the
     /// same open that creates the name. A crashed process releases the lock automatically.
     static func removeAbandonedWrites(in directory: URL) {
-        guard let entries = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        else { return }
-        for entry in entries {
-            let name = entry.lastPathComponent
+        // Stream names so the full GTA catalogue never becomes an array of 119,627 URLs.
+        guard let folder = opendir(directory.path) else { return }
+        defer { closedir(folder) }
+        while let item = readdir(folder) {
+            let length = Int(item.pointee.d_namlen)
+            guard length == 1 + 36 + ".partial".utf8.count else { continue }
+            let name = withUnsafeBytes(of: &item.pointee.d_name) {
+                String(decoding: $0.prefix(length), as: UTF8.self)
+            }
             guard name.hasPrefix("."), name.hasSuffix(".partial"),
                   UUID(uuidString: String(name.dropFirst().dropLast(".partial".count))) != nil else { continue }
+            let entry = directory.appendingPathComponent(name, isDirectory: false)
             let fd = open(entry.path, O_RDONLY | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
             guard fd >= 0 else { continue }
             defer { close(fd) }
@@ -71,6 +77,7 @@ enum DialogueAudioFile {
         private let handle: FileHandle
         private let decoder: DialogueAACDecoder?
         let rate: Double
+        let duration: TimeInterval
         private(set) var remaining: UInt64
 
         init(_ url: URL) throws {
@@ -110,6 +117,7 @@ enum DialogueAudioFile {
                 try handle.seek(toOffset: UInt64(headerSize))
                 remaining = size
             }
+            duration = Double(remaining) / (2 * rate)
         }
 
         func next() throws -> Packet? {

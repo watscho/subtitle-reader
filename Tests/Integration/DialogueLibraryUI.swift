@@ -710,9 +710,22 @@ struct DialogueLibraryUICheck {
             visibleHistoryIDs() == unknownIDs && named(ui.text("Selected · 0", "Выбрано · 0")) != nil
         }
         try await chooseMenuItem(allCharacters, current: unknown, inViewWith: historyTitle)
+        // All three rows have audio. Their badges alone cannot distinguish
+        // the outgoing filtered list from the new list after selection resets.
+        try await waitFor("history has reloaded all characters with recordings") {
+            visibleHistoryIDs() == characterIDs.union(unknownIDs)
+                && named(ui.text("Select all", "Выбрать все"), actionable: true) != nil
+        }
         try await press(ui.text("All", "Все"))
+        try await waitFor("history shows the unfiltered recording controls") {
+            named(ui.text("Record selected", "Озвучить выбранные")) != nil
+                && named(ui.text("Select all", "Выбрать все")) == nil
+        }
         try await checkBadges(1)
         try await select(rows: [0], count: events.count)
+        try await waitFor("one history entry selected before playback") {
+            named(ui.text("Selected · 1", "Выбрано · 1")) != nil
+        }
         let before = try Data(contentsOf: log)
         try await press(ui.text("Play track", "Воспроизвести дорожку"))
         try await waitFor("play cached history track") { reader.playingTrackKey == nil }

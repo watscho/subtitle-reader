@@ -15,8 +15,33 @@ struct OCRRecoveryTests {
     }
 
     static func main() async throws {
+        if CommandLine.arguments.contains("--vision-error-worker") {
+            try serveVisionErrors()
+            return
+        }
         try checkWireBufferReuse()
         let size = CGSize(width: 640, height: 100)
+        if CommandLine.arguments.contains("--vision-errors") {
+            guard let prepared = await SubtitleCapture.prepareRecognition(size: size) else {
+                fatalError("A single Vision error prevented preparation")
+            }
+            let capture = try SubtitleCapture(remotePlay: true, preparedRecognition: prepared,
+                                              onFrame: { _, _ in }, onFailure: { _ in })
+            var pixels: CVPixelBuffer?
+            precondition(CVPixelBufferCreate(nil, 640, 100, kCVPixelFormatType_32BGRA, nil, &pixels) == kCVReturnSuccess)
+            guard let pixels else { fatalError("missing fixture") }
+            _ = try capture.recognize(in: pixels, observedAt: 0)
+            precondition(capture.visionPasses == 2)
+            do {
+                _ = try capture.recognize(in: pixels, observedAt: 0.125)
+                fatalError("Repeated Vision errors must reach capture recovery")
+            } catch let error as NSError {
+                precondition(error.domain == "Vision" && error.localizedDescription == "failure 6")
+                precondition(capture.visionPasses == 2)
+            }
+            print("PASS one Vision retry for preparation and live capture, bounded on persistent failure")
+            return
+        }
         if CommandLine.arguments.contains("--blocked-preparation") {
             // The sibling fixture stops before reading stdin, so this covers
             // a full pipe as well as waiting indefinitely for a Vision reply.
@@ -33,7 +58,7 @@ struct OCRRecoveryTests {
             }
             let result = await preparation.value
             let elapsed = start.duration(to: .now)
-            precondition(result == nil && elapsed < .seconds(CommandLine.arguments.contains("--cancel") ? 8 : 70))
+            precondition(result == nil && elapsed < .seconds(CommandLine.arguments.contains("--cancel") ? 8 : 12))
             let replacement = await SubtitleCapture.prepareRecognition(size: size)
             precondition(replacement != nil, "Preparation queue did not recover")
             print("PASS blocked preparation released and next preparation succeeded in", elapsed)
@@ -57,6 +82,21 @@ struct OCRRecoveryTests {
         _ = try capture.recognize(in: buffer, observedAt: 1)
         guard let new = workerPID(), old != new else { fatalError("OCR did not replace the stalled worker") }
         print("PASS warmed capture replaces unresponsive Vision worker")
+    }
+
+    // Preparation and the first live frame each fail once. The next frame fails twice.
+    private static func serveVisionErrors() throws {
+        let input = FileHandle.standardInput, output = FileHandle.standardOutput
+        for index in 1...7 {
+            let header = try OCRWire.read(input, count: 16)
+            let bytes = Int(OCRWire.word(header, 1)) * Int(OCRWire.word(header, 2))
+            _ = try OCRWire.read(input, count: bytes)
+            var reply = OCRReply()
+            if ![2, 4, 7].contains(index) { reply.error = "failure \(index)" }
+            let data = try JSONEncoder().encode(reply)
+            try output.write(contentsOf: OCRWire.header([UInt32(data.count)]))
+            try output.write(contentsOf: data)
+        }
     }
 
     private static func checkWireBufferReuse() throws {

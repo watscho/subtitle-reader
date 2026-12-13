@@ -23,9 +23,12 @@ struct DialogueSpeakerCorrectionCheck {
         let store = try reader.dialogueStore(for: gameID)
         let text = "Ну, пахнет лучше, чем у Буби."
         let clippedText = "Возьми мне «Текилу санрайз»."
+        let combatLine = "Вот сюда, ага. Хоть отдышитесь сейчас."
+        let raceLine = "Джей и Бриттни... Мы едем на позицию с видом на трассу. Вломитесь оттуда."
         let audio = reader.dialogueFiles.audio(for: gameID)
         try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
-        for (digit, fixture) in [("a", text), ("b", clippedText), ("c", "усия: " + clippedText)] {
+        for (digit, fixture) in [("a", text), ("b", clippedText), ("c", "усия: " + clippedText),
+                                 ("f", "Гнида!"), ("9", combatLine), ("8", raceLine)] {
             let key = String(repeating: digit, count: 64)
             let track = DialogueCachedTrack(key: key, routeKey: DialogueCachedTrack.importRoute, catalogueText: fixture,
                                             spokenText: fixture, speaker: .kseniya, previousDialogue: nil, compactPauses: true,
@@ -111,7 +114,48 @@ struct DialogueSpeakerCorrectionCheck {
                                     "Ожидалась одна запись Лусии и одно воспроизведение.")
             }
         }
+        func showOCR(_ rows: [String]) {
+            let size = CGSize(width: 1920, height: 650)
+            let observations = rows.enumerated().map { index, text in
+                SubtitleTextSelector.Observation(text: text,
+                    bounds: CGRect(x: 0.3, y: 0.22 - Double(index) * 0.09, width: 0.4, height: 0.075), inkFraction: 0.2)
+            }
+            let recognition = SubtitleTextSelector.recognize(from: observations, frameSize: size,
+                                                               rowSeparator: "\n", detectSpeakers: true)
+            for _ in 0..<2 {
+                let frame = gate.readFrame(recognition?.line.text ?? "", confidence: recognition?.confidence ?? 0,
+                                           detectSpeakers: true, remotePlay: true)
+                reader.receive(frame, at: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+        let combatBefore = try history().count
+        let combatPlayedBefore = completed.count
+        let misreadCue = "Незнакомка: [Ло-испански] Гнида!"
+        showOCR([misreadCue])
+        showOCR(["Незнакомка: [По-испански) Гнида!"])
+        try await awaitPlayback()
+        showOCR(["Мия: " + combatLine, "L1 ПИСТОЛЕТ GIRARDIES9"])
+        showOCR(["Мия: Вот сюда, ага. Хоть отдымитесь сейчас."])
+        try await awaitPlayback()
+        let combatHistory = try history()
+        let combat = Array(combatHistory.prefix(2).reversed())
+        precondition(combatHistory.count == combatBefore + 2)
+        precondition(combat.map(\.finalText) == ["Гнида!", combatLine])
+        precondition(combat.map(\.rawCaption) == [misreadCue, "Мия: " + combatLine])
+        precondition(Array(completed.dropFirst(combatPlayedBefore)) == combat.map(\.id))
+
         reader.setLibraryOnly(true)
+        let catalogue = root.appendingPathComponent("race.tsv")
+        try Data(("text\n" + raceLine + "\n").utf8).write(to: catalogue)
+        _ = try store.importTSV(url: catalogue, source: "race", mapping: DialogueTSVMapping(text: 0, fixedLanguage: .russian))
+        let racePlayedBefore = completed.count
+        let rawRaceCaption = ["Билли: Джей и Бриттни..", "Мы едем на позицию с видом на трассу. Вломитесь оттуда."]
+        showOCR(rawRaceCaption)
+        try await awaitPlayback()
+        let race = try history().first!
+        precondition(race.rawCaption == rawRaceCaption.joined(separator: "\n") && race.finalText == raceLine)
+        precondition(Array(completed.dropFirst(racePlayedBefore)) == [race.id], "A clipped ellipsis must use the saved recording")
+
         let savedLine = "Готовая дорожка из библиотеки."
         let missingLine = "Для этой фразы ещё нет записи."
         for (digit, routeDigit) in [("d", "1"), ("e", "2")] {
@@ -137,6 +181,8 @@ struct DialogueSpeakerCorrectionCheck {
         precondition(reopened.activeGame.libraryOnly == true)
         print("Speaker correction updated one history record and played once. A new speaker and a new appearance played separately.")
         print("A clipped Lucia label played once and kept one history record in both directions.")
+        print("Each combat subtitle played once. The weapon prompt did not reach dialogue history.")
+        print("A clipped ellipsis found the imported recording and retained the original OCR in history.")
         print("Library mode played a saved synthesis take, skipped missing audio, and persisted.")
     }
 }

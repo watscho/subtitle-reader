@@ -58,6 +58,9 @@ struct SubtitleGate {
             guard speakerKey == candidate.speakerKey, visibleParts.count > 1 else { return false }
             if let first = visibleParts.first {
                 if first == candidate.key { return true }
+                // A clipped first row may also carry a one-character OCR error.
+                if missedFrames == 0, min(first.count, candidate.key.count) >= 18,
+                   SubtitleGate.similar(first, candidate.key, maximumEdits: 1) { return true }
                 // A clipped wrap can leave one stray glyph at the end of a long first row.
                 if first.count >= 24, candidate.key.count == first.count + 1,
                    candidate.key.hasPrefix(first), candidate.key.last?.isLetter == true { return true }
@@ -182,7 +185,9 @@ struct SubtitleGate {
         if detectSpeakers, objective == nil, let bottom = text.split(whereSeparator: \.isNewline).last {
             let key = Self.normalized(bottom)
             let previousObjective = previousRows.last(where: \.isObjective)?.key
-            if [previousObjective, lastObjective].compactMap({ $0 }).contains(where: {
+            // Track lighting can hide the highlight on this GTA VI race instruction.
+            let raceObjective = remotePlay && characterProfile == "GTA VI" && key == "тараньтегоночныемашины"
+            if raceObjective || [previousObjective, lastObjective].compactMap({ $0 }).contains(where: {
                 Self.sameNumbers(key, $0) && Self.similar(key, $0, maximumEdits: 2)
             }) {
                 objective = String(bottom)

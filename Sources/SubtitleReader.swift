@@ -280,7 +280,8 @@ final class Reader: ObservableObject {
     private let regionPreview = RegionPreviewCoordinator()
     private var replayHotKey: ReplayHotKey?
     @Published private var currentSubtitle: SubtitleQueue.Item?
-    private var libraryQueuedOccurrences = Set<UUID>()
+    private var libraryQueuedOccurrences = RecentPlaybackIDs()
+    private var warmStartSeconds: [VoiceBackend: TimeInterval] = [:]
     private var pace = SubtitlePace()
     private var queueMonitor: Task<Void, Never>?
 
@@ -518,14 +519,19 @@ final class Reader: ObservableObject {
             warmupState = .idle
             return
         }
-        if prewarmSpeech, hasCaptureSelection { prewarmCaptureVoices() }
+        let requested = prewarmSpeech ? prewarmCaptureVoices(selectingSource: !hasCaptureSelection) : []
         prewarmRecognition()
         let recognition = (queue.mode == .game || activeGame.remotePlay) ? preparedRecognition : nil
         warmupState = .warming
-        warmupMonitor = Task { [weak self] in
+        warmupMonitor = Task { [weak self, weak voice] in
             let ocrReady = await recognition?.value != nil || recognition == nil
+            // Do not delay starting capture or playing saved files while a model loads.
+            while !Task.isCancelled && requested.contains(where: { voice?.isWorkerWarming($0) == true }) {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
             guard !Task.isCancelled, let self else { return }
-            self.warmupState = ocrReady && self.hasVoices ? .ready : .unavailable
+            let speechReady = requested.allSatisfy { self.voice.isWorkerReady($0) }
+            self.warmupState = ocrReady && speechReady && self.hasVoices ? .ready : .unavailable
         }
     }
 
@@ -660,7 +666,7 @@ final class Reader: ObservableObject {
     func setLibraryOnly(_ enabled: Bool) {
         guard enabled != (activeGame.libraryOnly == true) else { return }
         workspace.active.libraryOnly = enabled ? true : nil
-        libraryQueuedOccurrences.removeAll()
+        libraryQueuedOccurrences = RecentPlaybackIDs()
         workspace.save(to: defaults)
         if enabled {
             queue.discard { savedAudio(for: $0) == nil }
@@ -675,39 +681,47 @@ final class Reader: ObservableObject {
         } else if isRunning {
             prewarmCaptureVoices()
         }
+        if !isRunning { refreshRecognitionReadiness() }
     }
 
-    private func prewarmCaptureVoices(duringDialogueAt time: TimeInterval? = nil) {
+    @discardableResult
+    private func prewarmCaptureVoices(duringDialogueAt time: TimeInterval? = nil,
+                                      starting: Bool = false, selectingSource: Bool = false) -> Set<VoiceBackend> {
         guard warmVoices, activeGame.libraryOnly != true,
-              queue.mode == .game || activeGame.remotePlay else { return }
+              queue.mode == .game || activeGame.remotePlay else { return [] }
         if let time {
-            guard time >= nextDialogueVoiceWarmup else { return }
+            guard time >= nextDialogueVoiceWarmup else { return [] }
             // Recent confirmed dialogue is a reason to keep the model resident. Empty frames do not extend it.
             nextDialogueVoiceWarmup = time + 15
         }
         let speakers = selectableSpeakers
-        if time == nil, speakers.contains(where: { $0.backend == .silero }) { voice.prewarm(.silero) }
-
-        let voxSpeakers = speakers.filter { $0.backend == .voxcpm2 }
-        guard !voxSpeakers.isEmpty else { return }
-        let usesVoxForSubtitles = AppLanguage.allCases.contains { language in
-            voiceSettings.speaker(for: language, available: speakers)?.backend == .voxcpm2
+        var requested = Set(AppLanguage.allCases.compactMap {
+            voiceSettings.speaker(for: $0, available: speakers)?.backend
+        })
+        if queue.mode == .game && !selectingSource {
+            let game = activeGame.rosterKey
+            let library = characters
+            for language in AppLanguage.allCases {
+                for gender in CharacterGender.allCases {
+                    if let selected = library.defaultVoice(gender, language: language, available: speakers, game: game) {
+                        requested.insert(selected.backend)
+                    }
+                }
+            }
+            if let cast = library.games[game] {
+                let ids = Set(cast.values.compactMap { entry in
+                    entry.status == .blocked || entry.playback == .muted ? nil : entry.voiceID
+                })
+                for speaker in speakers where ids.contains(speaker.rawValue) { requested.insert(speaker.backend) }
+            }
         }
-        if usesVoxForSubtitles || (queue.mode == .game && usesVoxForCharacters(voxSpeakers, available: speakers)) {
-            voice.prewarm(.voxcpm2, extendIdleLifetime: time != nil)
+        // Start a selected Silero voice while the user chooses a source. Wait for
+        // capture intent before reserving memory for a large model or the cast.
+        requested.formIntersection(selectingSource ? [.silero] : [.silero, .voxcpm2])
+        for backend in requested {
+            voice.prewarm(backend, extendIdleLifetime: starting || time != nil)
         }
-    }
-
-    private func usesVoxForCharacters(_ voxSpeakers: [SubtitleSpeaker], available: [SubtitleSpeaker]) -> Bool {
-        let game = activeGame.rosterKey
-        let library = characters
-        if AppLanguage.allCases.contains(where: { language in
-            CharacterGender.allCases.contains { library.defaultVoice($0, language: language, available: available, game: game)?.backend == .voxcpm2 }
-        }) { return true }
-        let voiceIDs = Set(voxSpeakers.map(\.rawValue))
-        return library.games[game]?.values.contains {
-            $0.status != .blocked && $0.playback != .muted && $0.voiceID.map(voiceIDs.contains) == true
-        } == true
+        return requested
     }
 
     func setCharacterGender(_ gender: CharacterGender?, id: String) {
@@ -946,6 +960,8 @@ final class Reader: ObservableObject {
     }
 
     func stop(prepareForNextStart: Bool = true) {
+        warmupMonitor?.cancel()
+        warmupMonitor = nil
         restartingCapture = false
         isBusy = false
         isPickingSource = false
@@ -957,7 +973,7 @@ final class Reader: ObservableObject {
         preparedRecognition = nil
         queue.clearPending()
         nextDialogueVoiceWarmup = 0
-        libraryQueuedOccurrences.removeAll()
+        libraryQueuedOccurrences = RecentPlaybackIDs()
         resetPace()
         currentSubtitle = nil
         voiceAudition = nil
@@ -1120,7 +1136,7 @@ final class Reader: ObservableObject {
             }
         }
         guard requestCaptureAccess() else { return }
-        prewarmCaptureVoices()
+        prewarmCaptureVoices(starting: true)
         refreshRecognitionReadiness()
 
         scene = SubtitleScene()
@@ -1306,20 +1322,41 @@ final class Reader: ObservableObject {
 
     private func playNext() {
         guard !voice.isSpeaking else { return }
-        let languages = AppLanguage.allCases.filter { selectedSpeaker(for: $0) != nil }
+        let speakers = selectableSpeakers
+        let libraryOnly = activeGame.libraryOnly == true
+        // Reuse successful lookups within this dequeue only. Profile or track choices
+        // can change while the preceding line is playing.
+        var recordings: [UUID: DialogueCachedTrack] = [:]
         let base = sliderSpeed
         let now = ProcessInfo.processInfo.systemUptime
         expireQueuedDialogue(at: now)
         guard let item = queue.next(at: now, baseSpeed: base, backgroundRole: backgroundPriority,
-                                    priorityReply: prioritizeCast ? characters.isPriorityReply : nil, where: {
-            guard canSpeak($0) else { return false }
-            return (activeGame.libraryOnly != true && languages.contains($0.language)) || savedAudio(for: $0) != nil
+                                    priorityReply: prioritizeCast ? characters.isPriorityReply : nil, startup: { line in
+            if libraryOnly { return 0.01 }
+            let available = speakers.filter { $0.language == line.language }
+            let fallback = voiceSettings.speaker(for: line.language, available: available)
+            let speaker = characters.voice(for: line, available: available, fallback: fallback) ?? fallback
+            guard let backend = speaker?.backend else { return 0.13 }
+            if let observed = warmStartSeconds[backend] { return observed }
+            switch backend {
+            case .silero: return 0.04
+            case .voxcpm2: return 0.50
+            default: return 0.13
+            }
+        }, where: { line in
+            guard canSpeak(line) else { return false }
+            if !libraryOnly && speakers.contains(where: { $0.language == line.language }) { return true }
+            if libraryOnly, let id = line.occurrenceID, recordings[id] != nil { return true }
+            guard let track = savedAudio(for: line) else { return false }
+            if libraryOnly, let id = line.occurrenceID { recordings[id] = track }
+            return true
         }) else {
             resetPace()
             return
         }
         if queue.count > 0 { startQueueMonitor() }
-        speak(item.subtitle.text.replacingOccurrences(of: "\n", with: " "), language: item.subtitle.language, item: item)
+        speak(item.subtitle.text.replacingOccurrences(of: "\n", with: " "), language: item.subtitle.language,
+              item: item, recording: item.subtitle.occurrenceID.flatMap { recordings[$0] })
     }
 
     private func expireQueuedDialogue(at time: TimeInterval) {
@@ -1358,7 +1395,8 @@ final class Reader: ObservableObject {
                     let remaining = self.voice.remainingNormalSeconds(estimate: item.estimatedSeconds)
                     self.pace.advance(remainingSeconds: remaining, queue: self.queue,
                                       base: self.voice.activeTuning.playbackRate(base: self.voiceSettings.speed(for: profile)),
-                                      elapsed: now - lastTick)
+                                      elapsed: now - lastTick, at: now,
+                                      backgroundRole: self.voice.isSpeakingInBackground ? nil : self.backgroundPriority)
                     self.voice.updatePlaybackSpeed(self.currentPlaybackSpeed())
                 }
                 lastTick = now
@@ -1374,12 +1412,13 @@ final class Reader: ObservableObject {
     }
 
     private func speak(_ line: String, language: AppLanguage, item: SubtitleQueue.Item? = nil,
+                       recording: DialogueCachedTrack? = nil,
                        override: SubtitleSpeaker? = nil, previewInBackground: Bool = false,
                        tuningOverride: VoiceTuning? = nil, auditionID: UUID? = nil) {
         let installed = availableSpeakers(for: language)
         let fallback = voiceSettings.speaker(for: language, available: installed)
         let routed = item.flatMap { characters.voice(for: $0.subtitle, available: installed, fallback: fallback) }
-        let imported = item.flatMap { savedAudio(for: $0.subtitle) }
+        let imported = recording ?? item.flatMap { savedAudio(for: $0.subtitle) }
         if item != nil, activeGame.libraryOnly == true, imported == nil {
             playNext()
             return
@@ -1430,15 +1469,21 @@ final class Reader: ObservableObject {
             }
         }
         let finished: (BilingualText?) -> Void = { finishTurn($0, false) }
-        let reportTiming: (TimeInterval, TimeInterval) -> Void = { receivedAt, scheduledAt in
-            guard let item, !item.isReplay else { return }
+        let reportTiming: (TimeInterval, TimeInterval) -> Void = { [weak self] receivedAt, scheduledAt in
+            guard let self, let item, !item.isReplay, let source = self.voice.playbackSource else { return }
             let captureMS = Int((item.enqueuedAt - item.observedAt) * 1000)
             let queueMS = Int((requestedAt - item.enqueuedAt) * 1000)
             let firstPCM = Int((receivedAt - requestedAt) * 1000)
             let scheduleMS = Int((scheduledAt - receivedAt) * 1000)
-            let route = preferred == nil ? "synthesis" : "library"
+            if source == .synthesis, workerReady {
+                let sample = min(1, scheduledAt - requestedAt)
+                let previous = self.warmStartSeconds[speaker.backend] ?? sample
+                self.warmStartSeconds[speaker.backend] = previous * 0.75 + sample * 0.25
+            }
+            let route = source.rawValue
+            let occurrence = item.subtitle.occurrenceID?.uuidString ?? "none"
             let kind = item.subtitle.isObjective ? "objective" : "dialogue"
-            Self.speechTiming.info("voice=\(speaker.rawValue, privacy: .public) capture_ms=\(captureMS) queue_ms=\(queueMS) first_pcm_ms=\(firstPCM) schedule_ms=\(scheduleMS) route=\(route, privacy: .public) kind=\(kind, privacy: .public) worker_ready=\(workerReady, privacy: .public)")
+            Self.speechTiming.info("voice=\(speaker.rawValue, privacy: .public) capture_ms=\(captureMS) queue_ms=\(queueMS) first_pcm_ms=\(firstPCM) schedule_ms=\(scheduleMS) route=\(route, privacy: .public) kind=\(kind, privacy: .public) worker_ready=\(workerReady, privacy: .public) occurrence=\(occurrence, privacy: .public)")
         }
         if let preferred {
             voice.playCachedAudio(at: trackURL(preferred, profileID: activeGame.id), speaker: speaker, settings: voiceSettings,
@@ -1482,6 +1527,7 @@ extension Reader {
         let speaker = captured.detectedSpeakerLabel ?? captured.speakerLabel
         let date = Date()
         var line = captured
+        line.occurrenceID = occurrence
         do {
             let store = try dialogueStore(for: profileID)
             let final: String

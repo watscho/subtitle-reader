@@ -287,8 +287,16 @@ extension DialogueStore {
             let imported = "EXISTS (SELECT 1 FROM source_rows s WHERE s.phrase=p.id)"
             return try db.transaction(write: false) {
                 let typography = Self.typographyKey(key)
-                let exact = try db.query("SELECT text FROM phrases p WHERE language=? AND typography=? AND " + imported + " LIMIT 2",
-                                         [.text(language.rawValue), .text(typography)]) { $0.string(0) }
+                let exactSQL = "SELECT text FROM phrases p WHERE language=? AND typography=? AND " + imported + " LIMIT 2"
+                func matchingTypography(_ value: String) throws -> [String] {
+                    try db.query(exactSQL, [.text(language.rawValue), .text(value)]) { $0.string(0) }
+                }
+                var exact = try matchingTypography(typography)
+                if exact.isEmpty, typography.contains("..") {
+                    let repaired = Self.clippedEllipsis.stringByReplacingMatches(in: typography,
+                        range: NSRange(typography.startIndex..., in: typography), withTemplate: "…")
+                    if repaired != typography { exact = try matchingTypography(repaired) }
+                }
                 if !exact.isEmpty {
                     guard exact.count == 1, !exact[0].hasSuffix("*") || key.hasSuffix("*") else { return raw }
                     return exact[0]
@@ -368,6 +376,7 @@ extension DialogueStore {
     }
 
     private static let commaAfterWord = try! NSRegularExpression(pattern: #"(?<=\p{L}),(?= |$)"#)
+    private static let clippedEllipsis = try! NSRegularExpression(pattern: #"(?<=\p{L})\.\.(?= |$)"#)
 
     /// Protect short function words and numeric identifiers. A fuzzy change
     /// must occur inside a longer alphabetic word, with the other words still in their original positions.

@@ -60,7 +60,9 @@ func replay(_ backend: String, _ cues: [Cue], _ priority: Bool, _ mode: ReadingM
                 current = p
                 if adaptive && tick % 10 == 0 {
                     let expected = elapsed >= p.cue.wall ? p.supplied : max(p.supplied, p.item.estimatedSeconds)
-                    pace.advance(remainingSeconds: max(0, expected - p.heard), queue: queue, base: base, elapsed: 0.1)
+                    let currentIsBackground = bg?(p.item.subtitle) == true
+                    pace.advance(remainingSeconds: max(0, expected - p.heard), queue: queue, base: base,
+                                 elapsed: 0.1, at: now, backgroundRole: currentIsBackground ? nil : bg)
                 }
             }
         }

@@ -18,6 +18,7 @@ struct DialogueAudioTests {
         defer { try? files.removeItem(at: root) }
         try checkFiles(in: root)
         try checkAAC(in: root)
+        if CommandLine.arguments.contains("--real-voice") { try await checkRecordedTiming(in: root) }
         try checkKeys(in: root)
         try await checkLegacyKeys(in: root)
         try await checkScheduling(in: root)
@@ -63,6 +64,7 @@ struct DialogueAudioTests {
             read.append(packet.data)
         }
         precondition(read == payload)
+        precondition(reader.duration == Double(payload.count) / (2 * 44_100))
         let link = directory.appendingPathComponent(String(repeating: "b", count: 64) + ".pcm")
         try files.createSymbolicLink(at: link, withDestinationURL: url)
         precondition((try? DialogueAudioFile.validate(link)) == nil)
@@ -109,6 +111,7 @@ struct DialogueAudioTests {
 
         let reader = try DialogueAudioFile.Reader(compressed)
         precondition(reader.remaining == 24_000 && reader.rate == 48_000)
+        precondition(reader.duration == 0.25)
         var decoded = Data()
         while let packet = try reader.next() {
             precondition(packet.data.count <= DialogueAudioFile.chunkSize && packet.rate == 48_000)
@@ -281,8 +284,7 @@ for line in sys.stdin:
             precondition(total == 2)
             progress.append(done)
         } completion: { err in precondition(err == nil, err?.english ?? ""); batchDone = true }
-        try await wait(hasPartialPayload)
-        precondition(!files.fileExists(atPath: leftover.path))
+        try await wait { hasPartialPayload() && !files.fileExists(atPath: leftover.path) }
         var joined = Data()
         let joinedRequest = DialogueAudioRequest(text: "same", speaker: .kseniya, catalogueText: "same\n")
         engine.speak(joinedRequest, in: cache, capacity: { true }) { event in
@@ -304,19 +306,28 @@ for line in sys.stdin:
 
         // A new coordinator reuses the saved file, and reads only while the player has capacity.
         let reopened = DialogueAudioSynthesis(processes: [.silero: process])
+        // A large profile can have over 100,000 unrelated entries. Resolve the first hit
+        // before sweeping abandoned writes, even when the player cannot take a packet yet.
+        try Data([2]).write(to: leftover)
         var hitURL: URL?
-        reopened.onCachedAudio = { _, url in hitURL = url }
+        reopened.onCachedAudio = { _, url in
+            precondition(files.fileExists(atPath: leftover.path), "Directory sweep blocked the first hit")
+            hitURL = url
+        }
         var permit = false
         var hit = Data()
         liveDone = false
         reopened.speak(request("same"), in: cache, capacity: { permit }) { event in
             switch event {
-            case .audio(let data, _): hit.append(data); permit = false
+            case .audio(let data, _):
+                precondition(reopened.playbackSource == .cache)
+                hit.append(data)
+                permit = false
             case .finished: liveDone = true; reopened.endLive()
             case .failed: preconditionFailure("Cache hit failed")
             }
         }
-        try await Task.sleep(for: .milliseconds(50))
+        try await wait { hitURL != nil && !files.fileExists(atPath: leftover.path) }
         precondition(hit.isEmpty)
         try await wait {
             permit = true
@@ -477,6 +488,23 @@ for line in sys.stdin:
         precondition(calls().count == numCalls)
     }
 
+    private static func checkRecordedTiming(in root: URL) async throws {
+        let url = root.appending(path: String(repeating: "d", count: 64) + ".pcm")
+        let writer = try DialogueAudioFile.Writer(url)
+        try writer.append(Data(repeating: 0, count: 4 * 48_000 * 2), rate: 48_000)
+        try writer.finish()
+        let voice = SubtitleVoice(processes: [:])
+        defer { voice.stop() }
+        var remaining: Double?
+        voice.playCachedAudio(at: url, speaker: .kseniya, settings: VoiceSettings(volume: 0),
+                              speed: 1, tuning: VoiceTuning(), onFirstBuffer: { _, _ in
+            remaining = voice.remainingNormalSeconds(estimate: 0.35)
+        }) { error in precondition(error == nil) }
+        try await wait { remaining != nil }
+        precondition((3.8...4.0).contains(remaining!), "The player counted only buffered packets for a four-second take")
+        precondition(voice.remainingNormalSeconds(estimate: 12) <= 4.0, "Text length overrode the recording")
+    }
+
     private static func checkRealVoice(in root: URL) async throws {
         let project = URL(fileURLWithPath: files.currentDirectoryPath)
         let process = VoiceProcess(.silero, installedModels: VoiceProcess.installedModelsDirectory,
@@ -492,6 +520,7 @@ for line in sys.stdin:
             let error: BilingualText? = await withCheckedContinuation { done in
                 voice.speak(request, speaker: .kseniya, settings: VoiceSettings(volume: 0), speed: pass == 1 ? 1 : 1.5,
                             background: pass == 2, cacheDirectory: directory, onFirstBuffer: { _, scheduled in
+                    precondition(voice.playbackSource == (pass == 1 ? .synthesis : .cache))
                     first = scheduled - start
                 }) { done.resume(returning: $0) }
             }
@@ -509,7 +538,10 @@ for line in sys.stdin:
         let offline = SubtitleVoice(processes: [:])
         let error: BilingualText? = await withCheckedContinuation { done in
             offline.playCachedAudio(at: edited, speaker: .kseniya, settings: VoiceSettings(volume: 0),
-                                    speed: 1.5, tuning: VoiceTuning(), background: true) { done.resume(returning: $0) }
+                                    speed: 1.5, tuning: VoiceTuning(), background: true,
+                                    onFirstBuffer: { _, _ in precondition(offline.playbackSource == .library) }) {
+                done.resume(returning: $0)
+            }
         }
         if let error { throw error }
         offline.stop()

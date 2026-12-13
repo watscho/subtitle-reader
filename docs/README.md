@@ -1,6 +1,6 @@
 # Subtitle Reader documentation
 
-To pick up work after a break, start with [project progress](progress.md).
+Start with [project progress](progress.md) and the [playback quality and performance plan](core-quality-plan.md). The current priority is reliable dialogue from the first visible subtitle through playback.
 
 | Question | Guide |
 | --- | --- |
@@ -10,6 +10,8 @@ To pick up work after a break, start with [project progress](progress.md).
 | How do I import bilingual subtitles, preview a voice or manage recordings in bulk? | [Dialogue library](dialogue-library.md) |
 | How does bulk dubbing reuse prompts and reduce model tokens? | [Dubbing workflow and token budget](dubbing-workflow.md) |
 | How did the OCR methods compare, and why did we keep the current one? | [PS Remote Play OCR evaluation](remote-play-ocr.md) |
+| How do we test the reader on recorded gameplay without starting PS Remote Play? | [Build 112 extended gameplay and fast exchanges](research/performance-build112.md) |
+| Where does playback slow down, and what stays in memory during a session? | [Build 112](research/performance-build112.md) · [Build 111](research/performance-build111.md) · [Build 110](research/performance-build110.md) · [Build 109 audit](research/performance-build109.md) |
 | How did we check L2, duplicate lines, speech queue behavior, and pronunciation? | [NPC dialogue and voice comparisons](npc-dialogue-audio.md) |
 | How did earlier scenes perform with different capture regions? | [Gameplay scenes and baseline measurements](research/gta-vi-game-optimization-ru.md) |
 | How much memory does each voice use during dense game dialogue? | [Build 71 comparison and playback checks](research/voice-memory-build71.md) · [Build 70 baseline](research/voice-memory-queues.md) |
@@ -39,6 +41,7 @@ Run these commands from the project root on an Apple Silicon Mac with the Xcode 
 | Run all Swift suites and native integration checks, including the English and Russian library UI | `bash Tests/Integration/check-dialogue-library.sh` |
 | Include live ScreenCaptureKit and OCR preview on a generated window in both languages (requires Screen Recording access) | `SUBTITLE_TEST_LIVE_PREVIEW=1 bash Tests/Integration/check-dialogue-library.sh` |
 | Check character playback assignments and profile persistence | `bash Tests/Integration/check-character-playback.sh` |
+| Replay the Russian story scene at 8 Hz and check both audio paths | [82-second scene](research/performance-build112.md#repeat-the-gameplay-check) · [Short scene](research/performance-build111.md#repeat-the-gameplay-check) |
 | Build the baseline and current OCR replay tools | `bash Tests/RemotePlay/build-replay.sh "$(mktemp -d)" v1.4.0` |
 | Check OCR error counts and latency calculations | `python3 -m unittest discover -s Tests/RemotePlay -p 'test_*.py'` |
 | Check voice workers and Qwen dialogue preparation | `python3 -m unittest discover -s Tests -p '*Tests.py'` |

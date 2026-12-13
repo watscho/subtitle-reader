@@ -1,11 +1,12 @@
 # Project progress
 
-## Status on December 6, 2026
+## Status on December 13, 2026
 
 | Item | Status |
 | --- | --- |
-| Release build | **1.7.2 (107)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.2) |
-| Local build | **1.7.2 (107)** on `main`, verified in the packaged app's `Info.plist`. [Profile transfer](../README.md#move-a-voiced-profile-to-another-mac) · [Voice packs](../README.md#download-voices). |
+| Release build | **1.7.3 (113)** on `main`. [Release notes](../CHANGELOG.md) · [GitHub release](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.3) |
+| Local build | **1.7.3 (113)** on `main`, verified in the mounted installer and local app. [Extended gameplay and timing](research/performance-build112.md) · [Profile transfer](../README.md#move-a-voiced-profile-to-another-mac) · [Voice packs](../README.md#download-voices). |
+| Current priority | [Core playback quality and performance](core-quality-plan.md). Keep testing on recorded gameplay. Check intelligibility during acceleration and tail latency under contention. |
 | Installer | `build/Subtitle Reader.dmg`. Ready-made profiles installs the GTA VI Russian dub. The dialogue library also imports local English and Russian TSVs. |
 | Minimum system requirements | Apple silicon (arm64) and macOS 15.0 or later. Screen capture requires Screen Recording permission. [Voice and storage requirements](../README.md#minimum-system-requirements) |
 | Working branch | `main` |
@@ -13,7 +14,29 @@
 
 ## Verification results
 
-- **Verified build 107 on recorded GTA VI frames.** The OCR worker used 2.8% less CPU time on identical input. All 120 raw results and the separate 60-frame subtitle gate replay matched, including speaker labels and objectives. The standard Swift and native integration suite and 28 Python checks passed. The mounted 1.7.2 (107) app passed deep signature verification. New live GPU and playback latency measurements await the next PlayStation session. [OCR input and replay results](remote-play-ocr.md#build-107-ocr-input-reuse)
+- **Packaged 1.7.3 (113) on December 13, 2026.** The release uses the playback and OCR code measured in [build 112](research/performance-build112.md). Only the app version and build number changed after those measurements. The mounted installer and local app passed deep signature checks. The disk image passed checksum verification. The SHA-256 of [Subtitle-Reader.dmg](https://github.com/watscho/subtitle-reader/releases/download/v1.7.3/Subtitle-Reader.dmg) is `102966e063763db47b7b54f6b70821205dad1398d1907236c8b999205249d7b4`.
+
+- **Verified the 1.7.3 release candidate.** The first history test lost the selected row while changing filters. Both filters showed the same audio badges, so the test now waits for the new controls and checks the selection before playback. The full Swift run passed after this test change, including history audio actions, English and Russian window capture, speaker changes and OCR recovery. All 30 Python checks passed. The app binary was unchanged by the test update.
+
+- **Compared builds 111 and 112 on December 13, 2026.** Both played 28/28 lines with the expected speakers on an 82-second video replay. The paced test used 542 Vision calls instead of 739, and P95 processing time went from 57.0 to 48.7 ms. With five additional readers P95 increased. Junction improved from 29/32 to 32/32 in isolation and from 30/32 to 32/32 in the full bilingual fixture. The Swift suites, English and Russian window capture, recovery from transient and repeated Vision errors, 30 Python tests, installer checksum and both signatures passed. [Measurements, limitations and replay instructions](research/performance-build112.md)
+
+- **Compared builds 110 and 111 on December 13, 2026.** On 182 sampled frames from a GTA VI playthrough, the reader confirmed and played all 11 lines with the expected voices. The slowest warm start from the first sampled appearance to audio scheduling fell from 1,964 to 1,481 ms. A separate 119,627-file test cut the median wait for the first cached audio chunk from 226 to 0.13 ms. Live speech still completed only 7/8 Junction lines per language. The Swift suites, English and Russian window capture and recovery checks, 30 Python tests, DMG checksum and both app signatures passed. [Results and replay instructions](research/performance-build111.md)
+
+- **Verified build 110 on December 13, 2026.** With five seconds to warm a selected Silero voice, the first scheduled buffer took 149 ms in Russian and 159 ms in English. In a fast exchange the cached queue completed 15/16 lines across both languages, up from 13/16. The library-only check retained 64 recent IDs after 250 plays and cleared them on Stop. The Swift suites, 29 Python checks, bilingual live window capture and OCR recovery tests passed. The mounted DMG passed checksum and signature checks. [Measurements, controls and remaining limits](research/performance-build110.md)
+
+- **Audited build 109 on December 13, 2026.** During a fast exchange, cached speech waited a median of 1.82 s in Russian and 1.90 s in English. The same recordings scheduled in 8 ms individually. All 500 tracked objects released over 100 lifecycle tests. Library-only playback retained all 250 occurrence IDs until stop. The next checks are to separate cache hits from synthesis in timing logs and investigate a single 28.71 s OCR startup delay in live capture. [Performance audit and test conditions](research/performance-build109.md)
+
+- **Updated [English screenshots](../README.md#screenshots) on December 13, 2026.** Only the five dark-mode views displayed in the README remain. Each image is referenced once. In a local Markdown preview, all four expandable sections opened and all five images fit at 390 and 960 pixels in both page themes. The app and installer are unchanged.
+
+- **Compared Vision, PaddleOCR v5 and a selective second pass.** The same 1,323 Remote Play frames contained 95 annotated lines. Vision missed one with zero repeats, Paddle missed six with 27 repeats under the project scorer, and the selective pass matched Vision's coverage and moved three confirmations at least 150 ms earlier. Median confirmation latency on the 89 shared lines was 237 ms, 315 ms and 237 ms respectively. The replay supports retaining Vision as the default. [Replay measurements and method](remote-play-ocr.md#vision-and-paddleocr-v5-replay)
+
+- **Measured the Ambrosia dialogue and packaged build 109.** Across the samples before and after the pause, build 108 logged 278 dialogue starts, with 156 from saved recordings and 37 waiting entries expiring in Game mode. The fixes cover missing ellipsis dots, wrapped-caption repeats, misread speaker labels, the race objective, rifle HUD prompts and Silero idling during dialogue. The mounted 109 package passed signature verification. [Ambrosia measurements and regressions](remote-play-ocr.md#build-109-ambrosia-dialogue-follow-up)
+
+- **Reproduced and fixed the combat OCR replay and weapon prompt in build 108.** With the recorded OCR strings, the native check completed one playback and saved one history entry per subtitle. The signed DMG and English and Russian interface checks passed. The installed app resumed the saved Remote Play capture and played two live lines after renewing Screen Recording access. A live sample with the original prompt and cue remains open. [Combat filter and verification](remote-play-ocr.md#build-108-combat-subtitle-filtering)
+
+- **Checked build 107 during live GTA VI combat.** The Russian Game-mode capture scheduled 36 dialogue starts in the dense exchange. The median from the confirming frame to audio scheduling was 1,355 ms and the maximum was 3,236 ms. Three lines expired in the queue. The history and speech timings showed separate playback starts for OCR variants of the same captions. In the later load sample, reader and OCR averaged 45.8% of one logical core and Mac-wide GPU utilization averaged 68.4%. [Live playback, OCR and load measurements](remote-play-ocr.md#build-107-live-gta-vi-combat)
+
+- **Verified build 107 on recorded GTA VI frames.** The OCR worker used 2.8% less CPU time on identical input. All 120 raw results and the separate 60-frame subtitle gate replay matched, including speaker labels and objectives. The standard Swift and native integration suite and 28 Python checks passed. The mounted 1.7.2 (107) app passed deep signature verification. [OCR input and replay results](remote-play-ocr.md#build-107-ocr-input-reuse)
 
 - **Verified VoxCPM2 idle trimming in build 106.** In live GTA VI the worker returned to 2,372 MiB between lines and stayed ready in the same process. The two VoxCPM2 requests took 1,272 and 1,416 ms to the first buffer. Reader, OCR and both voice workers averaged 75.3% of one logical CPU core during the active exchange. In the controlled comparison, footprint fell from 2,883–2,885 MiB to 2,371–2,372 MiB and matching PCM was identical. Warm-up, worker-lifetime and memory-pressure regressions passed. The signed DMG passed verification. [Idle memory and timing measurements](remote-play-ocr.md#build-106-voxcpm2-memory-between-exchanges)
 
@@ -490,8 +513,8 @@
 
 ## Where to resume
 
-For the next Reader refactor, exercise starting live capture, stopping it during recognition preparation, and switching to a second profile with a saved source. Keep the order of these actions visible in Reader while moving ownership of the live stream. Region preview can now be tested independently.
+Follow the [quality plan](core-quality-plan.md) before starting new features. Use the [extended gameplay check](research/performance-build112.md#repeat-the-gameplay-check) without opening PS Remote Play.
 
-1. **Next PS Remote Play session.** Record CPU, GPU and confirmed-frame-to-audio timing for a dense GTA VI exchange on build 107. A separate fast exchange can test L2, English console subtitles and the menu filter on the “Джейсон и Лусия” pause screen.
-2. **VoxCPM2 volume.** Listen to the recordings of identical lines and choose how to compensate for variation in loudness. Use the release build for the live check with L2 and character dialogue priority enabled.
-3. **Next OCR test.** On a separate scene with short captions, measure the cost of using another independent frame while keeping the confirmation deadline. To test frame fusion, find a scene with visibly blurry or blocky subtitles. The fusion filter never activated in the 13:35:20 chase recording. [Plan and acceptance criteria](superpowers/plans/2026-12-02-remote-play-ocr-character-playback.md)
+1. **Check audible quality.** Measure visible subtitle onset and physical audio output on a shared clock. Check rushed words, endings and loudness during bursts up to 1.96×. Include the earlier VoxCPM2 volume samples. The build 112 timings stop at scheduling. Some Junction replies still took over 2.7 seconds to start.
+2. **Test an independent scene.** The 28-line replay includes the earlier 11 lines. Test rapid cuts, faint or blurred text, changed names, short answers, wrapped rows and objectives. Compare both audio paths and inspect every late or missing reply.
+3. **Investigate tail latency.** Repeat [concurrent OCR measurements](research/performance-build112.md#load-and-recovery). The earlier 468 ms outlier did not recur in the completed batches, but P95 rose under the heaviest load. Track first Vision requests, failed requests and frame replacements alongside memory during a long replay, Stop and profile switching. Keep L2 and console transport checks separate.

@@ -30,6 +30,14 @@ enum SubtitleTextSelector {
         pattern: #"^(?:[0-9]{2,4}[A-Z]|(?:[A-Z]{1,3}[0-9]|[0-9][A-Z]{1,3})[0-9 .%$-]{0,8}[0-9]{1,3}[A-Z])$"#
     )
 
+    private static let weaponPromptPattern: NSRegularExpression = {
+        let button = #"[\[(]?(?:[LR]\h*[12IJІ]|•)[\])]?"#
+        let russian = #"ПИСТОЛЕТ(?:-ПУЛЕМ[ЕЁ]Т)?|РЕВОЛЬВЕР|ДРОБОВИК|(?:ШТУРМОВАЯ\h+|СНАЙПЕРСКАЯ\h+)?ВИНТОВКА|КАРАБИН|ПУЛЕМ[ЕЁ]Т|ГРАНАТОМ[ЕЁ]Т|КОЛЕСО\h+ОРУЖИЯ"#
+        let english = #"PISTOL|REVOLVER|SHOTGUN|(?:ASSAULT\h+|SNIPER\h+)?RIFLE|CARBINE|(?:SUB)?MACHINE\h+GUN|SMG|GRENADE\h+LAUNCHER|WEAPON\h+WHEEL"#
+        let model = #"(?:\h+[\p{Lu}0-9]+(?:[.-][\p{Lu}0-9]+)*)*"#
+        return try! NSRegularExpression(pattern: #"^\h*"# + button + #"\h+(?:"# + russian + "|" + english + ")" + model + #"\h*$"#)
+    }()
+
     private static let inkCoverage = 0.055...0.72
 
     static func recognize(from observations: [Observation], frameSize: CGSize,
@@ -51,6 +59,7 @@ enum SubtitleTextSelector {
             return height >= minHeight && (width >= height || line.text.filter(\.isLetter).count <= 2)
                 && line.text.contains(where: \.isLetter)
                 && !isPlate(line.text, game: detectSpeakers)
+                && (!detectSpeakers || line.hasObjectiveHighlight || !isWeaponPrompt(line.text))
                 && hasSubtitleInk(line, width: width, height: height, isSigned: isSigned(line.text))
         }
         let anchors = candidates.filter { line in
@@ -117,6 +126,12 @@ enum SubtitleTextSelector {
                 let label = row.map(\.text).joined(separator: " ")
                 return label == label.uppercased() && label.range(
                     of: #"^(?:[LR][12J]|•)\s+\p{L}"#, options: .regularExpression) != nil
+            }
+        }
+        // Vision sometimes detects the button and the weapon name as separate pieces of one row.
+        if detectSpeakers {
+            rows.removeAll { row in
+                !row.contains(where: \.hasObjectiveHighlight) && isWeaponPrompt(row.map(\.text).joined(separator: " "))
             }
         }
         let texts = rows.map { $0.map(\.text).joined(separator: " ") }
@@ -226,5 +241,11 @@ enum SubtitleTextSelector {
         let range = NSRange(trimmed.startIndex..., in: trimmed)
         return platePattern.firstMatch(in: trimmed, range: range) != nil
             || (game && gamePlatePattern.firstMatch(in: trimmed, range: range) != nil)
+    }
+
+    private static func isWeaponPrompt(_ text: String) -> Bool {
+        let prefix = text.drop(while: \.isWhitespace).first
+        guard prefix == "L" || prefix == "R" || prefix == "[" || prefix == "(" || prefix == "•" else { return false }
+        return weaponPromptPattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 }

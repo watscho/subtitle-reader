@@ -16,13 +16,14 @@ def summarize(scene, recordings, annotations):
             if not line.startswith('{'):
                 continue
             row = json.loads(line)
-            start = row['frame'] * 5
+            fps = row.get('fps', 5)
+            start = row['frame'] * fps
             active = [i for i, label in enumerate(labels)
                       if int(label['first']) <= round(start) < int(label['end'])]
             i = matching_label(labels, active, row['text'], row.get('name', ''))
             group = grouped.setdefault((recording, row['source']), {})
             if i is not None and i not in group:
-                visible = int(labels[i]['first']) / 5
+                visible = int(labels[i]['first']) / fps
                 group[i] = [(row[key] - visible) * 1000 for key in ('pcm', 'scheduled')]
     for (recording, source), group in grouped.items():
         print(recording, source, 'matched', len(group), '/', len(labels),

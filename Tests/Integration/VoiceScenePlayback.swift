@@ -17,6 +17,7 @@ struct VoiceScenePlayback {
     static func main() async throws {
         guard let raw = ProcessInfo.processInfo.environment["SUBTITLE_TEST_VOICE_SCENES"],
               let language = AppLanguage(rawValue: raw) else { return }
+        defer { fflush(stdout) }
         print("\(raw) voice scene process \(ProcessInfo.processInfo.processIdentifier)")
         _ = NSApplication.shared
         let files = FileManager.default
@@ -62,6 +63,12 @@ struct VoiceScenePlayback {
         reader.prioritizeCast = true
         reader.setVolume(0)
         reader.setBackgroundVolume(0.5)
+        if let path = ProcessInfo.processInfo.environment["SUBTITLE_TEST_STORY"] {
+            guard language == .russian else { throw Failure("The Mandy and Jason scene uses Russian subtitles") }
+            try await replayStory(path, reader: reader, voice: voice, worker: worker)
+            guard launches() == 1 else { throw Failure("Expected one Silero launch across both passes") }
+            return
+        }
         let labels = ["jason": language.text("Jason", "Джейсон"), "lucia": language.text("Lucia", "Лусия"),
                       "background": language.text("Vendor", "Продавец")]
         func speaker(_ role: String) -> SubtitleSpeaker {
@@ -90,7 +97,7 @@ struct VoiceScenePlayback {
             let start = ContinuousClock.now
             let from = completed.count
             for cue in lines {
-                try await Task.sleep(until: start.advanced(by: .seconds(cue.at)), clock: .continuous)
+                try await Task.sleep(until: start.advanced(by: .seconds(cue.at)), tolerance: .milliseconds(1), clock: .continuous)
                 reader.receive(try frame(cue), at: ProcessInfo.processInfo.systemUptime)
                 if critical { voice.confirmCriticalPressure() }
             }
@@ -155,5 +162,73 @@ struct VoiceScenePlayback {
             throw Failure("Critical replay of cached audio launched Silero")
         }
         print("\(raw): validated 23 PCM files, filled \(rendered) missing files. All 23 cached lines also played individually under critical pressure, with no worker launch.")
+    }
+
+    /// Feed the same confirmed OCR events to a warm worker and to its saved audio.
+    /// The source video, frames and transcript stay outside the repository.
+    private static func replayStory(_ path: String, reader: Reader, voice: SubtitleVoice, worker: VoiceProcess) async throws {
+        struct Frame: Decodable {
+            struct Event: Decodable { let name, text: String }
+            let t, ready: Double
+            let events: [Event]
+        }
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let frames = try data.split(separator: 10).map { try JSONDecoder().decode(Frame.self, from: $0) }
+        let extended = ProcessInfo.processInfo.environment["SUBTITLE_TEST_LONG_STORY"] == "1"
+        let cast: [String: SubtitleSpeaker] = ["Джейсон": .aidar, "Мэнди": .kseniya, "Берт": .eugene]
+        // The shorter fixture is embedded in the longer exchange. Check speakers
+        // independently of the OCR output without storing the video or transcript.
+        let short = "МДМДМДМММДМ"
+        let expected = extended ? "ДМДМДДДМД" + short + "ДМДМДМББ" : short
+        for (name, speaker) in cast {
+            let id = try reader.ensureDialogueCharacter(named: name, language: .russian, profileID: reader.activeGame.id)
+            reader.assignCharacterVoice(speaker, id: id)
+            reader.setCharacterPlayback(.foreground, id: id)
+        }
+        let cues = try frames.filter { !$0.events.isEmpty }.map { frame -> (Frame, SubtitleLine) in
+            guard frame.events.count == 1, let event = frame.events.first, cast[event.name] != nil,
+                  frame.t >= 0, frame.ready >= frame.t, frame.ready < (extended ? 90 : 30),
+                  let line = CharacterDialogue.parse(event.name + ": " + event.text.replacingOccurrences(of: "\n", with: " ")),
+                  reader.characters.isPriorityReply(line) else { throw Failure("Unexpected story event at \(frame.t)") }
+            return (frame, line)
+        }
+        guard String(cues.compactMap({ $0.0.events.first?.name.first })) == expected else {
+            throw Failure("Expected \(expected.count) story lines in speaker order, got \(cues.count)")
+        }
+        var completed = [String]()
+        let subscription = reader.$queue.sink { queue in
+            if let text = queue.lastCompleted?.text, text != completed.last { completed.append(text) }
+        }
+        defer { subscription.cancel() }
+        voice.prewarm(.silero)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(40))
+        while !worker.isReady {
+            guard ContinuousClock.now < deadline else { throw Failure("Silero did not warm up") }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        for cached in [false, true] {
+            if cached {
+                voice.handleMemoryPressure(.critical)
+                voice.confirmCriticalPressure()
+                guard !worker.isReady else { throw Failure("Worker did not unload") }
+            }
+            let offset = completed.count
+            let start = ProcessInfo.processInfo.systemUptime
+            let epoch = ContinuousClock.now
+            var latest = 0.0
+            for (frame, line) in cues {
+                try await Task.sleep(until: epoch.advanced(by: .seconds(frame.ready)), tolerance: .milliseconds(1), clock: .continuous)
+                latest = max(latest, ProcessInfo.processInfo.systemUptime - start - frame.ready)
+                reader.receive(SubtitleFrame(hasDialogue: true, subtitles: [line]), at: start + frame.t)
+                if cached { voice.confirmCriticalPressure() }
+            }
+            while voice.isSpeaking || reader.queue.hasPending {
+                guard epoch.duration(to: .now) < .seconds((cues.last?.0.ready ?? 0) + 30) else { throw Failure("Story did not drain") }
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            let heard = Array(completed.dropFirst(offset))
+            print("Story cached=\(cached) completed=\(heard.count)/\(cues.count) max delivery delay=\(latest * 1000) ms")
+            guard heard == cues.map({ $0.1.text }) else { throw Failure("Story playback differs from the confirmed lines") }
+        }
     }
 }

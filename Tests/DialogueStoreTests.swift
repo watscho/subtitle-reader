@@ -175,6 +175,24 @@ struct DialogueStoreTests {
         try expect(other.correctedText("Подожди–скоро приду...", language: .russian) == "Подожди–скоро приду...", "ambiguous typography preserves OCR")
         try expect(other.correctedText("Хорошо.*", language: .russian) == "Хорошо.*", "verbatim imported reading survives alternate typography")
 
+        let raceCaption = "Джей и Бриттни... Мы едем на позицию с видом на трассу. Вломитесь оттуда."
+        let raceOCR = "Джей и Бриттни..\nМы едем на позицию с видом на трассу. Вломитесь оттуда."
+        try write("text\n" + raceCaption + "\nДержись в районе 20… Там ждут.")
+        _ = try other.importTSV(url: tsv, source: "short ellipsis", mapping: russianMapping)
+        try expect(other.correctedText(raceOCR, language: .russian) == raceCaption,
+                   "a dropped ellipsis dot and line break match the imported caption")
+        try expect(other.correctedText("Держись в районе 20.. Там ждут.", language: .russian) == "Держись в районе 20.. Там ждут.",
+                   "a dot following a number stays as read")
+        try write("text\nДжей и Бриттни… Мы едем на позицию с видом на трассу. Вломитесь оттуда.")
+        _ = try other.importTSV(url: tsv, source: "ellipsis alternative", mapping: russianMapping)
+        try expect(other.correctedText(raceOCR, language: .russian) == raceOCR,
+                   "two imported spellings veto the correction")
+        let literalRaceCaption = raceCaption.replacingOccurrences(of: "...", with: "..")
+        try write("text\n" + literalRaceCaption)
+        _ = try other.importTSV(url: tsv, source: "literal ellipsis", mapping: russianMapping)
+        try expect(other.correctedText(raceOCR, language: .russian) == literalRaceCaption,
+                   "the exact imported two-dot wording wins")
+
         try write("text\nОх, неудача.\nОх, неудача.\nОх, да!\nВерсия 1,5.\nШаг 1, 2 выполнен.\nОй, стой, погоди!")
         _ = try other.importTSV(url: tsv, source: "punctuation", mapping: russianMapping)
         try expect(other.correctedText("Ох. неудача.", language: .russian) == "Ох, неудача.",

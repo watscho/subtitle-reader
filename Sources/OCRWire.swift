@@ -13,6 +13,7 @@ struct OCRRow: Codable {
 
 struct OCRReply: Codable {
     var rows: [OCRRow] = []
+    var visionMS: Int?
     var error: String?
     var unsupportedLanguages: Bool = false
 }

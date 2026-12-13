@@ -20,7 +20,7 @@ def compare(annotation_file, scene, observations, history):
         seen = set()
         duplicates = extras = wrong_speaker = harmful = helpful = unchanged_error = 0
         for frame in frames:
-            index = round(frame["t"] * 5)
+            index = round(frame["t"] * frame.get("fps", 5))
             visible = [i for i, row in enumerate(labels) if int(row["first"]) <= index < int(row["end"])]
             for event in frame["events"]:
                 if key == "baseline" and frame["objective"] and event["text"] == frame["objective"]:

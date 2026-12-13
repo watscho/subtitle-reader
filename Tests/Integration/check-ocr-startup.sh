@@ -18,3 +18,9 @@ chmod +x "$dir/ReaderOCR"
 "$dir/OCRRecoveryTests" --blocked-preparation --cancel
 rmdir "$dir/first-call"
 "$dir/OCRRecoveryTests" --blocked-preparation
+cat > "$dir/ReaderOCR" <<'WORKER'
+#!/bin/bash
+cd "$(dirname "$0")"
+exec ./OCRRecoveryTests --vision-error-worker
+WORKER
+"$dir/OCRRecoveryTests" --vision-errors

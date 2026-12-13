@@ -6,6 +6,7 @@ import Foundation
 struct DialogueReplay {
     struct Frame: Decodable {
         let t: Double
+        let fps: Double?
         let match: String
         let confidence: Float
         let objective: String
@@ -58,7 +59,7 @@ struct DialogueReplay {
                 return ["text": event.finalText, "raw": event.rawText, "name": owner ?? "",
                  "owner": event.characterID ?? ""]
             }
-            let row: [String: Any] = ["t": observation.t, "ms": observation.ms,
+            let row: [String: Any] = ["t": observation.t, "fps": observation.fps ?? 5, "ms": observation.ms,
                                       "ready": observation.ready ?? observation.t + observation.ms / 1000,
                                       "events": events, "match": observation.match,
                                       "objective": observation.objective]

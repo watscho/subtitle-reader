@@ -3,7 +3,7 @@ import Foundation
 
 @main
 struct RemotePlayFramesTests {
-    static func sample(text: Bool) -> RemotePlaySample {
+    static func crop(text: Bool, extraRow: Bool = false) -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         precondition(CVPixelBufferCreate(nil, 256, 64, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
         let pixels = buffer!
@@ -12,16 +12,62 @@ struct RemotePlayFramesTests {
         for y in 0..<64 {
             for x in 0..<256 {
                 let p = bytes.advanced(by: y * CVPixelBufferGetBytesPerRow(pixels) + x * 4)
-                let value: UInt8 = text && (24..<36).contains(y) && x % 8 < 3 ? 140 : 20
+                let mark = extraRow && (49..<55).contains(y) && (8..<11).contains(x)
+                let value: UInt8 = mark || (text && (24..<36).contains(y) && x % 8 < 3) ? 140 : 20
                 p[0] = value; p[1] = value; p[2] = value; p[3] = 255
             }
         }
         CVPixelBufferUnlockBaseAddress(pixels, [])
-        return RemotePlaySample(pixels: pixels)!
+        return pixels
+    }
+
+    static func checkStableCaption() {
+        let image = crop(text: true)
+        let reading = SubtitleRecognition(line: SubtitleLine(text: "Jason: Wait!")!, confidence: 1)
+        var history = RemotePlayFrames()
+        func begin(_ time: Double) {
+            precondition(history.begin(sample: RemotePlaySample(pixels: image)!, at: time,
+                                       size: CGSize(width: 256, height: 64)))
+        }
+        begin(0)
+        history.finish(reading, signedPixels: image)
+        begin(0.125)
+        precondition(history.reuseStableReading(in: image) == nil, "Confirmation requires independent readings")
+        history.finish(reading, signedPixels: image)
+        begin(0.25)
+        precondition(history.reuseStableReading(in: image) == nil, "Language changes require three fresh readings")
+        history.finish(reading, signedPixels: image)
+        let stable = history
+        begin(0.375)
+        precondition(history.reuseStableReading(in: image)?.line == reading.line)
+        begin(0.5)
+        precondition(history.reuseStableReading(in: image)?.line == reading.line)
+        begin(0.625)
+        precondition(history.reuseStableReading(in: image) == nil, "Recheck even a stationary caption")
+        for changed in [crop(text: false), crop(text: true, extraRow: true)] {
+            history = stable
+            begin(0.375)
+            precondition(history.reuseStableReading(in: changed) == nil)
+        }
+        for time in [0.52, 1.0] {
+            history = stable
+            begin(time)
+            precondition(history.reuseStableReading(in: image) == nil)
+        }
+        for unsafe in [SubtitleRecognition(line: reading.line, confidence: 0.5),
+                       SubtitleRecognition(line: reading.line, confidence: 1, highlightedObjective: "Go!"),
+                       SubtitleRecognition(line: SubtitleLine(text: "Mandy: Wait!")!, confidence: 1)] {
+            history = stable
+            begin(0.375)
+            history.finish(unsafe, signedPixels: image)
+            begin(0.5)
+            precondition(history.reuseStableReading(in: image) == nil)
+        }
     }
 
     static func main() {
-        let blank = sample(text: false), text = sample(text: true)
+        checkStableCaption()
+        let blank = RemotePlaySample(pixels: crop(text: false))!, text = RemotePlaySample(pixels: crop(text: true))!
         precondition(!blank.hasTextEdges && text.hasTextEdges)
         precondition(text.resembles(text) && !text.resembles(blank))
         var state = RemotePlayFrames()

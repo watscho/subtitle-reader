@@ -30,17 +30,22 @@ if len(re.findall(rf"^{lang} (normal live|critical cache) ", run, re.M)) != 6:
 for scene in dict.fromkeys(c["scene"] for c in cues):
     phases.extend(("critical individual", i, c) for i, c in enumerate((c for c in cues if c["scene"] == scene), 1))
 events = []
+expired = 0
 for line in args.log.read_text().splitlines():
     entry = json.loads(line)
     if (entry.get("processID") == int(pid) and entry.get("category") == "SpeechTiming"
             and entry.get("subsystem") == "local.subtitlesreader.reader"):
-        events.append(entry)
+        fields = dict(pair.split("=", 1) for pair in entry["eventMessage"].split() if "=" in pair)
+        if fields.get("event") == "expired_game_dialogue":
+            expired += int(fields["count"])
+        elif "voice" in fields and "first_pcm_ms" in fields:
+            events.append(entry)
 events.sort(key=lambda event: event["machTimestamp"])
 if len(events) != len(phases):
     raise ValueError(f"Expected {len(phases)} first-buffer events, found {len(events)}")
 rows = []
 for (phase, index, cue), event in zip(phases, events):
-    fields = dict(pair.split("=") for pair in event["eventMessage"].split())
+    fields = dict(pair.split("=", 1) for pair in event["eventMessage"].split() if "=" in pair)
     voice = fields.pop("voice")
     expected = ("aidar" if cue["role"] == "jason" else "kseniya") if lang == "ru" else (
         "en_1" if cue["role"] == "jason" else "en_0")
@@ -48,7 +53,8 @@ for (phase, index, cue), event in zip(phases, events):
         raise ValueError(f"Unexpected voice {voice} for {phase} {cue['scene']} {index}")
     stages = {k: int(fields[k]) for k in ("capture_ms", "queue_ms", "first_pcm_ms", "schedule_ms")}
     rows.append(dict(phase=phase, scene=cue["scene"], row=index, role=cue["role"], text=cue[lang],
-                     voice=voice, **stages, arrival_to_first_scheduled_ms=sum(stages.values())))
+                     voice=voice, route=fields.get("route"), occurrence_id=fields.get("occurrence"),
+                     **stages, arrival_to_first_scheduled_ms=sum(stages.values())))
 summary = []
 for phase in dict.fromkeys(r["phase"] for r in rows):
     for scene in ["all", "station", "junction", "market"]:
@@ -58,7 +64,7 @@ for phase in dict.fromkeys(r["phase"] for r in rows):
             continue
         summary.append(dict(phase=phase, scene=scene, n=len(times), median_ms=statistics.median(times),
                             p95_ms=times[math.ceil(0.95 * len(times)) - 1], max_ms=times[-1]))
-args.output.write_text(json.dumps(dict(language=lang, rows=rows, summary=summary), ensure_ascii=False, indent=2) + "\n")
+args.output.write_text(json.dumps(dict(language=lang, rows=rows, summary=summary, expired=expired), ensure_ascii=False, indent=2) + "\n")
 for s in summary:
     if s["scene"] == "all":
         print(lang, s)

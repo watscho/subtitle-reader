@@ -1,4 +1,4 @@
-"""Score a 5 Hz recording replay against visible caption intervals and character labels."""
+"""Score a recording replay against visible caption intervals and character labels."""
 import argparse
 import csv
 import json
@@ -49,7 +49,8 @@ def score(scene, replay, annotations):
     char_errors = total_chars = raw_edits = raw_chars = 0
     blank_count = blank_events = 0
     for frame in data:
-        i = round(frame['t'] * 5)
+        fps = frame.get('fps', 5)
+        i = round(frame['t'] * fps)
         active = [k for k, r in enumerate(labels) if int(r['first']) <= i < int(r['end'])]
         # Objectives appear beneath the dialogue, including when a second speaker is visible.
         expected = [labels[k] for k in sorted(active, key=lambda k: labels[k]['kind'] == 'objective')]
@@ -68,7 +69,7 @@ def score(scene, replay, annotations):
                 repeats.append(event['text'])
             else:
                 label = labels[k]
-                detected[k] = (frame.get('ready', frame['t'] + frame['ms'] / 1000) - int(label['first']) / 5) * 1000
+                detected[k] = (frame.get('ready', frame['t'] + frame['ms'] / 1000) - int(label['first']) / fps) * 1000
                 if norm(event['name']) != norm(label['name']):
                     bad_names.append(event['name'])
                 char_errors += distance(spoken, norm(label['text']))

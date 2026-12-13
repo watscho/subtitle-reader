@@ -33,7 +33,7 @@ SUBTITLE_TEST_VOICE_SCENES=en bash Tests/Integration/check-dialogue-library.sh |
 
 Each run prints the one-based fixture rows the player finished for each scene. It fills any missing recordings, applies critical pressure through the app's handler and replays the same timed arrivals. It then plays all 23 cached lines separately to check completion and duration without queue omissions. The launcher counts worker starts throughout. The test neither captures the screen nor induces system memory pressure.
 
-To measure time from a recognized frame's arrival to the first scheduled player buffer, collect the app's timing events soon after the two successful runs. The parser matches the process ID, completed rows and voices. It writes a row for every scheduled line, the median and the nearest-rank P95. Totals sum the app’s four integer-millisecond measurements and can undercount elapsed time by less than four milliseconds. The measurement ends at scheduling and excludes the audio device's output latency.
+To measure time from a recognized frame's arrival to the first scheduled player buffer, collect the app's timing events soon after the two successful runs. The parser matches the process ID, completed rows and voices. It writes a row for every scheduled line, the median and the nearest-rank P95. Expired lines have a separate count. Build 110 records the resolved source (`library`, `cache` or `synthesis`) and a dialogue occurrence ID. In older logs, `synthesis` can include natural cache hits. Totals sum the app’s four integer-millisecond measurements and can undercount elapsed time by less than four milliseconds. The measurement ends at scheduling and excludes the audio device's output latency.
 
 ```sh
 /usr/bin/log show --last 1h --info --style ndjson \
