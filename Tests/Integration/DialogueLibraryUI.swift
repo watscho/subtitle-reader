@@ -21,11 +21,11 @@ private struct ImportFixture: View {
 @main
 @MainActor
 struct DialogueLibraryUICheck {
-    private static let appAX = AXUIElementCreateApplication(getpid())
-
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        // Keep the test window active while querying its accessibility controls.
+        NSApp.activate(ignoringOtherApps: true)
         Task {
             do {
                 for ui in AppLanguage.allCases { try await check(ui) }
@@ -1287,7 +1287,8 @@ for raw in sys.stdin:
             guard depth < 22 else { return [] }
             return [parent] + (attribute(parent, "AXChildren") as? [AXUIElement] ?? []).flatMap { children($0, depth + 1) }
         }
-        let all = (attribute(appAX, "AXWindows") as? [AXUIElement] ?? []).flatMap { children($0, 0) }
+        let all = (attribute(AXUIElementCreateApplication(getpid()), "AXWindows") as? [AXUIElement] ?? [])
+            .flatMap { children($0, 0) }
         if let sheet = all.last(where: { attribute($0, "AXRole") as? String == "AXSheet" }) {
             return children(sheet, 0)
         }

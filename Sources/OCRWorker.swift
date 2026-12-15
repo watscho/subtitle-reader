@@ -27,11 +27,44 @@ final class OCRWorker: @unchecked Sendable {
         }
     }
 
+    // A preview hands off only a fully idle, initialized child. The old
+    // owner is permanently closed, so late frames and its deinit cannot
+    // write to or terminate the new capture's process.
+    func takeWarmWorker() -> OCRWorker? {
+        lock.withLock {
+            guard !closed, active == nil, let child, child.warm, child.process.isRunning else { return nil }
+            let next = OCRWorker()
+            next.child = child
+            self.child = nil
+            closed = true
+            return next
+        }
+    }
+
     // Under lock. Process identities are never shared with another capture.
     private func discardChild() {
         if let child, child.process.isRunning { kill(child.process.processIdentifier, SIGKILL) }
         child = nil
         active = nil
+    }
+
+    private static func isSuspended(_ pid: Int32) -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size && info.pbi_status == SSTOP
+    }
+
+    // A cold Vision compiler can spend a few CPU seconds in the helper and
+    // then wait for the Neural Engine service. Don't restart that work just
+    // because the helper is sleeping when the startup timer fires.
+    private static func hasStartupWork(_ pid: Int32) -> Bool {
+        var info = proc_taskinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return true }
+        var scale = mach_timebase_info_data_t()
+        guard mach_timebase_info(&scale) == KERN_SUCCESS else { return true }
+        let ticks = info.pti_total_user + info.pti_total_system
+        return Double(ticks) * Double(scale.numer) / Double(scale.denom) >= 100_000_000
     }
 
     func perform(_ pixels: CVPixelBuffer, mirrored: Bool = false, language: AppLanguage? = nil,
@@ -61,29 +94,38 @@ final class OCRWorker: @unchecked Sendable {
             sendingFirstFrame = !child!.warm
             return child!
         }
-        // A blocked pipe means the helper hasn't consumed the first crop. Once it
-        // has, allow Vision to finish compiling models even on a cold system.
-        let seconds = current.warm ? 5 : 60
+        let milliseconds = current.warm ? 1500 : 60_000
         let queue = DispatchQueue.global(qos: .userInitiated)
-        if !current.warm {
-            queue.asyncAfter(deadline: .now() + .seconds(8)) { [weak self] in
+        // Model compilation can genuinely take tens of seconds. Poll only
+        // during initialization, never for a warmed or idle helper.
+        let startup: DispatchSourceTimer? = current.warm ? nil : DispatchSource.makeTimerSource(queue: queue)
+        if let startup {
+            let checkProgress = DispatchTime.now() + .seconds(4)
+            startup.schedule(deadline: .now() + .seconds(1), repeating: .seconds(1))
+            startup.setEventHandler { [weak self] in
                 guard let self else { return }
                 self.lock.withLock {
-                    guard self.active == id, self.sendingFirstFrame else { return }
-                    Self.log.error("OCR worker failed to read its first frame within 8 s.")
-                    self.discardChild()
+                    guard self.active == id, let child = self.child else { return }
+                    let pid = child.process.processIdentifier
+                    if Self.isSuspended(pid) || (DispatchTime.now() >= checkProgress &&
+                        (self.sendingFirstFrame || !Self.hasStartupWork(pid))) {
+                        Self.log.error("OCR worker suspended or made no startup progress. Replacing it.")
+                        self.discardChild()
+                    }
                 }
             }
+            startup.resume()
         }
+        defer { startup?.cancel() }
         let deadline = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.lock.withLock {
                 guard self.active == id else { return }
-                Self.log.error("Vision exceeded its \(seconds, privacy: .public) s deadline. Replacing OCR worker.")
+                Self.log.error("Vision exceeded its \(milliseconds, privacy: .public) ms deadline. Replacing OCR worker.")
                 self.discardChild()
             }
         }
-        queue.asyncAfter(deadline: .now() + .seconds(seconds), execute: deadline)
+        queue.asyncAfter(deadline: .now() + .milliseconds(milliseconds), execute: deadline)
         defer { deadline.cancel() }
         func exchange() throws -> OCRReply {
             let flags: UInt32 = (language == nil ? 0 : (language == .english ? 2 : 4)) + (mirrored ? 1 : 0)

@@ -69,8 +69,23 @@ struct SubtitleQueueTests {
         var game = SubtitleQueue(mode: .game)
         var pace = SubtitlePace()
         game.append(line, at: now)
+        precondition(game.nextForPreparation?.subtitle == line)
+        let measured = game.pacingWork(at: now, base: 1, backgroundRole: nil, nextDuration: 1.8)
+        expectNear(measured.duration, 1.8)
+        precondition(game.count == 1 && game.pendingSeconds < measured.duration)
         pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now)
         expectNear(pace.speed(base: 1), 1)
+        var overlapping = SubtitlePace()
+        overlapping.advance(remainingSeconds: 0.7, queue: game, base: 1, elapsed: 0.1, at: now)
+        precondition(overlapping.speed(base: 1) > 1)
+        // The single waiting reply in a two-line caption must benefit from
+        // acceleration before most of the first recording has already played.
+        var urgent = SubtitlePace()
+        urgent.advance(remainingSeconds: 2, queue: game, base: 1.12, elapsed: 0.05, at: now)
+        expectNear(urgent.speed(base: 1.12), 2)
+        for _ in 0..<3 { urgent.advance(remainingSeconds: 1.8, queue: game, base: 1.12, elapsed: 0.05, at: now) }
+        expectNear(urgent.speed(base: 1.12), 2)
+        expectNear(urgent.speed(base: 1.5), 2)
         game.clearPending()
         game.append(line, at: now - 1.8)
         pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now, backgroundRole: { _ in true })
@@ -137,8 +152,13 @@ struct SubtitleQueueTests {
         var pace = SubtitlePace()
         pace.advance(remainingSeconds: 2, queue: game, base: 1, elapsed: 0.1, backgroundRole: { _ in true })
         expectNear(pace.speed(base: 1), 1)
+        precondition(!pace.replyWaiting)
         for _ in 0..<4 { pace.advance(remainingSeconds: 2, queue: game, base: 1, elapsed: 0.1) }
-        expectNear(pace.speed(base: 1), 1.5)
+        precondition(pace.replyWaiting)
+        var clearing = pace
+        clearing.advance(remainingSeconds: 2, queue: SubtitleQueue(mode: .game), base: 1, elapsed: 0.05)
+        precondition(clearing.boost > 0 && !clearing.replyWaiting)
+        expectNear(pace.speed(base: 1), 1.80)
         expectNear(pace.speed(base: 1.5), 2)
         let background = SubtitleLine(text: "Over here!")!
         game.append(background, at: 0)
@@ -146,12 +166,12 @@ struct SubtitleQueueTests {
             pace.advance(remainingSeconds: 2, queue: game, base: 1.12, elapsed: 0.1, at: 1,
                          backgroundRole: { $0 == background })
         }
-        expectNear(pace.speed(base: 1.12), 1.68)
+        expectNear(pace.speed(base: 1.12), 2)
         for _ in 0..<4 { pace.advance(remainingSeconds: 2, queue: game, base: 1.12, elapsed: 0.1, at: 1) }
-        expectNear(pace.speed(base: 1.12), 1.96)
+        expectNear(pace.speed(base: 1.12), 2)
         expectNear(pace.speed(base: 1.5), 2)
         game.clearPending()
-        for _ in 0..<26 { pace.advance(remainingSeconds: 2, queue: game, base: 1, elapsed: 0.1) }
+        for _ in 0..<27 { pace.advance(remainingSeconds: 2, queue: game, base: 1, elapsed: 0.1) }
         expectNear(pace.speed(base: 1), 1)
 
         // Exercise both priority removal and silence expiry with a nonzero slice index.

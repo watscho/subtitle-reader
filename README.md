@@ -145,8 +145,8 @@ To free up space, hover over an installed pack and click **×**. To import your 
 | **Prioritize character dialogue** | Enabled by default for GTA VI. During a backlog, the reader finishes the current line and can skip waiting chatter to make time for GTA cast members or characters explicitly set to Foreground. You can turn this off in **Characters…**. |
 | **Game mode** | Dialogue still waiting three seconds after recognition is skipped and stays in history. Current playback finishes normally. After two seconds without visible dialogue, the reader keeps only the newest waiting line within the three-second limit. Highlighted objectives and manual repeats keep their place. |
 | **Movie mode** | Reads all recognized lines in order, including after a scene ends. |
-| **Playback speed** | Qwen and VoiceDesign share a Game-mode setting starting at 1.25×. VoxCPM2 starts at 1.15× relative to its tuned voice tempo, and Fish S2 Pro starts at 1.00×. The app saves these settings separately. The standard setting allows up to 50% extra speed during overlaps and up to 75% when several replies risk starting late. The limit is 2×. |
-| **Dialogue delivery** | Game mode shortens silence in Qwen and VoiceDesign audio. Russian VoiceDesign uses recent subtitle context to choose the delivery and includes pronunciation fixes for common words. The Russian female VoxCPM2 voice uses a warm conversational delivery with clearer articulation. |
+| **Playback speed** | Qwen and VoiceDesign share a Game-mode setting starting at 1.25×. VoxCPM2 starts at 1.15× relative to its tuned voice tempo, and Fish S2 Pro starts at 1.00×. The app saves these settings separately. In Game mode the standard speed control can accelerate speech by up to 80% when the next reply risks waiting a second or longer. The limit is 2×. |
+| **Dialogue delivery** | Game mode shortens long pauses during automatic Silero playback and leaves saved recordings intact. It also shortens silence in Qwen and VoiceDesign audio. Russian VoiceDesign uses recent subtitle context to choose the delivery and includes pronunciation fixes for common words. The Russian female VoxCPM2 voice uses a warm conversational delivery with clearer articulation. |
 | **Instant repeat** | Press **Control + Shift + R** to replay the last completed subtitle. |
 
 Choose **Game** or **Movie** in the main window, even while reading. The app remembers the choice per profile. Hover over or click **ⓘ** for an explanation of both modes. Click the reset arrow by any slider to restore its default.
@@ -157,7 +157,7 @@ To diagnose a delayed line on your Mac, run the following command while reading.
 log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND category == "SpeechTiming"'
 ```
 
-**PS Remote Play OCR** samples the selected window at 8 Hz during reading. See the [Game mode guide](docs/game-mode.md) for the GTA VI L2 box and the [gameplay replay results](docs/research/performance-build112.md) for recognition and playback timings.
+**PS Remote Play OCR** samples the selected window at 8 Hz during reading. It can keep up to two additional subtitle crops during slowdowns to catch brief replies. See the [Game mode guide](docs/game-mode.md) for the GTA VI L2 box and the [gameplay replay results](docs/research/performance-build123.md) for recognition and playback timings.
 
 ### Move a voiced profile to another Mac
 

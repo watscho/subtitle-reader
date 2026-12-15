@@ -51,6 +51,12 @@ final class RegionPreviewCoordinator {
         return task
     }
 
+    func finishForCapture() -> SubtitleCapture.PreparedRecognition? {
+        let prepared = (active as? ScreenRegionPreview)?.finishRecognition()
+        stop()
+        return prepared
+    }
+
     func stop() {
         request = nil
         starting?.cancel()
@@ -67,10 +73,12 @@ final class ScreenRegionPreview: RegionPreviewStream {
     private let capture: SubtitleCapture
 
     init(source: CaptureSource, game: GameProfile, detectSpeakers: Bool, characters: CharacterLibrary,
+         prepared: SubtitleCapture.PreparedRecognition? = nil,
          deliver: @escaping RegionPreviewCoordinator.Delivery) throws {
         capture = try SubtitleCapture(windowRegion: source.windowRegion, detectSpeakers: detectSpeakers,
                                       characterProfile: characters.profile, characterAliases: characters.speakerAliases(),
                                       remotePlay: game.remotePlay, speakerRule: game.rule, recognitionPreset: game.recognitionPreset,
+                                      preparedRecognition: prepared,
                                       onFrame: { _, _ in }, onFailure: { message in
             Task { @MainActor in deliver(.failure(message)) }
         }, onPreview: { text in
@@ -81,5 +89,6 @@ final class ScreenRegionPreview: RegionPreviewStream {
     }
 
     func start() async throws { try await stream.startCapture() }
+    func finishRecognition() -> SubtitleCapture.PreparedRecognition? { capture.finishPreview() }
     func stop() async { capture.stopRecognition(); try? await stream.stopCapture() }
 }

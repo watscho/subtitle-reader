@@ -109,14 +109,17 @@ struct SubtitleGate {
             return latest.hasSuffix(suffix) || initial.hasSuffix(suffix)
         }
 
-        // Only the observed GTA OCR variant is interchangeable while this text is continuously visible.
-        func isLuciaLabelVariant(_ candidate: Candidate) -> Bool {
+        // Only observed GTA misreadings qualify, and only during continuous
+        // display of identical dialogue. Never merge names by edit distance.
+        func isLabelVariant(_ candidate: Candidate, remotePlay: Bool) -> Bool {
             guard missedFrames == 0, candidate.line.language == .russian, language == .russian,
                   !candidate.isObjective, candidate.key == latest,
                   let before = detectedLabel, let after = candidate.line.detectedSpeakerLabel, before != after else { return false }
-            let oldName = before.lowercased()
-            let newName = after.lowercased()
-            return (oldName == "лусил" && newName == "лусия") || (oldName == "лусия" && newName == "лусил")
+            switch (before.lowercased(), after.lowercased()) {
+            case ("лусил", "лусия"), ("лусия", "лусил"): return true
+            case ("кол", "кэл"), ("кэл", "кол"): return remotePlay
+            default: return false
+            }
         }
     }
 
@@ -179,7 +182,7 @@ struct SubtitleGate {
     mutating func readFrame(_ text: String, confidence: Float = 1, isFresh: Bool = true,
                             highlightedObjective: String? = nil, detectSpeakers: Bool = false,
                             speakerRule: SpeakerRule = SpeakerRule(), remotePlay: Bool = false,
-                            readNPCName: (() -> String?)? = nil) -> SubtitleFrame {
+                            corroborated: Bool = false, readNPCName: (() -> String?)? = nil) -> SubtitleFrame {
         guard isFresh else { return SubtitleFrame(hasDialogue: nil) }
         var objective = highlightedObjective
         if detectSpeakers, objective == nil, let bottom = text.split(whereSeparator: \.isNewline).last {
@@ -201,6 +204,15 @@ struct SubtitleGate {
         lazy var npcName = readNPCName?().map(Self.npcLabel)
         var rows = lines.map { captured -> Candidate in
             var line = captured
+            // In Russian dialogue Vision can alternate between Latin and
+            // Cyrillic glyphs for the same short word. Keep the raw caption.
+            if remotePlay, detectSpeakers, lastLanguage == .russian, line.speakerLabel == nil,
+               !line.isObjective, line.text.hasPrefix("Bce"),
+               line.text.dropFirst(3).allSatisfy({ ".!?…".contains($0) }) {
+                line.originalCaption = line.caption
+                line.text = "Все" + line.text.dropFirst(3)
+                line.language = .russian
+            }
             if let label = line.speakerLabel {
                 line.detectedSpeakerLabel = label
                 line.speakerLabel = speakerLabel(label, language: line.language)
@@ -262,6 +274,13 @@ struct SubtitleGate {
             }
         }
         let hadVisibleRows = !previousRows.isEmpty
+        // When an already spoken row moves up, a matching contrast pass
+        // can confirm just the new reply below it. Never admit two new rows.
+        let addedReply = corroborated && remotePlay && detectSpeakers && rows.count == 2
+            && previousRows.count == 1 && previousRows[0].key == rows[0].key
+            && unsignedBlock?.keys == [rows[0].key]
+            && rows.allSatisfy { $0.speakerKey == nil && !$0.isObjective && $0.line.language == lastLanguage }
+            && spokenRows.contains { $0.missedFrames == 0 && $0.matches(rows[0]) }
         precedingTail = isolatedTail(previousRows)
         previousRows = rows
         let hasDialogue = rows.contains { row in
@@ -269,6 +288,13 @@ struct SubtitleGate {
         }
         let confirmed = rows.filter { row in
             let switchingLanguage = lastLanguage.map { $0 != row.line.language } ?? false
+            if corroborated, remotePlay, detectSpeakers, !switchingLanguage,
+               rows.count == 1 || (addedReply && row.key == rows[1].key),
+               !row.isObjective, row.confidence >= 0.95 {
+                if row.speakerKey != nil && row.key.count >= 3 { return true }
+                if lastLanguage != nil, row.key.count >= 14, !row.line.text.contains("\n"),
+                   row.line.text.split(whereSeparator: \.isWhitespace).count >= 3 { return true }
+            }
             // The candidate carries the best confidence from its consecutive fresh observations.
             let minimumFrames = remotePlay && row.confidence < 0.5 ? 3 : 2
             let requiredFrames = switchingLanguage ? (row.confidence < 0.8 ? 4 : 3) : minimumFrames
@@ -278,7 +304,7 @@ struct SubtitleGate {
         // A confirmed replacement can follow immediately, even without a blank frame.
         // When any spoken row remains visible, keep the others through brief OCR misses.
         func isSpeakerVariant(_ candidate: Candidate, of spoken: SpokenRow) -> Bool {
-            characterProfile == "GTA VI" && hadVisibleRows && spoken.isLuciaLabelVariant(candidate)
+            characterProfile == "GTA VI" && hadVisibleRows && spoken.isLabelVariant(candidate, remotePlay: remotePlay)
                 && rows.lazy.filter { !$0.isObjective && $0.key == candidate.key }.prefix(2).count == 1
         }
         func isOCRFragment(_ candidate: Candidate, of spoken: SpokenRow) -> Bool {
@@ -302,7 +328,9 @@ struct SubtitleGate {
         if rows.count == 1, !confirmed.isEmpty, !spokenRows.contains(where: { $0.missedFrames == 0 }) {
             spokenRows.removeAll()
         } else {
-            spokenRows.removeAll { $0.missedFrames >= 5 }
+            // Keep about a second of fresh misses at both 8 Hz and 5 Hz.
+            let misses = remotePlay && detectSpeakers ? 8 : 5
+            spokenRows.removeAll { $0.missedFrames >= misses }
         }
 
         var newRows: [SubtitleLine] = []
@@ -317,7 +345,8 @@ struct SubtitleGate {
             }
             if let index = spokenRows.firstIndex(where: { isSpeakerVariant(row, of: $0) }) {
                 // A later reading of the erroneous label must not undo a correction.
-                guard row.line.detectedSpeakerLabel?.lowercased() == "лусия" else { continue }
+                let label = row.line.detectedSpeakerLabel?.lowercased()
+                guard label == "лусия" || label == "кэл" else { continue }
                 var correction = row.line
                 correction.occurrenceID = spokenRows[index].occurrenceID
                 correction.isNPCInteraction = spokenRows[index].isNPCInteraction

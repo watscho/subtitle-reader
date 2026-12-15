@@ -8,6 +8,9 @@ struct RegionPreviewLiveCheck {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                           reason: "Test live capture of the fixture window")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
         Task {
             do {
                 for language in AppLanguage.allCases {
@@ -34,6 +37,7 @@ struct RegionPreviewLiveCheck {
             reader.setCaptureOptions(rule: .init(), remotePlay: true)
         }
         let window = NSWindow(contentRect: CGRect(x: 100, y: 150, width: 650, height: 270), styleMask: .borderless, backing: .buffered, defer: false)
+        window.title = suite
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.backgroundColor = .black
@@ -53,15 +57,18 @@ struct RegionPreviewLiveCheck {
         marker.frame = CGRect(x: 10, y: 4, width: 35, height: 22)
         marker.textColor = .white
         window.contentView!.addSubview(marker)
-        let animation = Task { @MainActor in
-            var count = 0
-            while !Task.isCancelled {
-                marker.stringValue = String(count % 100)
-                window.display()
-                count += 1
-                try? await Task.sleep(for: .milliseconds(120))
+        func animate() -> Task<Void, Never> {
+            Task { @MainActor in
+                var count = 0
+                while !Task.isCancelled {
+                    marker.stringValue = String(count % 100)
+                    window.display()
+                    count += 1
+                    try? await Task.sleep(for: .milliseconds(120))
+                }
             }
         }
+        var animation = animate()
         defer { animation.cancel() }
         window.orderFrontRegardless()
         try await Task.sleep(for: .milliseconds(300))
@@ -128,8 +135,25 @@ struct RegionPreviewLiveCheck {
         if stall {
             // Commit the real picker and stall only its live OCR child. The fixture is
             // a separate Reader instance with its own defaults, library and window.
+            func workerPIDs() throws -> [Int32] {
+                let lookup = Process(), ids = Pipe()
+                lookup.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+                lookup.arguments = ["-P", String(getpid()), "-x", "ReaderOCR"]
+                lookup.standardOutput = ids
+                try lookup.run()
+                lookup.waitUntilExit()
+                return String(decoding: ids.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                    .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+            }
+            animation.cancel()
             captionLabels[1].stringValue = "99V"
             window.display()
+            let idle = ContinuousClock.now + .seconds(5)
+            while !labels(selection).contains(empty) && ContinuousClock.now < idle {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard labels(selection).contains(empty) else { throw fail("Preview did not finish the last frame") }
+            let previewPIDs = try workerPIDs()
             reader.setVolume(0)
             if let voice = reader.availableSpeakers(for: language).first(where: { $0.backend == .macos }) {
                 reader.setSpeaker(voice)
@@ -141,6 +165,11 @@ struct RegionPreviewLiveCheck {
             let ready = ContinuousClock.now + .seconds(60)
             while !reader.isRunning && ContinuousClock.now < ready { try await Task.sleep(for: .milliseconds(100)) }
             guard reader.isRunning else { throw fail("Live capture failed to start") }
+            animation = animate()
+            guard previewPIDs.count == 1, try workerPIDs() == previewPIDs else {
+                throw fail("Idle preview worker was replaced on Enter")
+            }
+            print("PASS live capture reused the preview worker", language.rawValue)
             let profileID = reader.activeGame.id
             let store = try reader.dialogueStore(for: profileID)
             let text = language.text("Listen to this.", "Послушай это.")
@@ -158,14 +187,7 @@ struct RegionPreviewLiveCheck {
             try await reader.deleteCachedAudio(replacement, for: phrase, profileID: profileID)
             guard reader.isRunning, try store.tracks(for: phrase).isEmpty else { throw fail("Live track editing failed") }
             print("PASS live import, preview, replacement and deletion", language.rawValue)
-            let lookup = Process(), ids = Pipe()
-            lookup.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-            lookup.arguments = ["-P", String(getpid()), "-x", "ReaderOCR"]
-            lookup.standardOutput = ids
-            try lookup.run()
-            lookup.waitUntilExit()
-            let pids = String(decoding: ids.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                .split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+            let pids = try workerPIDs()
             guard pids.count == 1, kill(pids[0], SIGSTOP) == 0 else {
                 throw fail("Live recognition has no isolated worker to restart when Vision blocks")
             }
@@ -182,6 +204,15 @@ struct RegionPreviewLiveCheck {
                 throw fail("Capture or playback did not recover from stalled OCR: \(reader.subtitle), \(reader.status)")
             }
             print("PASS stalled OCR worker replaced, next live subtitle played", language.rawValue)
+            for menu in ["R1", language.text("BLUE R1", "КРАСН R1")] {
+                captionLabels[1].stringValue = menu
+                window.display()
+                try await Task.sleep(for: .milliseconds(800))
+                guard reader.isRunning, !reader.subtitle.contains("R1") else {
+                    throw fail("Menu entered dialogue: \(reader.subtitle)")
+                }
+            }
+            print("PASS controller menu excluded", language.rawValue)
             // Keep the same crop and font. A changed name or short answer must
             // break the stable reading even while the window is still animated.
             let replies = language == .english
@@ -198,6 +229,19 @@ struct RegionPreviewLiveCheck {
                 try await Task.sleep(for: .milliseconds(550))
             }
             print("PASS stable caption, speaker change and short reply", language.rawValue)
+            reader.stop(prepareForNextStart: false)
+            let restart = language.text("The door is open.", "Дверь открыта.")
+            captionLabels[1].stringValue = restart
+            window.display()
+            reader.startSelectedCapture()
+            let restarted = ContinuousClock.now + .seconds(65)
+            while (reader.isBusy || reader.isRunning) && !reader.subtitle.contains(restart) && ContinuousClock.now < restarted {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard reader.isRunning, reader.subtitle.contains(restart), try workerPIDs().count == 1 else {
+                throw fail("Saved Remote Play capture did not restart: \(reader.status), \(reader.subtitle)")
+            }
+            print("PASS cold restart of saved Remote Play capture", language.rawValue)
             return
         }
         selection.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,

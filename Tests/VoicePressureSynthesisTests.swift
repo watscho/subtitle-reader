@@ -205,6 +205,69 @@ for line in sys.stdin:
         engine.preventLiveGeneration()
         try await until("library-only cache hit played") { finishes == beforeLibraryHit + 1 }
         try check(calls() == oldCalls, "Changing mode during the lookup launched live synthesis")
+
+        // A saved line can keep playing after the decoder has handed all its
+        // packets to the player. Hold that turn open while the next one runs.
+        func holdPlayback() async throws {
+            var handedOff = false
+            engine.speak(req("saved"), in: cache, capacity: { true }) { event in
+                if case .finished = event { handedOff = true }
+            }
+            try await until("existing line handed to player") { handedOff }
+        }
+        process.prewarm()
+        try await until("resident Silero") { process.isReady }
+        try await holdPlayback()
+        engine.prepareNext(req("ahead"), in: cache)
+        engine.prepareNext(req("too far"), in: cache)
+        try await until("private spool") { calls().last == "ahead" && !partials().isEmpty }
+        try release("ahead")
+        try await until("ready before dequeue") { engine.nextDuration != nil }
+        try check(engine.nextSampleRate == 24_000, "Lost the prepared reply's sample rate")
+        try check(!published.contains("ahead") && partials().count == 1, "Premature publication")
+        let prior = finishes
+        engine.endLive(keepNext: true)
+        live("ahead", in: cache)
+        try await until("joined completed spool") { finishes == prior + 1 }
+        try check(calls().filter { $0 == "ahead" }.count == 1 && !calls().contains("too far") &&
+                  published.filter { $0 == "ahead" }.count == 1, "Duplicate preparation or publication")
+        try check(engine.nextSampleRate == nil, "A dequeued recording still looks ready")
+
+        try await holdPlayback()
+        engine.prepareNext(req("ahead"), in: cache)
+        try await until("cached reply sample rate") { engine.nextSampleRate == 24_000 }
+        engine.cancelNext()
+        try check(engine.nextDuration == nil && engine.nextSampleRate == nil, "A cancelled reply still looks ready")
+        engine.endLive()
+
+        try await holdPlayback()
+        engine.prepareNext(req("in flight"), in: cache)
+        try await until("in-flight spool") { !partials().isEmpty }
+        engine.endLive(keepNext: true)
+        let beforeJoin = packets
+        live("in flight", in: cache)
+        try await until("joined first packet") { packets == beforeJoin + 1 }
+        try release("in flight")
+        try await until("joined terminal event") { finishes == prior + 2 }
+        try check(calls().filter { $0 == "in flight" }.count == 1, "Restarted a joined request")
+
+        try await holdPlayback()
+        engine.prepareNext(req("corrected"), in: cache)
+        try release("corrected")
+        try await until("private corrected line") { engine.nextDuration != nil }
+        engine.endLive(keepNext: true)
+        live("saved", in: cache)
+        try await until("different line replaced the spool") { finishes == prior + 3 && partials().isEmpty }
+        try check(!published.contains("corrected"), "Wrong voice entered the cache")
+
+        try await holdPlayback()
+        engine.prepareNext(req("pressure"), in: cache)
+        try await until("speculative pressure packet") { !partials().isEmpty }
+        engine.setMemoryPressure(.critical)
+        engine.cancelLiveIfMemoryPressureIsCritical()
+        try await until("speculative spool removed") { partials().isEmpty }
+        engine.endLive()
+        try check(!published.contains("pressure") && failures == 0, "Pressure leaked speculative audio")
         print("Voice pressure tests passed for live cache hits, skipped lines, manual preparation and track regeneration.")
     }
 }

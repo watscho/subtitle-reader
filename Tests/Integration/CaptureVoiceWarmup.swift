@@ -40,6 +40,8 @@ struct CaptureVoiceWarmup {
         let silero = VoiceProcess(.silero, installedModels: nil, developmentRuntime: root, script: script,
                                   scheduleIdleCheck: { _, _ in sileroIdleChecks += 1 })
         let voice = SubtitleVoice(processes: [.voxcpm2: vox, .silero: silero])
+        // Start the two stub workers in the normal state before simulating a warning.
+        voice.handleMemoryPressure(.normal)
         var workspace = GameWorkspace.load(from: defaults)
         var profile = GameProfile(name: "Warmup fixture", rosterKey: "", recognitionPreset: "Generic",
                                   settings: ProfileVoiceSettings(VoiceSettings()), mode: .game, prioritizeCast: false)

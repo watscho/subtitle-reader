@@ -39,6 +39,16 @@ enum SubtitleTextSelector {
     }()
 
     private static let inkCoverage = 0.055...0.72
+    private static let buttonLabel = try! NSRegularExpression(
+        pattern: #"^(?:[\p{Lu}\d-]+\h+)*[\[(]?[LR]\h*[12][\])]?$"#
+    )
+
+    // A menu can run right up to a wrapped dialogue row. Exclude only the
+    // button and its adjacent uppercase label before choosing the text column.
+    static func isButtonLabel(_ text: String) -> Bool {
+        guard text.contains("1") || text.contains("2") else { return false }
+        return buttonLabel.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
 
     static func recognize(from observations: [Observation], frameSize: CGSize,
                           rowSeparator: String = " ", detectSpeakers: Bool = false,
@@ -53,7 +63,20 @@ enum SubtitleTextSelector {
             signedRows[text] = signed
             return signed
         }
+        let buttons = detectSpeakers ? observations.filter { !$0.hasObjectiveHighlight && isButtonLabel($0.text) } : []
         let candidates = observations.filter { line in
+            if !buttons.isEmpty, !line.hasObjectiveHighlight {
+                if buttons.contains(where: { $0.bounds == line.bounds }) { return false }
+                if line.text == line.text.uppercased(), !isSigned(line.text),
+                   buttons.contains(where: { button in
+                       let gap = max(button.bounds.minX - line.bounds.maxX, line.bounds.minX - button.bounds.maxX)
+                       let height = line.bounds.height
+                       guard gap >= -0.001, gap * frameSize.width <= height * frameSize.height * 1.6,
+                             abs(button.bounds.midY - line.bounds.midY) < height * 0.4 else { return false }
+                       return button.bounds.midX > line.bounds.midX
+                           ? line.text.last?.isLetter == true : isWeaponPrompt(button.text + " " + line.text)
+                   }) { return false }
+            }
             let width = line.bounds.width * frameSize.width
             let height = line.bounds.height * frameSize.height
             return height >= minHeight && (width >= height || line.text.filter(\.isLetter).count <= 2)

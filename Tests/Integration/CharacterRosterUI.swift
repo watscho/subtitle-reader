@@ -149,6 +149,16 @@ struct CharacterRosterUICheck {
         window.contentView = NSHostingView(rootView: CharacterSettingsView(reader: reader))
         window.makeKeyAndOrderFront(nil)
         func pause() async throws { try await Task.sleep(for: .milliseconds(250)) }
+        // The accessibility tree can still expose the confirmation sheet
+        // while the underlying roster is animating back into view.
+        func waitForControl(_ name: String) async throws -> AXUIElement {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while ContinuousClock.now < deadline {
+                if let control = find({ $0 == name }) { return control }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw failure("Missing roster control: " + name)
+        }
         func tickBoth() async throws {
             for id in ids.prefix(2) {
                 guard let box = find({ $0 == "character-select-" + id }) else { throw failure("Missing character checkbox") }
@@ -158,7 +168,7 @@ struct CharacterRosterUICheck {
             guard find({ $0 == ui.text("2 selected", "Выбрано 2") }) != nil else { throw failure("Expected two checked characters") }
         }
         func openAction(_ action: String, _ option: String?) async throws {
-            guard let button = find({ $0 == "roster-bulk-actions" }) else { throw failure("Missing Actions menu") }
+            let button = try await waitForControl("roster-bulk-actions")
             let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
                 guard let menu = note.object as? NSMenu else { return }
                 let child = menu.item(withTitle: action)?.submenu
@@ -201,12 +211,14 @@ struct CharacterRosterUICheck {
                     expected = ui.text("Ignore the selected names?", "Игнорировать выбранные имена?")
                 }
                 let label = confirm ? ui.text("Confirm", "Подтвердить") : ui.text("Cancel", "Отмена")
-                guard snapshot() == before, find({ $0 == expected }) != nil, find({ $0.hasPrefix(count) }) != nil,
-                      let button = find({ $0 == label }) else { throw failure("Missing confirmation for " + expected) }
+                let button = try await waitForControl(label)
+                guard snapshot() == before, find({ $0 == expected }) != nil, find({ $0.hasPrefix(count) }) != nil
+                else { throw failure("Missing confirmation for " + expected) }
                 _ = AXUIElementPerformAction(button, "AXPress" as CFString)
                 try await pause()
                 if !confirm {
-                    guard snapshot() == before, find({ $0 == ui.text("2 selected", "Выбрано 2") }) != nil else {
+                    _ = try await waitForControl(ui.text("2 selected", "Выбрано 2"))
+                    guard snapshot() == before else {
                         throw failure("Cancellation changed the selected characters")
                     }
                 }

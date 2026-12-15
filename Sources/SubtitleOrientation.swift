@@ -4,6 +4,7 @@ struct SubtitleRecognition {
     let line: SubtitleLine
     let confidence: Float
     let highlightedObjective: String?
+    var corroborated = false
 
     let bounds: CGRect?
 

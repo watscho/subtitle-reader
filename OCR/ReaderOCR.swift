@@ -1,10 +1,14 @@
 import CoreVideo
 import Foundation
+import OSLog
 import Vision
 
 @main
 enum ReaderOCR {
     static func main() {
+        let startup = Logger(subsystem: "local.subtitlesreader.reader", category: "OCRTiming")
+        let launched = ProcessInfo.processInfo.systemUptime
+        var firstFrame = true
         // EOF handles clean parent exit. Also exit if Vision is stuck when Reader quits.
         let parent = getppid()
         guard parent != 1 else { return }
@@ -25,6 +29,10 @@ enum ReaderOCR {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     try OCRWire.read(input, count: height * stride, into: &pixels)
+                    if firstFrame {
+                        let ms = Int((ProcessInfo.processInfo.systemUptime - launched) * 1000)
+                        startup.info("OCR helper received first crop after \(ms, privacy: .public) ms")
+                    }
                     let language = flags >> 1
                     var reply = OCRReply()
                     do {
@@ -54,6 +62,11 @@ enum ReaderOCR {
                                 UnsafeMutableRawPointer(mutating: raw.baseAddress!), stride, nil, nil, nil, &image) == kCVReturnSuccess,
                                 let image else { throw CocoaError(.fileReadCorruptFile) }
                             let start = ProcessInfo.processInfo.systemUptime
+                            if firstFrame {
+                                let ms = Int((start - launched) * 1000)
+                                startup.info("First Vision request started after \(ms, privacy: .public) ms")
+                                firstFrame = false
+                            }
                             try VNImageRequestHandler(cvPixelBuffer: image,
                                 orientation: flags & 1 == 1 ? .upMirrored : .up).perform([request])
                             reply.visionMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)

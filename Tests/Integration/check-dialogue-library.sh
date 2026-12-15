@@ -23,6 +23,21 @@ for source in "${sources[@]}"; do
     fi
     swiftc "${flags[@]}" -I "$scratch" -L "$scratch" -lReaderCore -Xlinker -rpath -Xlinker "$scratch" \
         "$test" -o "$scratch/$name"
-    "$scratch/$name"
+    if [[ "$name" == RegionPreview ]]; then
+        # Saved window matching needs a bundle ID from ScreenCaptureKit.
+        contents="$scratch/RegionPreview.app/Contents"
+        mkdir -p "$contents/MacOS"
+        cp "$scratch/RegionPreview" "$scratch/ReaderOCR" "$scratch/MacSpeechWorker" "$contents/MacOS/"
+        cat > "$contents/Info.plist" <<'PLIST'
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.reader.RegionPreview</string>
+  <key>CFBundleExecutable</key><string>RegionPreview</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+        "$contents/MacOS/RegionPreview"
+    else
+        "$scratch/$name"
+    fi
     if [[ "$name" == OCRRecoveryTests ]]; then bash Tests/Integration/check-ocr-startup.sh "$scratch"; fi
 done

@@ -52,6 +52,12 @@ for line in sys.stdin:
     (root/('started-' + text)).touch()
     while not (root/('allow-' + text)).exists():
         time.sleep(0.005)
+    if text == 'stream':
+        packet = json.dumps({'id': r['id'], 'pcm': 'AQID' * 8192, 'finished': False})
+        for _ in range(512):
+            print(packet)
+        print(json.dumps({'id': r['id'], 'finished': True}), flush=True)
+        continue
     print(json.dumps({'id': r['id'], 'pcm': 'AQI='}), flush=True)
 """#.write(to: script, atomically: true, encoding: .utf8)
 
@@ -169,6 +175,28 @@ for line in sys.stdin:
         precondition(silero.isGenerating && failed == 1 && !completed)
         replacementAcknowledgement?()
         try await wait("Old child terminated its replacement") { completed }
+
+        // EOF would hide a growing autorelease pool. Keep the same pipe open
+        // while reading 16 MiB of JSON in responses larger than one PCM packet.
+        func liveBytes() -> Int {
+            var stats = malloc_statistics_t()
+            malloc_zone_statistics(nil, &stats)
+            return Int(stats.size_in_use)
+        }
+        let before = liveBytes()
+        var decoded = 0
+        completed = false
+        silero.request(id: UUID(), text: "stream", speaker: .kseniya) { event, consumed in
+            if case .audio(let data, _) = event { decoded += data.count }
+            if case .finished = event { completed = true }
+            consumed()
+        }
+        try allow("stream")
+        try await wait("Voice stream did not finish", seconds: 15) { completed }
+        let growth = liveBytes() - before
+        guard decoded == 12 * 1024 * 1024, silero.isReady, growth < 6 * 1024 * 1024 else {
+            throw Failure("Decoded \(decoded) bytes with \(growth) additional live bytes before worker exit")
+        }
 
         // Exercise the control message on the real process pipe while computation is pending.
         // The Python bootstrap's allocator operations are tested separately.

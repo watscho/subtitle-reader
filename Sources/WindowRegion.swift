@@ -64,8 +64,12 @@ struct WindowRegion: Codable, Equatable {
     }
 
     func crop(_ pixels: CVPixelBuffer, content: CGRect) -> CVPixelBuffer? {
+        Self.copy(pixels, rect: pixelRect(in: content))
+    }
+
+    static func copy(_ pixels: CVPixelBuffer, rect requested: CGRect) -> CVPixelBuffer? {
         let bounds = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
-        let rect = pixelRect(in: content).intersection(bounds)
+        let rect = requested.integral.intersection(bounds)
         guard !rect.isEmpty, CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }

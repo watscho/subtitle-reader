@@ -81,7 +81,87 @@ struct SubtitleGateTests {
         precondition(residents.readFrame(residentsLine, detectSpeakers: true, readNPCName: gone).subtitles.first?.isNPCInteraction == true)
     }
 
+    static func checkRemoteDropouts() {
+        for gap in [4, 5, 7, 8] {
+            var gate = SubtitleGate()
+            func show(_ text: String) -> [SubtitleLine] {
+                gate.readFrame(text, detectSpeakers: true, remotePlay: true).subtitles
+            }
+            let caption = "Мэнди: Ой! Забыла про него."
+            _ = show(caption)
+            let first = show(caption)
+            precondition(first.count == 1)
+            for _ in 0..<gap { _ = show("") }
+            _ = gate.readFrame("", isFresh: false, detectSpeakers: true, remotePlay: true)
+            _ = show(caption)
+            let again = show(caption)
+            precondition(again.count == (gap < 8 ? 0 : 1))
+            if let next = again.first { precondition(next.occurrenceID != first.first?.occurrenceID) }
+            _ = show("Джейсон: Ой! Забыла про него.")
+            precondition(show("Джейсон: Ой! Забыла про него.").count == 1)
+        }
+
+        var gate = SubtitleGate()
+        func collect(_ text: String) -> [SubtitleLine] {
+            (0..<4).flatMap { _ in gate.readFrame(text, confidence: 0.5, detectSpeakers: true, remotePlay: true).subtitles }
+        }
+        precondition(collect("Быстрее!").count == 1)
+        let short = collect("Bce!")
+        precondition(short.count == 1 && short[0].text == "Все!" && short[0].language == .russian)
+        precondition(collect("Все!").isEmpty)
+        precondition(collect("OK!").first?.language == .english)
+        precondition(collect("Bce!").first?.language == .english)
+    }
+
     static func main() {
+        checkRemoteDropouts()
+        do {
+            var gate = SubtitleGate()
+            let signed = "Мэнди: Ой! Забыла про него."
+            let flash = "Ну все, ну все! Угомонись, сука."
+            func read(_ text: String, confidence: Float = 1, objective: String? = nil) -> [SubtitleLine] {
+                gate.readFrame(text, confidence: confidence, highlightedObjective: objective, detectSpeakers: true,
+                               remotePlay: true, corroborated: true).subtitles
+            }
+            precondition(read(flash).isEmpty, "Unsigned dialogue needs a known language")
+            precondition(read(signed).map(\.speakerLabel) == ["Мэнди"])
+            precondition(read(signed).isEmpty)
+            precondition(read(flash).map(\.text) == [flash])
+            precondition(read("").isEmpty && read(flash).isEmpty)
+            precondition(read("Погоди!").isEmpty)
+            precondition(read("Джейсон: Скажи мне правду.", confidence: 0.5).isEmpty)
+            precondition(read("Mandy: Wait for me!").isEmpty)
+            let instruction = "Доберитесь до дома."
+            precondition(read(instruction, objective: instruction).isEmpty)
+            precondition(read("Мэнди: Скажи!\nДжейсон: Что?").isEmpty)
+            var movie = SubtitleGate()
+            precondition(movie.readFrame(signed, remotePlay: true, corroborated: true).subtitles.isEmpty)
+        }
+        do {
+            let first = "Дебильный район! Все через одно место."
+            let second = "Ты! Выкладывай деньги, быстро!"
+            let both = first + "\n" + second
+            var gate = SubtitleGate()
+            func read(_ text: String, checked: Bool = true) -> [SubtitleLine] {
+                gate.readFrame(text, detectSpeakers: true, remotePlay: true, corroborated: checked).subtitles
+            }
+            precondition(read(both).isEmpty, "Do not trust two new rows on their first frame")
+            gate = SubtitleGate()
+            precondition(read(first).isEmpty)
+            let start = read(first)
+            precondition(start.count == 1)
+            let saved = gate
+            precondition(read(both, checked: false).isEmpty)
+            gate = saved
+            precondition(read(first + "\nПогоди!").isEmpty)
+            gate = saved
+            precondition(read("Совсем другая фраза.\n" + second).isEmpty)
+            gate = saved
+            let added = read(both)
+            precondition(added.map(\.text) == [second] && added.first?.occurrenceID == start.first?.occurrenceID)
+            precondition(added.first?.fullDialogue == both)
+            precondition(read(both).isEmpty && read(second).isEmpty)
+        }
         do {
             let full = "Джейсон: «Последний чаптер» и копы.\nВ Амброзий так заведено."
             let clipped = "Джейсон: «Последний чалтер» и копы."
@@ -252,6 +332,34 @@ struct SubtitleGateTests {
             _ = read(new + "\n" + old)
             let twoSpeakers = read(new + "\n" + old)
             precondition(twoSpeakers.subtitles.first?.detectedSpeakerLabel == "Лусил" && twoSpeakers.speakerCorrections.isEmpty)
+        }
+        do {
+            // Clip four, slots 167–175. Both Vision passes misread the
+            // last name while the same dialogue remained on screen.
+            let body = "Но мне... мне надо..."
+            var gate = SubtitleGate()
+            func read(_ name: String, _ words: String = "Но мне... мне надо...") -> SubtitleFrame {
+                gate.readFrame(name + ": " + words, detectSpeakers: true, remotePlay: true, corroborated: true)
+            }
+            let first = read("Кэл").subtitles.first?.occurrenceID
+            precondition(first != nil)
+            for _ in 1..<8 { precondition(read("Кэл").subtitles.isEmpty) }
+            let last = read("Кол")
+            precondition(last.subtitles.isEmpty && last.speakerCorrections.isEmpty, "A label misread repeated Cal's line")
+            precondition(read("Кэл").subtitles.isEmpty)
+            precondition(read("Брайан").subtitles.first?.text == body)
+            gate = SubtitleGate()
+            let typo = read("Кол").subtitles.first?.occurrenceID
+            let corrected = read("Кэл")
+            precondition(typo != nil && corrected.subtitles.isEmpty && corrected.speakerCorrections.count == 1)
+            precondition(corrected.speakerCorrections.first?.occurrenceID == typo)
+            precondition(read("Кол", "Мне пора.").subtitles.count == 1)
+            gate = SubtitleGate(characterProfile: "Custom")
+            precondition(read("Кэл").subtitles.count == 1 && read("Кол").subtitles.count == 1)
+            gate = SubtitleGate()
+            _ = read("Кэл")
+            _ = gate.readFrame("", detectSpeakers: true, remotePlay: true)
+            precondition(read("Кол").subtitles.count == 1)
         }
         do {
             let tail = "и ты - ответ на мои молитвы."

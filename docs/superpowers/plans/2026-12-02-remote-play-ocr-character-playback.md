@@ -6,7 +6,7 @@
 
 **Stack.** macOS, SwiftUI, ScreenCaptureKit and Apple Vision with Core Video. The test harness uses Python and FFmpeg.
 
-**December 2 evaluation.** The local build includes bulk character settings with the existing 1.4.0 OCR. On a held-out recording, all three modes read 7/7 lines and missed one period in 145 characters. The experimental processing is preserved on branch `codex/remote-play-ocr2-experiment`. [OCR results](../../remote-play-ocr.md) · [Time to first audio](../../remote-play-audio.md)
+**December 2 evaluation.** The local build includes bulk character settings with the existing 1.4.0 OCR. On a held-out recording, all three modes read 7/7 lines and missed one period in 145 characters. The experimental processing is preserved under the local tag `archive/remote-play-ocr2-experiment`. [OCR results](../../remote-play-ocr.md) · [Time to first audio](../../remote-play-audio.md)
 
 A second independent test used a fresh recording from 13:35:20. Each mode confirmed 80/81 lines. Across both independent recordings, each mode had 36 edits in 2062 characters. The new recording never triggered the built-in frame fusion filter. Assessing the gain under moderate and severe natural degradation still requires a scene with visible artifacts on the subtitle text. [New recording and release decision](../../remote-play-ocr.md#halifax-chase-december-2)
 

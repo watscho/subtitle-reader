@@ -305,16 +305,23 @@ final class VoiceProcess {
         DispatchQueue(label: "SubtitleReader.VoiceOutput").async { [weak self, weak process] in
             let decoder = OutputDecoder()
             while true {
-                let data = handle.availableData
-                if data.isEmpty { break }
-                decoder.append(data) { response in
-                    let consumed = DispatchSemaphore(value: 0)
-                    DispatchQueue.main.async { [weak self, weak process] in
-                        guard let self, let process, self.process === process else { consumed.signal(); return }
-                        self.receive(response) { consumed.signal() }
+                // This dispatch block lives as long as the worker. Drain
+                // FileHandle's temporary buffers after each read, even when
+                // the decoder is still assembling a split JSON response.
+                let received = autoreleasepool {
+                    let data = handle.availableData
+                    guard !data.isEmpty else { return false }
+                    decoder.append(data) { response in
+                        let consumed = DispatchSemaphore(value: 0)
+                        DispatchQueue.main.async { [weak self, weak process] in
+                            guard let self, let process, self.process === process else { consumed.signal(); return }
+                            self.receive(response) { consumed.signal() }
+                        }
+                        consumed.wait()
                     }
-                    consumed.wait()
+                    return true
                 }
+                if !received { break }
             }
             DispatchQueue.main.async { [weak self, weak process] in
                 guard let self, let process, self.process === process else { return }
