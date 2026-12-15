@@ -5,7 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="https://github.com/watscho/subtitle-reader/releases/tag/v1.7.4">Version 1.7.4 (124)</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Screenshots
 
@@ -95,13 +95,17 @@ The same requirements appear under **Subtitle Reader → About Subtitle Reader**
 
 In Game mode, Subtitle Reader can warm a selected Silero voice while you choose a capture source. With a saved source, it also checks the profile’s character assignments and warms VoxCPM2 when needed. **Warming up…** changes to **Ready** once recognition and the requested voices are prepared. You can start earlier and play matching recordings while a voice loads.
 
-Idle models can unload after 60 seconds. Starting capture and recent dialogue renew that deadline. VoxCPM2 also frees unused buffers after two seconds of inactivity. **Library recordings only** skips voice generation and voice warm-up. **Stop** releases idle engines immediately. If macOS remains critically low on memory after cleanup, the reader skips unfinished live speech and plays saved audio until memory recovers. [Voice memory and playback measurements](docs/research/performance-build110.md)
+Idle models can unload after 60 seconds. Starting capture and recent dialogue renew that deadline. VoxCPM2 also frees unused buffers after two seconds of inactivity. **Library recordings only** skips voice generation and voice warm-up. **Stop** releases idle engines immediately.
+
+During a memory warning, Silero can stay ready for the next reply for up to five seconds after speaking. Critical memory pressure ends that grace period. If memory stays critically low after cleanup, the reader skips unfinished live speech and plays saved audio until memory recovers. [Memory warnings and two-hour playback test](docs/research/performance-build119.md)
 
 Window capture continues when another window covers the selected one. Keep the video playing and the source window unminimized. To use other browser tabs while watching, keep the video in a separate browser window. Switching tabs in the captured window changes its contents.
 
 The preview and live reading automatically correct horizontally mirrored text in camera windows. **Start** reuses the active profile’s saved capture source and region when they match. Choose the window and draw the region again if the layout changes. This build is ad hoc signed. macOS may ask you to approve the first launch in **System Settings → Privacy & Security**.
 
 To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, character profiles, settings, and installed voice packs carry over.
+
+To verify the [1.7.4 installer](https://github.com/watscho/subtitle-reader/releases/download/v1.7.4/Subtitle-Reader.dmg) saved in Downloads, run `shasum -a 256 ~/Downloads/Subtitle-Reader.dmg` in Terminal and compare the result with the [published SHA-256](docs/progress.md#verification-results).
 
 ## Download voices
 

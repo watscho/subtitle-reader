@@ -1,8 +1,16 @@
 # Playback quality and performance plan
 
-December 13, 2026 · [Build 110 baseline](research/performance-build110.md) · [Build 111 gameplay and queue tests](research/performance-build111.md) · [Build 112 extended replay](research/performance-build112.md)
+Updated December 15, 2026 · [1.7.4 release checks](progress.md#verification-results) · [Performance reports by build](README.md#performance-reports)
 
 The first goal is to hear complete, correctly voiced dialogue while it is relevant. Prioritize recognition, playback and resource use before adding inputs, translation or controls. Revisit later milestones once the core checks pass on independent scenes.
+
+## Evidence for 1.7.4
+
+The [last development comparison](research/performance-build123.md#main-comparison) used builds 122 and 123. Both played 98/98 expected lines from four excerpts without repeats. Across 96 timed pairs, median time from sampled onset to audio scheduling fell from 175 to 103 ms. Two starts still exceeded one second on build 123. A recovered line delayed the next reply by up to 1.75 s in a separate control.
+
+- **Recognition.** [Consecutive slow reads](research/performance-build123.md) improved from 6/30 to 30/30 confirmations of one brief line. Test bursts that exceed two saved crops and irregular delivery from a live window. Separate cold compiler stalls from suspended processes.
+- **Speech.** Check [shortened Silero pauses](research/performance-build120.md) and [transitions between adjacent lines](research/performance-build122.md) by listening at the device output. Include late replies after a long recording.
+- **Memory.** The [two-hour comparison](research/performance-build119.md) found no growing backlog of audio buffers. Vision retained identifiers until the worker exited. Repeat the long test with the new capture queue, profile switches and memory warnings.
 
 ## 1. Stabilize the existing reader
 
@@ -18,11 +26,11 @@ The first goal is to hear complete, correctly voiced dialogue while it is releva
 ### Test set and measurements
 
 1. Run [Station, Junction and Market](../Tools/voice-benchmark/scenes.tsv) in Russian and English with the same voice assignments, hardware and speed. Exercise warm synthesis, saved audio and isolated playback. Alternate the build order and retain fixture row IDs. See the [benchmark instructions](../Tools/voice-benchmark/README.md).
-2. For repeatable gameplay, start with [Kuplinov's GTA 6 Part 03, 16:04–17:26](https://www.youtube.com/watch?v=xzBwLrp3IJI&t=964s). Turn off YouTube captions. Use the game's Russian text and speaker names. Keep the frame size, subtitle crop and sampling times fixed across builds. Keep the clip outside the repository. Compare against manually inspected frames, since the channel commentary is also in the transcript.
+2. Use the [same four gameplay excerpts and time ranges](research/performance-build113.md#four-russian-gameplay-excerpts) for regression checks. For a shorter test, follow the [82-second replay instructions](research/performance-build112.md#repeat-the-gameplay-check). Turn off YouTube captions. Use the game's Russian text and speaker names. Keep the frame size, subtitle crop and sampling times fixed across builds. Keep the clip outside the repository. Compare against manually inspected frames, since the channel commentary is also in the transcript.
 3. Replay the same confirmed events into both players. Report the time to detect text, time waiting in the queue, first PCM and scheduling separately. Report matched-line latency and all outcomes together. List dropped, expired, repeated and incorrectly routed lines, including which ones changed. Track intentional crowd suppression separately.
 4. For a screen-to-sound claim, measure first visible subtitle through actual output on a shared clock. A replay of decoded frames omits display capture. A player callback omits the output device. A video replay cannot measure console transport. Keep offline, local window and live console results separate.
 
-The extended replay contains 28 lines and overlaps the original 11-line test. Treat these as one source. Build 112 kept all eight Junction replies in both languages with warmed synthesis and cached audio in the isolated test. Check intelligibility near 1.96× and measure an independent scene with rapid cuts, faint lettering and one-word replies before changing the speed or recognition limits again.
+The third excerpt includes both the 28-line replay and the original 11-line test. Count it once when measuring coverage. Check intelligibility up to the 2× limit and add an independent scene with rapid cuts, faint lettering and one-word replies before changing the speed or recognition limits again.
 
 ### Proposed targets
 
@@ -39,7 +47,7 @@ Report P95, scene, language, sample size, hardware, voice and cache state alongs
 
 ## 2. Improve synchronization after the baseline is reliable
 
-- Estimate queued takes by their actual duration when available. Test bounded preparation of the next confirmed recording, cancel on correction or profile change, and check the [earlier advance-synthesis regression](npc-dialogue-audio.md).
+- Verify that [preparing the next Silero reply](research/performance-build118.md) still respects corrections, voice changes and profile switches. Compare the estimated remaining audio with the actual transition and recheck the [earlier advance-synthesis regression](npc-dialogue-audio.md).
 - Prototype gradual attenuation of the selected game's original audio via [Core Audio taps](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps). Verify that unrelated apps keep their volume and the game recovers after Stop, failure or output changes.
 - Evaluate two speakers at once only where the original lines genuinely overlap. Compare intelligibility, timing, and the number of completed foreground lines against a single voice at a time.
 

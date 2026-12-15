@@ -1,5 +1,7 @@
 # NPC conversations in GTA, December 2, 2026
 
+This report covers the December 2 recordings. See [Game mode](game-mode.md#mix-foreground-and-background-voices) for current L2 routing and [adjacent reply tests](research/performance-build122.md) for later changes to Silero playback.
+
 In the 2:21 screen recording made at 14:39:12, the player speaks to a group of tourists, then to a female tourist, and finally to local residents. The interaction prompts are visible. From the player’s perspective, the selected NPC’s reply is foreground speech, even when the subtitle uses a generic speaker name.
 
 ## What the L2 prompt shows
