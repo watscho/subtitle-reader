@@ -5,7 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="https://github.com/watscho/subtitle-reader/releases/tag/v1.7.4">Version 1.7.4 (124)</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="https://github.com/watscho/subtitle-reader/releases/tag/v1.7.5">Version 1.7.5 (126)</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Screenshots
 
@@ -93,7 +93,7 @@ The same requirements appear under **Subtitle Reader → About Subtitle Reader**
 3. Choose an installed **macOS** voice, or download an optional pack under **Offline voice packs**. Use **EN** or **RU** in the upper-right corner to choose which language to configure. Select a voice and click the speaker button to hear a sample. Each language keeps its own voice.
 4. Click **Window…** and choose the game, player, or browser window. When a subtitle appears in the live window preview, draw a box around it. Check the recognized text, then press **Enter** or click **Start reading**. Use **Screen region** to draw directly on a display.
 
-In Game mode, Subtitle Reader can warm a selected Silero voice while you choose a capture source. With a saved source, it also checks the profile’s character assignments and warms VoxCPM2 when needed. **Warming up…** changes to **Ready** once recognition and the requested voices are prepared. You can start earlier and play matching recordings while a voice loads.
+In Game mode, Subtitle Reader can warm a selected TeraTTSv2 or Silero voice while you choose a capture source. With a saved source, it also checks the profile’s character assignments and warms VoxCPM2 when needed. **Warming up…** changes to **Ready** once recognition and the requested voices are prepared. You can start earlier and play matching recordings while a voice loads.
 
 Idle models can unload after 60 seconds. Starting capture and recent dialogue renew that deadline. VoxCPM2 also frees unused buffers after two seconds of inactivity. **Library recordings only** skips voice generation and voice warm-up. **Stop** releases idle engines immediately.
 
@@ -105,22 +105,23 @@ The preview and live reading automatically correct horizontally mirrored text in
 
 To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, character profiles, settings, and installed voice packs carry over.
 
-To verify the [1.7.4 installer](https://github.com/watscho/subtitle-reader/releases/download/v1.7.4/Subtitle-Reader.dmg) saved in Downloads, run `shasum -a 256 ~/Downloads/Subtitle-Reader.dmg` in Terminal and compare the result with the [published SHA-256](docs/progress.md#verification-results).
+To verify the [1.7.5 installer](https://github.com/watscho/subtitle-reader/releases/download/v1.7.5/Subtitle-Reader.dmg) saved in Downloads, run `shasum -a 256 ~/Downloads/Subtitle-Reader.dmg` in Terminal and compare the result with the [published SHA-256](docs/progress.md#verification-results).
 
 ## Download voices
 
 The main window and character menus show all enabled voices for the selected language. Reopen Subtitle Reader after installing additional macOS voices. The track editor offers a shorter list of English system voices.
 
-New profiles prefer VoxCPM2 Female for Russian and VoxCPM2 Male for English, with VoxCPM2 speed at 1.15× and main volume at 130%. Existing profiles keep their saved choices.
+New profiles prefer TeraTTSv2 Female 1 (`ru_f1`) for Russian and VoxCPM2 Male for English, with VoxCPM2 speed at 1.15× and main volume at 130%. Existing profiles keep their saved choices.
 
-If the preferred VoxCPM2 voice is missing or disabled, **Subtitle voices** shows **Fallback** beside the temporary voice. The reader tries Silero Female 1 for the same language, then the first enabled voice in that language. If none is available, the menu shows **Unavailable**. Installing and enabling the preferred voice restores it unless you chose another voice in the meantime.
+If the preferred voice is missing or disabled, **Subtitle voices** shows **Fallback** beside the temporary voice. For Russian, the reader tries enabled TeraTTSv2 voices and then VoxCPM2 Female. For either language it can then use Silero Female 1, then the first enabled voice in that language. If none is available, the menu shows **Unavailable**. Installing and enabling the preferred voice restores it unless you chose another voice in the meantime.
 
-Under **Offline voice packs**, installed packs come first. Each caption shows the approximate model size, excluding runtime dependencies. For Silero, the list shows both languages before installation and the installed languages afterwards. The selection window shows the size of any additional model files. Within each group, the suggested order for game dialogue is VoxCPM2, VoiceDesign, Silero and Fish Audio, followed by Qwen and Kokoro. The single-language pack that matches **RU** or **EN** comes first among those last two. Hover over the **ⓘ** button for a short description or click it to keep the description open.
+Under **Offline voice packs**, installed packs come first. Each caption shows the approximate model size, excluding runtime dependencies. For Silero, the list shows both languages before installation and the installed languages afterwards. The selection window shows the size of any additional model files. Within each group, the suggested order for game dialogue is TeraTTSv2, VoxCPM2, VoiceDesign, Silero and Fish Audio, followed by Qwen and Kokoro. The single-language pack that matches **RU** or **EN** comes first among those last two. Hover over the **ⓘ** button for a short description or click it to keep the description open.
 
 You can also download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed. The app shows download progress by bytes, followed by a voice check. If you quit and reopen the app during setup, it reconnects to the active installation.
 
 | In-app download | Russian voices | English voices | Model and delivery |
 | --- | ---: | ---: | --- |
+| **[TeraTTSv2 by TeraSpace](https://huggingface.co/TeraSpace/TeraTTSv2)** | 4 | — | Two female voices (`ru_f1`, `ru_f2`) and two male voices (`ru_m1`, `ru_m5`). About 915 MB including automatic stress marking. [Model terms](https://huggingface.co/TeraSpace/TeraTTSv2/blob/main/LICENSE) · [Open RAIL-M](https://huggingface.co/TeraSpace/TeraTTSv2/blob/main/LICENSE-OPENRAIL) |
 | **VoiceDesign 1.7B** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with per-line delivery cues and a 1.25× default in Game mode. |
 | **VoxCPM2** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with a 1.15× default relative to the tuned tempo. |
 | **Fish Audio S2 Pro** | 2 | 2 | One female and one male voice per language. A 6.7 GB streaming model with a 1.00× default. [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro) |
@@ -128,11 +129,11 @@ You can also download a voice pack from inside Subtitle Reader. Each pack needs 
 | **Kokoro** | — | 2 | Two female English voices. About 121 MB. |
 | **Qwen** | 1 | — | One Russian female voice with calm, tense, and sharp delivery. About 2 GB and a 1.25× default in Game mode. |
 
-Click a pack’s download button to hear its voices before installation. All 23 samples across the six packs work offline. Switch languages where available, check the voices you want and click **Install**. Silero downloads a separate model for each selected language. The other packs share one download across their voices.
+Click a pack’s download button to hear its voices before installation. All 27 samples across the seven packs work offline. Switch languages where available, check the voices you want and click **Install**. Silero downloads a separate model for each selected language. The other packs share one download across their voices.
 
 After installation, click the **Voice settings** gear beside the pack to change the list for all profiles. Unchecking a voice hides it and keeps the shared model on disk. If a saved voice is hidden, the reader can use another enabled voice in the same language until you enable it again.
 
-The voice menus use the model name, voice type, and language, with a number when a pack has multiple voices of the same type. See the [latency comparison for all 23 built-in voices](CHANGELOG.md#voice-latency).
+The voice menus use the model name, voice type, and language, with a number when a pack has multiple voices of the same type. See the [earlier latency comparison for 23 voices](CHANGELOG.md#voice-latency).
 
 To free up space, hover over an installed pack and click **×**. To import your own **Piper** voice, click **+** next to the matching Russian or English speaker button and select the `.onnx` file. Keep its matching `.onnx.json` file in the same folder. The first import downloads the Piper runtime.
 
@@ -185,11 +186,13 @@ Install the Xcode Command Line Tools and build the app:
 ./build.sh
 ```
 
-The development app is built at `build/Subtitle Reader.app`. Run `./package.sh` to update `build/Subtitle Reader.dmg`.
+`./build.sh` leaves only `build/Subtitle Reader.app` and removes any previous DMG. Run `./package.sh` to produce both the app and `build/Subtitle Reader.dmg`.
+
+Each successful default build replaces the entire `build/` directory, including hidden files. Keep recordings and experiments in `samples/` or elsewhere. If compilation or packaging fails, the previous output stays in place.
 
 For project status, source locations, and verification commands, see the [development documentation](docs/README.md).
 
-Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `silero`, `kokoro`, `qwen`, `qwen-design`, `voxcpm2`, or `fish-s2-pro` to use the same installer as the app.
+Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `terattsv2`, `silero`, `kokoro`, `qwen`, `qwen-design`, `voxcpm2`, or `fish-s2-pro` to use the same installer as the app.
 
 ## License
 

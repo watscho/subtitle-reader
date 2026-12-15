@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.5](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.5) · 2026-12-15
+
+Build 126 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.5/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)
+
+- Added four Russian TeraTTSv2 voices with offline previews and automatic word stress. The installed pack appears first. New profiles use Female 1 for Russian subtitles, and Auto prefers TeraTTSv2 for Russian characters. Existing voice selections are preserved.
+- Successful source builds replace `build/` with the fresh app alone (`./build.sh`) or the app and installer (`./package.sh`). Keep personal files outside this directory.
+
 ## [1.7.4](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.4) · 2026-12-15
 
 Build 124 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.4/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)
@@ -111,6 +118,7 @@ Build 124 · [Download for Apple silicon](https://github.com/watscho/subtitle-re
 - Shortened the English macOS voice menus to Samantha, Daniel and Tessa where available. Existing selections keep working, including voices outside the shortlist.
 
 - Installed Russian and English macOS voices are available for live reading, characters, previews and saved recordings without a separate voice pack. Existing voice selections are preserved.
+- Successful source builds replace `build/` with the fresh app alone (`./build.sh`) or the app and installer (`./package.sh`). Keep personal files outside this directory.
 
 - Profile settings now use Jason in the speaker-format examples and subtitle preview in both interface languages.
 

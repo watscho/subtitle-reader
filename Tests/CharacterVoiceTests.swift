@@ -379,7 +379,8 @@ struct CharacterVoiceTests {
         precondition(library.automaticVoice(.female, language: .russian, available: [.voxFemaleRU]) == .voxFemaleRU)
 
         precondition(library.automaticVoice(.male, language: .english, available: SubtitleSpeaker.allCases) == .voxMale)
-        precondition(library.automaticVoice(.male, language: .russian, available: SubtitleSpeaker.allCases) == .voxMaleRU)
+        precondition(library.automaticVoice(.male, language: .russian, available: SubtitleSpeaker.allCases) == .teraM1)
+        precondition(library.automaticVoice(.female, language: .russian, available: SubtitleSpeaker.allCases) == .teraF1)
         library.setDefault(.voxFemaleRU, language: .russian, gender: .female)
         precondition(library.voice(for: automatic, in: game, available: voices, fallback: nil) == .voxFemaleRU)
         library.assign(.qwenDesignRussian, id: andy.id)

@@ -717,9 +717,9 @@ final class Reader: ObservableObject {
                 for speaker in speakers where ids.contains(speaker.rawValue) { requested.insert(speaker.backend) }
             }
         }
-        // Start a selected Silero voice while the user chooses a source. Wait for
+        // Start a selected Silero or TeraTTSv2 voice while the user chooses a source. Wait for
         // capture intent before reserving memory for a large model or the cast.
-        requested.formIntersection(selectingSource ? [.silero] : [.silero, .voxcpm2])
+        requested.formIntersection(selectingSource ? [.silero, .terattsv2] : [.silero, .terattsv2, .voxcpm2])
         for backend in requested {
             voice.prewarm(backend, extendIdleLifetime: starting || time != nil)
         }

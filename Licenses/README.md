@@ -2,7 +2,7 @@
 
 ## Speech models
 
-The 23 short WAV previews in [Voice/VoiceSamples](../Voice/VoiceSamples/) were synthesized locally with the corresponding packs described here. Eight use the Silero Team models listed below. The Silero pack downloads the original, unmodified **Silero Team** speech models under [Creative Commons Attribution–NonCommercial–ShareAlike 4.0](Silero.txt).
+The 27 short WAV previews in [Voice/VoiceSamples](../Voice/VoiceSamples/) were synthesized locally with the corresponding packs described here. Eight use the Silero Team models listed below. The Silero pack downloads the original, unmodified **Silero Team** speech models under [Creative Commons Attribution–NonCommercial–ShareAlike 4.0](Silero.txt).
 
 | Model | Upstream speakers used by the app | Original download |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ The 23 short WAV previews in [Voice/VoiceSamples](../Voice/VoiceSamples/) were s
 
 ## Optional voice packs
 
+- [TeraTTSv2 by TeraSpace](https://huggingface.co/TeraSpace/TeraTTSv2) provides the four Russian TeraTTSv2 previews. The optional pack downloads the distilled ONNX model, Russian stress dictionaries and runtime, [model license](https://huggingface.co/TeraSpace/TeraTTSv2/blob/main/LICENSE), [Open RAIL-M license](https://huggingface.co/TeraSpace/TeraTTSv2/blob/main/LICENSE-OPENRAIL) and RUAccent notice into the `terattsv2` folder.
 - Kokoro uses [Hexgrad's Apache 2.0 weights](https://huggingface.co/hexgrad/Kokoro-82M) with the [MIT-licensed Kokoro ONNX runtime wrapper and model conversions](https://github.com/thewh1teagle/kokoro-onnx).
 - The Russian Qwen voice uses [Apache 2.0 Qwen3-TTS Base weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base), an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit), and [MLX Audio](https://github.com/Neywa-Labs/mlx-audio). The app includes synthetic reference clips generated for Subtitle Reader with Qwen3-TTS.
 - The VoiceDesign pack uses [Apache 2.0 Qwen3-TTS VoiceDesign weights](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) via an [MLX community conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit) and MLX Audio.

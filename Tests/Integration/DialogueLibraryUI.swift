@@ -24,8 +24,13 @@ struct DialogueLibraryUICheck {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        // Keep the test window active while querying its accessibility controls.
-        NSApp.activate(ignoringOtherApps: true)
+        // This driver edits through AX and the field editor. A key addressed to
+        // a focused test field must not change the search or the voice preset.
+        // Leave other applications' events and the user's active app alone.
+        let keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            event.modifierFlags.contains(.command) ? event : nil
+        }
+        precondition(keyboardMonitor != nil)
         Task {
             do {
                 for ui in AppLanguage.allCases { try await check(ui) }
@@ -533,6 +538,14 @@ struct DialogueLibraryUICheck {
         try await waitFor("select the character's 53 recorded lines") { named(selected(53)) != nil }
         try await setSearch(prefix)
         try await waitFor("search clears catalogue selection") { named(selected(0)) != nil }
+        // Reproduce a stray keystroke locally, without posting to the desktop.
+        let strayKey = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                   timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil,
+                                   characters: "о", charactersIgnoringModifiers: "о",
+                                   isARepeat: false, keyCode: 31)!
+        NSApp.sendEvent(strayKey)
+        precondition(named(prefix) != nil, "Keyboard input changed the catalogue filter")
         try await press(ui.text("Next page", "Следующая страница"))
         try await press(all)
         try await waitFor("both pages selected from page two") {

@@ -447,6 +447,7 @@ struct CharacterLibrary: Codable {
 
     func automaticVoice(_ gender: CharacterGender, language: AppLanguage, available: [SubtitleSpeaker]) -> SubtitleSpeaker? {
         let options = available.lazy.filter { $0.language == language && $0.characterGender == gender }
+        if let tera = options.first(where: { $0.backend == .terattsv2 }) { return tera }
         return options.first { $0.backend == .voxcpm2 } ?? options.first { $0.backend == .qwenDesign } ?? options.first
     }
 
@@ -515,9 +516,9 @@ extension SubtitleSpeaker {
     var characterGender: CharacterGender? {
         if backend == .macos { return MacSystemVoices.genders[rawValue] }
         switch self {
-        case .qwenDesignMaleRussian, .qwenDesignMaleEnglish, .voxMaleRU, .voxMale, .fishMaleRU, .fishMaleEN,
+        case .teraM1, .teraM5, .qwenDesignMaleRussian, .qwenDesignMaleEnglish, .voxMaleRU, .voxMale, .fishMaleRU, .fishMaleEN,
              .aidar, .eugene, .jamie, .ryan: return .male
-        case .qwenDesignRussian, .qwenDesignEnglish, .voxFemaleRU, .voxFemale, .fishFemaleRU, .fishFemaleEN,
+        case .teraF1, .teraF2, .qwenDesignRussian, .qwenDesignEnglish, .voxFemaleRU, .voxFemale, .fishFemaleRU, .fishFemaleEN,
              .kseniya, .xenia, .alex, .emma, .heart, .bella, .qwenRussian: return .female
         default: return nil // Imported Piper voices can be assigned explicitly.
         }

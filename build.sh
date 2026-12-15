@@ -1,17 +1,25 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-app="${1:-$PWD/build/Subtitle Reader.app}"
+if [[ $# == 0 ]]; then
+    source Tools/build-output.sh
+    begin_build
+    "$PWD/build.sh" "$stage/output/Subtitle Reader.app" >/dev/null
+    publish_build
+    printf '%s\n' "$output/Subtitle Reader.app"
+    exit 0
+fi
+app="${1:?Expected an app destination}"
 cache="$(mktemp -d)"
 trap 'rm -rf "$cache"' EXIT
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Licenses"
 cp LICENSE "$app/Contents/Resources/Licenses/Subtitle-Reader-MIT.txt"
-cp Licenses/Faker.txt "$app/Contents/Resources/Licenses/"
+ditto Licenses "$app/Contents/Resources/Licenses"
 ditto Voice/VoiceSamples "$app/Contents/Resources/VoiceSamples"
 cp Voice/silero_worker.py "$app/Contents/Resources/silero_worker.py"
 cp Voice/experimental_worker.py "$app/Contents/Resources/experimental_worker.py"
 cp Voice/mlx_worker_bootstrap.py "$app/Contents/Resources/"
-cp Voice/install_voice_pack.sh Voice/qwen-reference*.wav Voice/qwen-reference*.txt "$app/Contents/Resources/"
+cp Voice/terattsv2.files Voice/install_voice_pack.sh Voice/qwen-reference*.wav Voice/qwen-reference*.txt "$app/Contents/Resources/"
 cp Voice/voxcpm2-*-ref.wav "$app/Contents/Resources/"
 cp Voice/fish-*-ref.wav Voice/fish-reference.txt "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/Info.plist"

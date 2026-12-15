@@ -2,7 +2,7 @@
 
 1. Enable subtitles and speaker names in the game. Choose **Game** mode in Subtitle Reader.
 2. With PS Remote Play, select its window and wait for dialogue in the preview. Draw a capture region that includes speaker names and all rows of overlapping subtitles.
-3. Open **Characters…**, select your profile, and set the default male and female voices. **EN / RU** in either window changes the interface, the single voice row in the main window and the character roster together. Both default menus and each character card offer all installed voices for that language. **Auto** prefers a matching VoxCPM2 voice, then VoiceDesign. Explicit profile and character assignments take priority.
+3. Open **Characters…**, select your profile, and set the default male and female voices. **EN / RU** in either window changes the interface, the single voice row in the main window and the character roster together. Both default menus and each character card offer all installed voices for that language. **Auto** prefers TeraTTSv2 for Russian characters (female `ru_f1` or male `ru_m1` when all four voices are enabled). For English or when no matching TeraTTSv2 voice is enabled, it prefers VoxCPM2 and then VoiceDesign. Explicit profile and character assignments take priority.
 
 Subtitle Reader adds confirmed speaker names to **New**. Approve a character to keep the entry in **Approved**, or select an installed voice in that row. **Ignore** moves an incorrect OCR label to **Ignored names** and reads its lines with the regular reader voice. **Restore name** returns it to **New**. Use **Muted** to skip a character’s lines.
 

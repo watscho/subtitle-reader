@@ -6,11 +6,11 @@ umask 077
 backend="${1:-}"
 root="${2:-}"
 operation="${3:-install}"
-if [[ -z "$root" || ( "$backend" != silero && "$backend" != kokoro && "$backend" != qwen \
+if [[ -z "$root" || ( "$backend" != silero && "$backend" != terattsv2 && "$backend" != kokoro && "$backend" != qwen \
       && "$backend" != qwen-design && "$backend" != voxcpm2 && "$backend" != fish-s2-pro && "$backend" != piper ) \
       || ( "$operation" != install && "$operation" != --remove && ! ( "$backend" == silero && ( "$operation" == install-ru || "$operation" == install-en ) ) ) \
       || ( "$operation" == --remove && "$backend" == piper ) ]]; then
-    echo "Usage: $0 silero|kokoro|qwen|qwen-design|voxcpm2|fish-s2-pro|piper /path/to/voice-models [--remove (except Piper)]" >&2
+    echo "Usage: $0 silero|terattsv2|kokoro|qwen|qwen-design|voxcpm2|fish-s2-pro|piper /path/to/voice-models [--remove (except Piper)]" >&2
     exit 64
 fi
 resources="$(cd "$(dirname "$0")" && pwd -P)"
@@ -44,6 +44,9 @@ if [[ "$backend" == silero ]]; then
         install-en) required=(v3_en.pt) ;;
         *) required=(v5_6_ru.pt v3_en.pt) ;;
     esac
+elif [[ "$backend" == terattsv2 ]]; then
+    required=()
+    while read -r hash size path; do required+=("$path"); done < "$resources/terattsv2.files"
 elif [[ "$backend" == kokoro ]]; then
     required=(kokoro-v1.0.int8.onnx voices-v1.0.bin)
 elif [[ "$backend" == piper ]]; then
@@ -157,7 +160,20 @@ if [[ ! -x "$python" ]]; then
 fi
 
 phase dependencies
-if [[ "$backend" == silero ]]; then
+if [[ "$backend" == terattsv2 ]]; then
+    "$uv" --no-config pip install --python "$python" \
+        'numpy==2.5.5' 'onnxruntime==1.32.0' 'transformers==5.24.1' 'num2words==0.5.14'
+    phase weights
+    upstream='https://huggingface.co/TeraSpace/TeraTTSv2/resolve/4c3bf2eb99c148cb657af10bd3bf717befb714c8'
+    total=$(awk '{n+=$2} END {print n}' "$resources/terattsv2.files")
+    completed=0
+    while read -r hash size path; do
+        mkdir -p "$(dirname "$staging/$path")"
+        download_verified "$upstream/$path" "$staging/$path" "$hash" "$size" "$completed" "$total"
+        completed=$((completed + size))
+    done < "$resources/terattsv2.files"
+    download_percent 100
+elif [[ "$backend" == silero ]]; then
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'torch==2.15.0'
     phase weights
     silero_weights "$staging"
