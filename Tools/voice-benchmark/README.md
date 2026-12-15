@@ -24,16 +24,17 @@ python3 -B Tools/voice-benchmark/measure.py "$out/extended" voxcpm2 --cycles 3 -
 
 ## Replaying the scenes through the Mac audio player
 
-The optional [VoiceScenePlayback test](../../Tests/Integration/VoiceScenePlayback.swift) injects recognized frames into the app's Reader with an isolated game profile, both cast roles enabled and playback volume set to zero. It needs an audio output and the bilingual Silero pack. Run the native suite with the language to check.
+The optional [VoiceScenePlayback test](../../Tests/Integration/VoiceScenePlayback.swift) injects recognized frames into the app's Reader with an isolated game profile, both cast roles enabled and playback volume set to zero. It needs an audio output and the bilingual Silero pack. Run the native suite once per language from the repository root. Use a fresh results directory if you skipped the worker tests.
 
 ```sh
+out=${out:-$(mktemp -d)}
 SUBTITLE_TEST_VOICE_SCENES=ru bash Tests/Integration/check-dialogue-library.sh | tee "$out/reader-ru.txt"
 SUBTITLE_TEST_VOICE_SCENES=en bash Tests/Integration/check-dialogue-library.sh | tee "$out/reader-en.txt"
 ```
 
 Each run prints the one-based fixture rows the player finished for each scene. It fills any missing recordings, applies critical pressure through the app's handler and replays the same timed arrivals. It then plays all 23 cached lines separately to check completion and duration without queue omissions. The launcher counts worker starts throughout. The test neither captures the screen nor induces system memory pressure.
 
-To measure time from a recognized frame's arrival to the first scheduled player buffer, collect the app's timing events soon after the two successful runs. The parser matches the process ID, completed rows and voices. It writes a row for every scheduled line, the median and the nearest-rank P95. Expired lines have a separate count. Build 110 records the resolved source (`library`, `cache` or `synthesis`) and a dialogue occurrence ID. In older logs, `synthesis` can include natural cache hits. Totals sum the app’s four integer-millisecond measurements and can undercount elapsed time by less than four milliseconds. The measurement ends at scheduling and excludes the audio device's output latency.
+To measure time from a recognized frame's arrival to the first scheduled player buffer, collect the app's timing events soon after the two successful runs. The parser matches the process ID, completed rows and voices. It writes a row for every scheduled line, the median and the nearest-rank P95. Expired lines have a separate count. The `route` field identifies a selected recording (`library`), a generated cache hit (`cache`), speech prepared during the previous line (`prepared`) or fresh synthesis (`synthesis`). Match repeated text by the `occurrence` ID. Before build 110, `synthesis` could include natural cache hits. Totals sum the app’s four integer-millisecond measurements and can undercount elapsed time by less than four milliseconds. The measurement ends at scheduling and excludes the audio device's output latency.
 
 ```sh
 /usr/bin/log show --last 1h --info --style ndjson \

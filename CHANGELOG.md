@@ -1,10 +1,8 @@
 # Changelog
 
-<!-- Add a section for each release, with the newest version first. -->
-
-## Unreleased
-
 ## [1.7.4](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.4) · 2026-12-15
+
+Build 124 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.4/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)
 
 ### Recognition and recovery
 
@@ -170,7 +168,7 @@ Build 46 was tagged for source. The changes below are included in the 1.5.1 inst
 - Recorded GTA replays covered name matching, duplicate suppression, queue delay, and speech levels. The final queue replay played all five Lucia lines. The first buffer for the delayed reply reached the player after 2.60 s with the saved regions. Three queued tourist lines were skipped. [Replay setup and results](docs/npc-dialogue-audio.md)
 - [Local checks and reproduction notes](docs/README.md#build-and-test)
 
-## [1.4.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.4.0) · 2026-12-02
+## [1.4.0](https://github.com/watscho/subtitle-reader/tree/v1.4.0) · 2026-12-02
 
 ### Game profiles and characters
 
@@ -192,7 +190,7 @@ Build 46 was tagged for source. The changes below are included in the 1.5.1 inst
 - Aligned the voice and playback menus and the speaker-format fields. Added reading-mode help on hover and click.
 - Added individual reset buttons for speed, volume, and background volume. Volume resets to 100%, background volume to 25%, and speed to the default for the current voice and reading mode.
 
-## [1.3.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.3.0) · 2026-12-01
+## [1.3.0](https://github.com/watscho/subtitle-reader/tree/v1.3.0) · 2026-12-01
 
 ### Characters and dialogue
 
@@ -241,9 +239,9 @@ P90 is the 27th fastest of 30 measurements. Both releases use the same test phra
 | English | Kokoro · Female 1 | 224 | 242 | 227 | 240 |
 | English | Kokoro · Female 2 | 251 | 275 | 255 | 270 |
 
-The CSV includes every attempt and time to the last worker response. [Test phrases](#voice-latency-2) · [Download the raw measurements](https://github.com/watscho/subtitle-reader/releases/download/v1.3.0/voice-latency.csv).
+The original CSV files for versions 1.1.0–1.3.0 are no longer available on GitHub. The tables here preserve the per-voice results. [Test phrases](#voice-latency-2)
 
-## [1.2.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.2.0) · 2026-12-01
+## [1.2.0](https://github.com/watscho/subtitle-reader/tree/v1.2.0) · 2026-12-01
 
 - Expanded **VoiceDesign 1.7B** to four voices. Choose a female or male voice in either Russian or English.
 - Added **VoxCPM2** and **Fish Audio S2 Pro** as downloadable offline packs. Each adds two Russian and two English voices.
@@ -284,9 +282,9 @@ P90 is the 27th fastest of 30 measurements. The last column shows published 1.1.
 | English | Kokoro · Female 1 | 227 | 240 | 223 |
 | English | Kokoro · Female 2 | 255 | 270 | 242 |
 
-The benchmark uses the [same phrases as 1.1.0](#voice-latency-2). The CSV records each attempt and includes time to the last worker response. Imported Piper voices depend on the model you select. [Download the raw measurements](https://github.com/watscho/subtitle-reader/releases/download/v1.2.0/voice-latency.csv).
+The benchmark uses the [same phrases as 1.1.0](#voice-latency-2). Imported Piper voices depend on the model you select.
 
-## [1.1.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.1.0) · 2026-12-01
+## [1.1.0](https://github.com/watscho/subtitle-reader/tree/v1.1.0) · 2026-12-01
 
 - Added capture for individual app windows. Select the subtitle area on a live preview. Reading can continue while another window covers the source.
 - Fixed the conversion from window coordinates to capture pixels on Retina displays.
@@ -318,9 +316,9 @@ Warm synthesis on an Apple M5 Pro with 48 GB of memory and macOS 27.2.1. Each vo
 | 2 | Тише… Нас заметили. | Quiet… They've spotted us. |
 | 3 | Беги! Они уже близко. | Run! They're already close. |
 
-The results cover the voices available in Subtitle Reader's downloadable packs. Imported Piper voices depend on the model you select. [Download the raw measurements](https://github.com/watscho/subtitle-reader/releases/download/v1.1.0/voice-latency.csv).
+The results cover the voices available in Subtitle Reader's downloadable packs. Imported Piper voices depend on the model you select.
 
-## [1.0.2](https://github.com/watscho/subtitle-reader/releases/tag/v1.0.2) · 2026-11-30
+## [1.0.2](https://github.com/watscho/subtitle-reader/tree/v1.0.2) · 2026-11-30
 
 - Added **Game** and **Movie** modes. You can switch while reading, and the app remembers your choice.
 - **Game** finishes the current line and trims the oldest unread dialogue when it falls three seconds behind. Longer backlogs lose more lines. After two seconds without visible dialogue, the mode keeps the last waiting line. Highlighted objectives and manual repeats stay queued.
@@ -329,7 +327,7 @@ The results cover the voices available in Subtitle Reader's downloadable packs. 
 - Highlighted objectives are queued separately from dialogue. Two rows of dialogue can still be read together as a single subtitle.
 - Documented how to improve recognition when PS Remote Play looks blurry or heavily compressed. See [Subtitles in PS Remote Play](README.md#subtitles-in-ps-remote-play).
 
-## [1.0.1](https://github.com/watscho/subtitle-reader/releases/tag/v1.0.1) · 2026-11-29
+## [1.0.1](https://github.com/watscho/subtitle-reader/tree/v1.0.1) · 2026-11-29
 
 - Highlighted game objectives are read once while active, including when they briefly disappear or dialogue changes above them.
 - Subtitle rows are confirmed independently across fresh frames. Small OCR changes and clipped words are less likely to cause repeated readings.
@@ -338,7 +336,7 @@ The results cover the voices available in Subtitle Reader's downloadable packs. 
 - Made mirrored-text detection more stable when recognition quality drops for a frame.
 - Documented how to update the app while keeping saved settings, capture regions, and voice packs.
 
-## [1.0.0](https://github.com/watscho/subtitle-reader/releases/tag/v1.0.0) · 2026-11-28
+## [1.0.0](https://github.com/watscho/subtitle-reader/tree/v1.0.0) · 2026-11-28
 
 - First public release for Apple Silicon Macs running macOS 15 or later. Reads on-screen English and Russian subtitles aloud using local recognition and speech synthesis.
 - Added automatic language detection, separate English and Russian voice selection, and a bilingual interface.

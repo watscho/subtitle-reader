@@ -1,6 +1,8 @@
 # Vision recovery and consecutive slow reads on builds 122 and 123
 
-December 15, 2026 · Subtitle Reader 1.7.3 · Apple M5 Pro, 48 GiB
+December 15, 2026 · Development builds 1.7.3 (122 and 123) · Apple M5 Pro, 48 GiB
+
+[Version 1.7.4 shipped as build 124](../progress.md#verification-results). Its main executable’s machine code section and both helper binaries matched build 123. The measurements below compare development builds 122 and 123.
 
 [Line timings](performance-build123-events.csv) · [Short-caption trials](performance-build123-stress.csv) · [Stall recovery](performance-build123-recovery.csv) · [Previous comparison](performance-build122.md)
 

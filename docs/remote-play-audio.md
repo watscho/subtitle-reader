@@ -1,8 +1,10 @@
 # Time from subtitle appearance to speech in GTA
 
+These early tests used recorded gameplay and local windows. For the shipped capture rates, see [PS Remote Play OCR](remote-play-ocr.md#how-recognition-works). For the final development comparison ahead of 1.7.4, see [four-excerpt speech timings](research/performance-build123.md#main-comparison). Those timings end at buffer scheduling.
+
 ## Window capture with speech at 5 and 8 Hz
 
-A test window replayed 400 frames at 20 Hz from another part of the chase with Lucia and Halifax (03:30–03:50). Once the current Reader showed **Ready** on an M5 Pro, it captured the window through ScreenCaptureKit, recognized the subtitles, and read them aloud with VoiceDesign 1.7B at 1.25× and zero volume. Each run started with a fresh process, an empty queue and a separate temporary profile. The runs used 5, 8, 8 and 5 Hz, in that order. The experiment varied the capture stream’s minimum frame interval and the OCR timer interval. Timer tolerance was 20 ms at both rates.
+A test window replayed 400 frames at 20 Hz from another part of the chase with Lucia and Halifax (03:30–03:50). Once the test build showed **Ready** on an M5 Pro, it captured the window through ScreenCaptureKit, recognized the subtitles, and read them aloud with VoiceDesign 1.7B at 1.25× and zero volume. Each run started with a fresh process, an empty queue and a separate temporary profile. The runs used 5, 8, 8 and 5 Hz, in that order. The experiment varied the capture stream’s minimum frame interval and the OCR timer interval. Timer tolerance was 20 ms at both rates.
 
 | Metric per run | 5 Hz, first | 8 Hz, first | 8 Hz, second | 5 Hz, second |
 | --- | ---: | ---: | ---: | ---: |
@@ -32,7 +34,7 @@ On December 2, we tested whether sampling more often could start speech sooner. 
 
 All four runs delivered every line in the original order, with the correct speaker names and no duplicates. At 5 Hz, OCR read the comma after “Джей” (Jay) in the first line as a period. At 8 Hz it retained the comma. The final passerby’s line still took about two seconds. On a second segment, 02:22.0–02:25.2, both rates confirmed the tourist’s line and Lucia’s reply at the chosen sampling phase.
 
-To reproduce the runs, use FFmpeg with `-ss 24` before the input, `-t 20`, the filter `fps=H:start_time=0:round=up,crop=2480:400:560:1680` and zero-based frame numbering. Set H to 5 or 8. On the common reference at H = 40, the first visible frames are 75, 139, 171, 369, 379, 441, 504, 564, 633, 711 and 743. In a separate copy of Replay.swift, we set the timestamp, warm-up and scheduling rates to H and the stale-frame threshold to 1/H. Both rates used the current Remote Play mode and its standard confirmation logic. After OCR warm-up, we ran each pass with `--paced`. The first 5 Hz run produced an empty log, so we excluded it and repeated the control. We replayed the four complete logs in the order 5, 8, 8, 5 Hz, with the same two warmed-up VoiceDesign voices at 1.25× and an empty queue before the scene.
+To reproduce the runs, use FFmpeg with `-ss 24` before the input, `-t 20`, the filter `fps=H:start_time=0:round=up,crop=2480:400:560:1680` and zero-based frame numbering. Set H to 5 or 8. On the common reference at H = 40, the first visible frames are 75, 139, 171, 369, 379, 441, 504, 564, 633, 711 and 743. In a separate copy of Replay.swift, we set the timestamp, warm-up and scheduling rates to H and the stale-frame threshold to 1/H. Both rates used the Remote Play mode available at the time and its standard confirmation logic. After OCR warm-up, we ran each pass with `--paced`. The first 5 Hz run produced an empty log, so we excluded it and repeated the control. We replayed the four complete logs in the order 5, 8, 8, 5 Hz, with the same two warmed-up VoiceDesign voices at 1.25× and an empty queue before the scene.
 
 CPU usage covers PNG decoding and frame processing in the test harness. A separate pass timed audio up to buffer delivery to the player. A release decision requires a measurement on another scene with window capture and speech running together.
 
@@ -94,7 +96,7 @@ We fed events into the game queue at the times when version 1.3.0 or the updated
 
 We replayed the same scene in a separate macOS window. ScreenCaptureKit captured it, Reader cropped the subtitle region, and VoiceDesign read the accepted lines concurrently. The window displayed all 56 frames over 11.2 s. The largest delay relative to the frame display schedule was 13 ms. This setup replayed a recording through actual window capture and excluded the network stream from the console.
 
-In the first paired run, the current build’s standard mode delivered 5 of 7 lines to the player. PS Remote Play mode delivered 1 of 7. Every accepted line received an audio buffer. The misses occurred before lines entered the queue. We warmed up the voices and gave Vision a separate pass over the source images before starting capture.
+In the first paired run, the test build’s standard mode delivered 5 of 7 lines to the player. PS Remote Play mode delivered 1 of 7. Every accepted line received an audio buffer. The misses occurred before lines entered the queue. We warmed up the voices and gave Vision a separate pass over the source images before starting capture.
 
 In the repeat test, PS Remote Play ran first. For each mode, the same window showed the scene three times under continuous capture. The queue drained before each replay. All six replays confirmed seven lines with the correct names. The table measures time from subtitle appearance to delivery of the first buffer to the player. The median and P95 cover only lines that reached audio.
 

@@ -16,4 +16,4 @@ Start with the [project status](docs/progress.md) for the verified build, curren
 
 Update [project status](docs/progress.md) when the task changes state. Record what works, how it was verified and what remains. If work stops early, record the last successful check and the specific blocker. For a new local build, read the version and build number from the finished app's `Info.plist`.
 
-Put detailed measurements in the report for the relevant feature and link to it from the status page. Record user-visible changes under `Unreleased` in the [changelog](CHANGELOG.md) before release.
+Put detailed measurements in the report for the relevant feature and link to it from the status page. Add an `Unreleased` section to the [changelog](CHANGELOG.md) with the first user-visible change after a release. At publication, replace that heading with the linked version and release date. Omit empty sections.

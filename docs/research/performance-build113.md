@@ -2,7 +2,7 @@
 
 December 15, 2026 · Subtitle Reader 1.7.3 (113) · `main` at `9be92ae` · Apple M5 Pro, 48 GiB · macOS 27.2.1
 
-[Playback goals](../core-quality-plan.md) · [Previous replay](performance-build112.md) · [Per-occurrence measurements](performance-build113-events.csv)
+[Playback goals](../core-quality-plan.md) · [Previous replay](performance-build112.md) · [Follow-up on 114](performance-build114.md) · [Final comparison before 1.7.4](performance-build123.md) · [Per-occurrence measurements](performance-build113-events.csv)
 
 ## Findings
 

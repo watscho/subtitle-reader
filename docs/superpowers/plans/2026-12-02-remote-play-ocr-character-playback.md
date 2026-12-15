@@ -1,12 +1,14 @@
 # Implementation plan for Remote Play OCR and bulk character playback settings
 
+This is the December 2 implementation record. For current behavior, see [Remote Play OCR](../../remote-play-ocr.md#how-recognition-works) and [character playback](../../game-mode.md#mix-foreground-and-background-voices). The [quality plan](../../core-quality-plan.md) tracks further work.
+
 **Goal.** Improve the accuracy of spoken GTA subtitles when image quality drops, and let users change playback mode for several characters in one action.
 
 **Architecture.** The two changes can ship independently. OCR uses the existing capture pipeline, second pass and line confirmation. Bulk editing uses the existing playback rules and the active profile's storage.
 
 **Stack.** macOS, SwiftUI, ScreenCaptureKit and Apple Vision with Core Video. The test harness uses Python and FFmpeg.
 
-**December 2 evaluation.** The local build includes bulk character settings with the existing 1.4.0 OCR. On a held-out recording, all three modes read 7/7 lines and missed one period in 145 characters. The experimental processing is preserved under the local tag `archive/remote-play-ocr2-experiment`. [OCR results](../../remote-play-ocr.md) · [Time to first audio](../../remote-play-audio.md)
+**December 2 evaluation.** The local build included bulk character settings with the existing 1.4.0 OCR. On a held-out recording, all three modes read 7/7 lines and missed one period in 145 characters. The experimental processing is preserved under the local tag `archive/remote-play-ocr2-experiment`. [OCR results](../../remote-play-ocr.md) · [Time to first audio](../../remote-play-audio.md)
 
 A second independent test used a fresh recording from 13:35:20. Each mode confirmed 80/81 lines. Across both independent recordings, each mode had 36 edits in 2062 characters. The new recording never triggered the built-in frame fusion filter. Assessing the gain under moderate and severe natural degradation still requires a scene with visible artifacts on the subtitle text. [New recording and release decision](../../remote-play-ocr.md#halifax-chase-december-2)
 
