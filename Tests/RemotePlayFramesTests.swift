@@ -66,6 +66,27 @@ struct RemotePlayFramesTests {
     }
 
     static func main() {
+        // A 128 ms primary read of a one-frame caption missed the ordinary
+        // 125 ms retry budget during the long gameplay replay.
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.128, interval: 0.125, pendingAge: nil))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.128, interval: 0.125, pendingAge: 0.125))
+        // A complete one-frame line disappeared during a 274 ms read.
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.274, interval: 0.125, pendingAge: nil))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.274, interval: 0.125, pendingAge: 0.25))
+        // A slow first pass must not lose the only crop of a complete line.
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.34, interval: 0.125, pendingAge: nil))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.34, interval: 0.125, pendingAge: 0.375))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.50, interval: 0.125, pendingAge: 0.5))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.55, interval: 0.125, pendingAge: nil))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.34, interval: 0.125, pendingAge: 0.55))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.60, interval: 0.125, pendingAge: nil))
+        precondition(SubtitleCapture.canFinishConfirmation(elapsed: 0.34, interval: 0.125, pendingAge: 0.675))
+        precondition(!SubtitleCapture.canFinishConfirmation(elapsed: 0.72, interval: 0.125, pendingAge: nil))
+        precondition(!SubtitleCapture.canFinishConfirmation(elapsed: 0.34, interval: 0.125, pendingAge: 0.75))
+        precondition(!SubtitleCapture.canFinishConfirmation(elapsed: 0.50, interval: 0.125,
+                                                           pendingAge: 0.25, previousCost: 0.34))
+        precondition(!SubtitleCapture.canFinishConfirmation(elapsed: 0.44, interval: 0.125,
+                                                           pendingAge: 0.55, previousCost: 0.20))
         checkStableCaption()
         let blank = RemotePlaySample(pixels: crop(text: false))!, text = RemotePlaySample(pixels: crop(text: true))!
         precondition(!blank.hasTextEdges && text.hasTextEdges)

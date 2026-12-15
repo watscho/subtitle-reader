@@ -4,6 +4,24 @@
 
 ## Unreleased
 
+## [1.7.4](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.4) · 2026-12-15
+
+### Recognition and recovery
+
+- Keep up to two subtitle crops when PS Remote Play OCR falls behind. In Game mode, double-check a clear, brief caption on the same frame even after consecutive slow reads. When a new reply appears below a line already read, speak only the new text.
+- Restart a stalled, warmed OCR helper sooner. Detect a suspended helper during startup while still allowing macOS time to compile its recognition model.
+- Prepare recognition while the dialogue catalogue loads. Reuse an idle preview helper when redrawing a selection or starting capture in Game mode or with PS Remote Play OCR enabled. Remote Play can start on the first live frame when no preparation is in progress.
+- Ignore controller buttons and adjacent menu labels in Game mode. Avoid repeating a visible line after a brief recognition gap or a change between «Кэл» and «Кол». Read the Latin lookalike `Bce!` as «Все!» in Russian dialogue.
+
+### Dialogue and playback
+
+- Let an idle Silero voice prepare the next confirmed foreground reply while the current line plays. Check the speaker and voice again before playback.
+- Shorten long pauses and quiet endings in automatic Game-mode Silero dialogue. Start a prepared reply sooner while keeping the beginning of each line and the original recordings intact.
+- Adjust playback speed sooner when a reply risks waiting a second or longer. The current line finishes and the 2× limit stays in place.
+- Release temporary audio buffers as speech arrives. During a memory warning, keep an active Silero voice available for up to five seconds after the line ends. Stop and critical memory pressure cancel this grace period.
+
+[Vision recovery and brief subtitles](docs/research/performance-build123.md) · [Silero transitions](docs/research/performance-build122.md) · [Long waits](docs/research/performance-build121.md) · [Pause handling](docs/research/performance-build120.md) · [Sustained playback and memory](docs/research/performance-build119.md) · [Preparing the next reply](docs/research/performance-build118.md) · [OCR startup](docs/research/performance-build117.md) · [Initial gameplay comparison](docs/research/performance-build114.md)
+
 ## [1.7.3](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.3) · 2026-12-13
 
 ### Dialogue and playback

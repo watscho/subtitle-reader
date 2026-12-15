@@ -37,7 +37,7 @@ for source in "${sources[@]}"; do
     new+=("Sources/$source.swift")
 done
 if [[ "$tag" == v1.4.0 ]]; then
-    swiftc -O -module-cache-path "$target/modules" "${old[@]}" "$target/release/Sources/RemotePlayFrames.swift" Tests/RemotePlay/Replay.swift -o "$target/v140"
+    swiftc -D RELEASE_140 -O -module-cache-path "$target/modules" "${old[@]}" "$target/release/Sources/RemotePlayFrames.swift" Tests/RemotePlay/Replay.swift -o "$target/v140"
 else
     swiftc -D RELEASE_BASELINE -O -module-cache-path "$target/modules" "${old[@]}" Tests/RemotePlay/Replay.swift -o "$target/baseline"
 fi

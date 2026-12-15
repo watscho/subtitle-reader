@@ -131,10 +131,20 @@ struct VoiceScenePlayback {
                 rendered += 1
             }
             let recording = try DialogueAudioFile.Reader(url) // Validates the header and complete PCM digest.
-            var seconds = 0.0
-            while let packet = try recording.next() { seconds += Double(packet.data.count) / (2 * packet.rate) }
-            guard seconds > 0 else { throw Failure("Empty cached line") }
-            audioSeconds[cue.text] = seconds
+            // The file retains every sample. Measure the expected Game playback
+            // separately so that the truncation check still covers the last word.
+            let pauses = SileroPauseFilter()
+            var rawBytes = 0, playableBytes = 0
+            while let packet = try recording.next() {
+                rawBytes += packet.data.count
+                playableBytes += pauses.process(packet.data).count
+            }
+            playableBytes += pauses.finish().count
+            guard recording.rate == Double(SileroPauseFilter.sampleRate), playableBytes > 0,
+                  rawBytes == playableBytes + 2 * pauses.removedSamples else {
+                throw Failure("Invalid cached line: " + cue.text)
+            }
+            audioSeconds[cue.text] = Double(playableBytes) / (2 * recording.rate)
         }
         voice.handleMemoryPressure(.critical)
         voice.confirmCriticalPressure()

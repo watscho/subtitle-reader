@@ -4,6 +4,24 @@ import CoreGraphics
 struct SubtitleTextSelectorTests {
     static func main() {
         let wide = CGSize(width: 1920, height: 650)
+        let red = observation("КРАСН", x: 0.24, y: 0.13, white: 0.2)
+        let bumper = observation("R1", x: 0.36, y: 0.13, white: 0.2)
+        let title = observation("Джоуи: Он будет выглядеть так,", x: 0.5, y: 0.22, white: 0.2)
+        let wrap = observation("будто только с конвейера сошел...", x: 0.5, y: 0.13, white: 0.2)
+        for menu in [[bumper], [red, bumper], [observation("BLUE R1", x: 0.4, y: 0.13, white: 0.2)]] {
+            precondition(SubtitleTextSelector.recognize(from: menu, frameSize: wide, detectSpeakers: true) == nil)
+            precondition(SubtitleTextSelector.recognize(from: menu, frameSize: wide) != nil)
+            precondition(SubtitleTextSelector.recognize(from: menu + [title, wrap], frameSize: wide,
+                rowSeparator: "\n", detectSpeakers: true)?.line.text == title.text + "\n" + wrap.text)
+        }
+        for text in ["Мия: Нажми R1!", "Jason: R1", "Press R1", "TURN RIGHT!"] {
+            let spoken = observation(text, x: 0.5, y: 0.13, white: 0.2)
+            precondition(SubtitleTextSelector.recognize(from: [spoken], frameSize: wide, detectSpeakers: true)?.line.text == text)
+        }
+        let menuObjective = SubtitleTextSelector.Observation(text: "BLUE R1", bounds: bumper.bounds, inkFraction: 0.2,
+                                                        hasObjectiveHighlight: true)
+        precondition(SubtitleTextSelector.recognize(from: [menuObjective], frameSize: wide,
+                                                   detectSpeakers: true)?.highlightedObjective == menuObjective.text)
         let promptDialogue = observation("Andrea: Come on!", x: 0.50, y: 0.13, white: 0.2)
         for prompt in ["L1 OPEN INVENTORY", "• OPEN INVENTORY", "LJ OPEN INVENTORY"] {
             let hud = observation(prompt, x: 0.5, y: 0.22, white: 0.2)

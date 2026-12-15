@@ -107,9 +107,15 @@ struct RemotePlayReplay {
                                            highlightedObjective: result?.highlightedObjective, detectSpeakers: true)
                 #else
                 let result = try capture.recognize(in: input, appearancePixels: original, observedAt: t)
+                #if RELEASE_140
                 let frame = gate.readFrame(result?.line.text ?? "", confidence: result?.confidence ?? 0,
                                            highlightedObjective: result?.highlightedObjective, detectSpeakers: true,
                                            remotePlay: remote)
+                #else
+                let frame = gate.readFrame(result?.line.text ?? "", confidence: result?.confidence ?? 0,
+                                           highlightedObjective: result?.highlightedObjective, detectSpeakers: true,
+                                           remotePlay: remote, corroborated: result?.corroborated == true)
+                #endif
                 #endif
                 let elapsed = (clock.systemUptime - start) * 1000
                 let events = frame.subtitles.map { ["text": $0.text, "name": $0.speakerLabel ?? ""] }

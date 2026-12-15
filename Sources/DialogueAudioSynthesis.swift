@@ -32,6 +32,7 @@ final class DialogueAudioSynthesis {
         let capacity: () -> Bool
         let skipped: () -> Void
         var mayGenerate: Bool
+        var prepared = false
         var reader: DialogueAudioFile.Reader?
         var following: Job?
         var offset: UInt64 = 0
@@ -80,10 +81,12 @@ final class DialogueAudioSynthesis {
         var started = false
         var finished = false
         var receivedPCM = false
-        var isPublishing: Bool { receivedPCM && !started && !finished }
+        var speculative = false
+        var isPublishing: Bool { !speculative && receivedPCM && !started && !finished }
         weak var batch: Batch?
         var written: UInt64 = 0
         var writtenSeconds: TimeInterval = 0
+        var writtenRate: Double = 0
 
         init(_ request: DialogueAudioRequest, id: UUID = UUID(), renderCompletion: ((Result<Void, Error>) -> Void)? = nil) {
             self.request = request
@@ -99,12 +102,16 @@ final class DialogueAudioSynthesis {
     private let discovery = DialogueAudioDiscovery()
     private var openedDirectories = Set<URL>()
     private var live: Live?
+    private var nextRecording: (duration: TimeInterval, rate: Double)?
+    var nextDuration: TimeInterval? { nextRecording?.duration }
+    var nextSampleRate: Double? { nextRecording?.rate }
     private var batch: Batch?
     private var job: Job?
     private var pausedRender: Job?
     private var memoryPressure: VoiceMemoryPressure = .normal
     private var generationSuspended = false
     var onIdle: (() -> Void)?
+    var onLiveGeneration: ((VoiceBackend) -> Void)?
     var onCachedAudio: ((DialogueAudioRequest, URL) -> Void)?
     var onStartup: ((VoiceStartup?) -> Void)?
     private var startup: VoiceStartup? {
@@ -123,16 +130,55 @@ final class DialogueAudioSynthesis {
         return job.writtenSeconds
     }
 
-    enum PlaybackSource: String { case library, cache, synthesis }
+    enum PlaybackSource: String { case library, cache, synthesis, prepared }
 
     // Read at first PCM, after the asynchronous natural-key lookup has resolved.
     var playbackSource: PlaybackSource? {
         guard let live else { return nil }
         if live.request == nil { return .library }
+        if live.prepared { return .prepared }
         return live.reader != nil ? .cache : .synthesis
     }
 
-    func preventLiveGeneration() { live?.mayGenerate = false }
+    func preventLiveGeneration() {
+        cancelNext()
+        live?.mayGenerate = false
+    }
+
+    // Only use spare capacity in a resident Silero process. Never open a
+    // second model, interrupt another producer or advance the speech queue.
+    var canPrepareNext: Bool {
+        live != nil && job == nil && batch == nil && pausedRender == nil &&
+            memoryPressure == .normal && processes[.silero]?.isReady == true &&
+            processes[.silero]?.isGenerating == false
+    }
+
+    func prepareNext(_ request: DialogueAudioRequest, in directory: URL) {
+        guard request.speaker.backend == .silero, canPrepareNext else { return }
+        let next = Job(request)
+        next.speculative = true
+        job = next
+        lookup(request, in: directory) { [weak self, weak next] result in
+            guard let self, let next, self.job === next else { return }
+            if case .success(let (url, reader)) = result {
+                if reader == nil, self.processes[.silero]?.isReady == true {
+                    next.url = url
+                    self.synthesize(next)
+                    return
+                }
+                self.nextRecording = reader.map { ($0.duration, $0.rate) }
+            }
+            self.job = nil
+            self.runBatch()
+        }
+    }
+
+    func cancelNext() {
+        nextRecording = nil
+        guard job?.speculative == true else { return }
+        interruptJob()
+        runBatch()
+    }
 
     func setMemoryPressure(_ level: VoiceMemoryPressure) {
         memoryPressure = level
@@ -141,7 +187,7 @@ final class DialogueAudioSynthesis {
             generationSuspended = false
             runBatch()
         case .warning:
-            break
+            cancelNext()
         case .critical:
             generationSuspended = true
             // An outstanding lookup may still play a cache hit. A miss for this turn must
@@ -232,6 +278,8 @@ final class DialogueAudioSynthesis {
 
     func speak(_ request: DialogueAudioRequest, in directory: URL?,
                capacity: @escaping () -> Bool, skipped: @escaping () -> Void = {}, receive: @escaping Receive) {
+        nextRecording = nil
+        if job?.speculative == true && (directory == nil || job?.request != request) { cancelNext() }
         if job?.renderCompletion != nil { interruptForPlayback() }
         let turn = Live(request, mayGenerate: !generationSuspended, skipped: skipped, receive: receive, capacity: capacity)
         live = turn
@@ -244,7 +292,7 @@ final class DialogueAudioSynthesis {
             switch result {
             case .success(let (url, reader)):
                 if let reader {
-                    if self.job?.url != url { self.interruptForPlayback() }
+                    if self.job?.speculative == true || self.job?.url != url { self.interruptForPlayback() }
                     turn.reader = reader
                     self.pump()
                     self.onCachedAudio?(request, url)
@@ -252,6 +300,12 @@ final class DialogueAudioSynthesis {
                     self.skip(turn)
                 } else if let job = self.job, job.url == url {
                     turn.following = job
+                    self.onLiveGeneration?(request.speaker.backend)
+                    if job.speculative {
+                        turn.prepared = true
+                        job.speculative = false
+                        if !job.started { self.publish(job) }
+                    }
                     self.pump()
                 } else {
                     self.startLive(request, url: url, turn: turn)
@@ -264,6 +318,7 @@ final class DialogueAudioSynthesis {
     }
 
     func playCachedAudio(at url: URL, capacity: @escaping () -> Bool, receive: @escaping Receive) {
+        nextRecording = nil
         interruptForPlayback()
         let turn = Live(receive: receive, capacity: capacity)
         live = turn
@@ -320,10 +375,12 @@ final class DialogueAudioSynthesis {
         next.url = url
         turn.following = next
         job = next
+        onLiveGeneration?(request.speaker.backend)
         synthesize(next)
     }
 
-    func endLive() {
+    func endLive(keepNext: Bool = false) {
+        if !keepNext { cancelNext() }
         guard let turn = live else { return }
         live = nil
         if let job, turn.following === job && job.batch == nil { interruptJob() }
@@ -396,7 +453,7 @@ final class DialogueAudioSynthesis {
         process.request(id: current.id, text: request.text, speaker: request.speaker,
                         previousDialogue: request.previousDialogue, compactPauses: request.compactPauses,
                         voiceDirection: request.voiceDirection, progress: { [weak self, weak current] phase in
-            guard let self, let current, self.job === current else { return }
+            guard let self, let current, self.job === current, !current.speculative else { return }
             self.startup = VoiceStartup(backend: request.speaker.backend, phase: phase)
         }) { [weak self, weak current] event, consumed in
             guard let self, let current, self.job === current else { consumed(); return }
@@ -424,6 +481,7 @@ final class DialogueAudioSynthesis {
                 switch result {
                 case .success:
                     current.written += UInt64(data.count)
+                    current.writtenRate = rate
                     current.writtenSeconds += Double(data.count) / (2 * rate)
                     if self.live?.following === current { self.pump() }
                     consumed()
@@ -441,25 +499,36 @@ final class DialogueAudioSynthesis {
                 complete(current, error: Self.synthesisError(current.request.speaker.backend))
                 return
             }
-            guard let url = current.url else { complete(current, error: nil); return }
-            let exclusive = current.renderCompletion != nil
-            let request = current.request
-            onDisk({
-                guard !spool.cancelled.withLock({ $0 }) else { throw CancellationError() }
-                guard let writer = spool.writer else { throw CocoaError(.fileWriteUnknown) }
-                try writer.finish(exclusive: exclusive)
-                if exclusive { try DialogueAudioFile.validate(url) }
-            }) { [weak self, weak current] result in
-                guard let self else { return }
-                if case .success = result, !exclusive {
-                    self.onCachedAudio?(request, url)
-                    if let current, self.live?.following === current, let joined = self.live?.request,
-                       joined != request { self.onCachedAudio?(joined, url) }
-                }
-                guard let current, self.job === current else { return }
-                if case .failure(let error) = result { self.reportStorageFailure(error, from: current) }
-                self.complete(current, error: nil)
+            // Keep the private partial until dequeue confirms both the
+            // request and profile-specific URL. A correction can discard it.
+            if current.speculative {
+                nextRecording = (current.writtenSeconds, current.writtenRate)
+                return
             }
+            publish(current)
+        }
+    }
+
+    private func publish(_ current: Job) {
+        guard let url = current.url else { complete(current, error: nil); return }
+        let spool = current.spool
+        let exclusive = current.renderCompletion != nil
+        let request = current.request
+        onDisk({
+            guard !spool.cancelled.withLock({ $0 }) else { throw CancellationError() }
+            guard let writer = spool.writer else { throw CocoaError(.fileWriteUnknown) }
+            try writer.finish(exclusive: exclusive)
+            if exclusive { try DialogueAudioFile.validate(url) }
+        }) { [weak self, weak current] result in
+            guard let self else { return }
+            if case .success = result, !exclusive {
+                self.onCachedAudio?(request, url)
+                if let current, self.live?.following === current, let joined = self.live?.request,
+                   joined != request { self.onCachedAudio?(joined, url) }
+            }
+            guard let current, self.job === current else { return }
+            if case .failure(let error) = result { self.reportStorageFailure(error, from: current) }
+            self.complete(current, error: nil)
         }
     }
 

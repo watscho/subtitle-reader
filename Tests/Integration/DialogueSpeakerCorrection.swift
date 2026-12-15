@@ -96,15 +96,25 @@ struct DialogueSpeakerCorrectionCheck {
         let repeated = try history()
         precondition(repeated.count == 3 && repeated[0].rawSpeaker == "Лусия" && completed.last == repeated[0].id)
 
-        for (first, second) in [("Лусия", "усия"), ("усия", "Лусия")] {
-            for _ in 0..<5 {
+        func blankFrames(_ count: Int) {
+            for _ in 0..<count {
                 reader.receive(gate.readFrame("", detectSpeakers: true, remotePlay: true), at: ProcessInfo.processInfo.systemUptime)
             }
+        }
+        for (first, second) in [("Лусия", "усия"), ("усия", "Лусия")] {
+            // One second at 8 Hz starts a fresh occurrence, even for the
+            // same wording and the opposite order of the two OCR variants.
+            blankFrames(8)
             let before = try history().count
             let completedBefore = completed.count
             show(first, line: clippedText)
             let initial = try history().first!
             show(second, line: clippedText)
+            try await awaitPlayback()
+            // A 625 ms dropout must not create another history row or
+            // replay the same audio even if playback has already finished.
+            blankFrames(5)
+            show(first, line: clippedText)
             try await awaitPlayback()
             let after = try history()
             guard after.count == before + 1, after.first?.id == initial.id,
