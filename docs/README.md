@@ -1,6 +1,6 @@
 # Subtitle Reader documentation
 
-[Subtitle Reader 1.7.4 (124)](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.4) shipped on December 15, 2026 for Apple silicon and macOS 15 or later. [Download the DMG](https://github.com/watscho/subtitle-reader/releases/download/v1.7.4/Subtitle-Reader.dmg) · [Changelog](../CHANGELOG.md) · [Checksum and release checks](progress.md#verification-results)
+[Subtitle Reader 1.7.5 (126)](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.5) shipped on December 15, 2026 for Apple silicon and macOS 15 or later. [Download the DMG](https://github.com/watscho/subtitle-reader/releases/download/v1.7.5/Subtitle-Reader.dmg) · [Changelog](../CHANGELOG.md) · [Checksum and release checks](progress.md#verification-results)
 
 Start with [project status](progress.md) for verified behavior and open issues. The [quality plan](core-quality-plan.md) lists the next checks for delayed speech, missed lines and memory use.
 
@@ -14,6 +14,7 @@ Start with [project status](progress.md) for verified behavior and open issues. 
 | How did the OCR methods compare, and why did we keep the current one? | [PS Remote Play OCR evaluation](remote-play-ocr.md) |
 | How can I replay gameplay without PS Remote Play? | [82-second replay instructions](research/performance-build112.md#repeat-the-gameplay-check) · [Four source excerpts](research/performance-build113.md#four-russian-gameplay-excerpts) |
 | What changed in recognition, speech latency and memory use? | [Performance reports by build](#performance-reports) |
+| How do the four Russian TeraTTSv2 voices sound? | [GTA dialogue comparison and app integration](research/gta-voices-dec15.md) |
 | How did we check L2, duplicate lines, speech queue behavior, and pronunciation? | [NPC dialogue and voice comparisons](npc-dialogue-audio.md) |
 | How did earlier scenes perform with different capture regions? | [Gameplay scenes and baseline measurements](research/gta-vi-game-optimization-ru.md) |
 | How much memory does each voice use during dense game dialogue? | [Build 71 comparison and playback checks](research/voice-memory-build71.md) · [Build 70 baseline](research/voice-memory-queues.md) |
@@ -24,7 +25,7 @@ Start with [project status](progress.md) for verified behavior and open issues. 
 
 ## Performance reports
 
-Build 113 shipped as 1.7.3. The subsequent development builds through 123 still reported 1.7.3. The final [1.7.4 package checks](progress.md#verification-results) cover build 124. The timing comparisons below identify the actual builds tested.
+Build 113 shipped as 1.7.3. The subsequent development builds through 123 still reported 1.7.3. The final [1.7.4 package checks](progress.md#verification-results) cover build 124. We tested TeraTTSv2 in build 125 and packaged 1.7.5 as build 126. The timing comparisons below identify the actual builds tested.
 
 | Topic | Reports |
 | --- | --- |
@@ -48,7 +49,7 @@ Run these commands from the project root on an Apple silicon Mac with the Xcode 
 | Task | Command or instructions |
 | --- | --- |
 | Build the app for local testing | `./build.sh` → `build/Subtitle Reader.app` |
-| Build the installer | `./package.sh` → `build/Subtitle Reader.dmg` |
+| Build the app and installer | `./package.sh` → `build/Subtitle Reader.app` and `build/Subtitle Reader.dmg` |
 | Read the app version | `plutil -extract CFBundleShortVersionString raw -o - "build/Subtitle Reader.app/Contents/Info.plist"` |
 | Read the app’s build number | `plutil -extract CFBundleVersion raw -o - "build/Subtitle Reader.app/Contents/Info.plist"` |
 | Run the Swift suites and standard integration checks, including the English and Russian library UI | `bash Tests/Integration/check-dialogue-library.sh` |
@@ -59,6 +60,8 @@ Run these commands from the project root on an Apple silicon Mac with the Xcode 
 | Build the baseline and current OCR replay tools | `bash Tests/RemotePlay/build-replay.sh "$(mktemp -d)" v1.4.0` |
 | Check OCR error counts and latency calculations | `python3 -m unittest discover -s Tests/RemotePlay -p 'test_*.py'` |
 | Check voice workers and Qwen dialogue preparation | `python3 -m unittest discover -s Tests -p '*Tests.py'` |
+
+Each successful default build replaces the entire `build/` directory, including hidden files. Keep recordings and experiments in `samples/` or elsewhere. If compilation or packaging fails, the previous output stays in place.
 
 To test recognition on gameplay frames, see [Reproducing the tests in the OCR report](remote-play-ocr.md#reproducing-the-tests). It lists the baseline versions, annotation format, and replay commands.
 

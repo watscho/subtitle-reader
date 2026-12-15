@@ -164,6 +164,12 @@ final class VoiceProcess {
         switch backend {
         case .silero:
             [language == .russian ? "v5_6_ru.pt" : "v3_en.pt"]
+        case .terattsv2:
+            ["teratts.py", "teratts_ruaccent.py", "unicode_indexer.json", "models/duration_predictor.onnx",
+             "models/text_encoder.onnx", "models/sampler_distilled_cfg3_8step.onnx", "models/vocoder.onnx",
+             "ruaccent/nn/nn_omograph/turbo3.1/model.onnx"] + ["ru_f1", "ru_f2", "ru_m1", "ru_m5"].flatMap {
+                ["styles/\($0)/style_dp.npy", "styles/\($0)/style_ttl.npy"]
+            }
         case .kokoro:
             ["kokoro-v1.0.int8.onnx", "voices-v1.0.bin"]
         case .qwen:

@@ -217,6 +217,24 @@ def scene_delivery(text, previous):
     return delivery
 
 
+def setup_tera(runtime):
+    # The installer pins and verifies the upstream runtime and all local weights.
+    sys.path.insert(0, str(runtime))
+    import teratts
+
+    model = teratts.load_model(runtime, threads=4)
+
+    def synthesize(text, speaker):
+        style = speaker.removeprefix("tera_")
+        if style not in ("ru_f1", "ru_f2", "ru_m1", "ru_m5"):
+            raise ValueError("Unknown TeraTTSv2 voice")
+        text = text.replace("<", " ").replace(">", " ")
+        for chunk in teratts.generate_speech_stream(model, f"<ru>{text}</ru>", style):
+            yield chunk, teratts.SAMPLE_RATE
+
+    return synthesize
+
+
 def setup_kokoro(runtime):
     from kokoro_onnx import Kokoro
     from onnxruntime import InferenceSession, SessionOptions, disable_telemetry_events
@@ -462,7 +480,7 @@ def pcm_chunks(chunks, backend):
     import numpy as np
 
     for audio, rate in chunks:
-        if backend not in ("piper", "voxcpm2", "fish-s2-pro") and rate != SAMPLE_RATE:
+        if backend not in ("piper", "voxcpm2", "fish-s2-pro", "terattsv2") and rate != SAMPLE_RATE:
             raise ValueError(f"Unexpected sample rate: {rate}")
         pcm = (np.clip(np.asarray(audio), -1, 1) * 32767).round().astype("<i2")
         if pcm.size:
@@ -570,7 +588,10 @@ def serve(runtime, backend):
         print(json.dumps(message, separators=(",", ":")), file=protocol, flush=True)
 
     with redirect_stdout(sys.stderr):
-        if backend == "kokoro":
+        if backend == "terattsv2":
+            synthesize = setup_tera(runtime)
+            warmup = ("Всё готово.", "tera_ru_f1")
+        elif backend == "kokoro":
             synthesize = setup_kokoro(runtime)
             warmup = ("Ready to play.", "af_heart")
         elif backend == "qwen":

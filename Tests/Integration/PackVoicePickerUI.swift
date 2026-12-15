@@ -185,7 +185,7 @@ struct PackVoicePickerCheck {
                 try await press(help)
             }
             precondition(!reader.isChangingVoicePacks)
-            print("PASS", ui.rawValue, "six offline voice pack popovers")
+            print("PASS", ui.rawValue, "seven offline voice pack popovers")
             let voices = VoiceBackend.silero.packVoices.filter { $0.language == ui }
             precondition(reader.missingLanguages(for: .silero, selection: reader.initialSelection(for: .silero)) == [ui])
             for backend in VoiceBackend.downloadablePacks {
@@ -228,6 +228,23 @@ struct PackVoicePickerCheck {
             precondition(reopened.availableSpeakers(for: ui == .english ? .russian : .english).count == 4)
             precondition(reopened.selectedSpeaker(for: ui) == voices[1])
             print("PASS", ui.rawValue, "all pack previews, cancel, Silero selection, fallback and persistence")
+            let tera = VoiceProcess(.terattsv2, installedModels: nil, developmentRuntime: root, script: root)
+            let manifest = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appending(path: "Voice/terattsv2.files")
+            for line in try String(contentsOf: manifest, encoding: .utf8).split(separator: "\n") {
+                let file = root.appending(path: String(line.split(separator: " ")[2]))
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data([1]).write(to: file)
+            }
+            let both = Reader(defaults: defaults, warmVoices: false, libraryRoot: root,
+                              voice: SubtitleVoice(processes: [.silero: process, .terattsv2: tera]), bundledCatalogue: nil)
+            precondition(both.availableSpeakers(for: .russian).prefix(4) == [.teraF1, .teraF2, .teraM1, .teraM5])
+            precondition(both.selectedSpeaker(for: .russian) == .teraF1)
+            window.contentView = NSHostingView(rootView: OfflineVoicePacks(reader: both).frame(width: 497))
+            try await Task.sleep(for: .milliseconds(300))
+            checkPackControls(both)
+            precondition(position("terattsv2-picker").x < position("silero-picker").x)
+            print("PASS", ui.rawValue, "installed TeraTTSv2 is first and Russian uses ru_f1")
             window.orderOut(nil)
             try await checkProfileOpen(reopened, root: root, ui: ui)
         }

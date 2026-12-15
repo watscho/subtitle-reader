@@ -12,7 +12,7 @@ struct GameProfilesTests {
         precondition(firstLaunch.profiles.count == 1 && starter.name == "GTA VI" && starter.recognitionPreset == "GTA VI")
         precondition(starter.mode == .game && starter.prioritizeCast && starter.remotePlay,
                      "A fresh GTA VI profile should be ready for PS Remote Play")
-        precondition(starter.settings.russianVoiceID == SubtitleSpeaker.voxFemaleRU.rawValue)
+        precondition(starter.settings.russianVoiceID == SubtitleSpeaker.teraF1.rawValue)
         precondition(starter.settings.englishVoiceID == SubtitleSpeaker.voxMale.rawValue)
         precondition(starter.settings.voxSpeed == 1.15 && starter.settings.volume == 1.3)
         let starterCharacters = firstLaunch.characters.roster(for: starter.rosterKey).characters

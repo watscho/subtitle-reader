@@ -1,12 +1,13 @@
 import Foundation
 
 enum VoiceBackend: String, CaseIterable {
+    case terattsv2
     case qwenDesign = "qwen-design"
     case voxcpm2
     case fish = "fish-s2-pro"
     case silero, kokoro, qwen, piper, macos
 
-    static let downloadablePacks: [Self] = [.voxcpm2, .qwenDesign, .silero, .fish, .qwen, .kokoro]
+    static let downloadablePacks: [Self] = [.terattsv2, .voxcpm2, .qwenDesign, .silero, .fish, .qwen, .kokoro]
 
     static func packOrder(installed: Set<Self>, language: AppLanguage) -> [Self] {
         // Keep the recommendation order within each installation group.
@@ -17,6 +18,9 @@ enum VoiceBackend: String, CaseIterable {
 
     var packTip: BilingualText? {
         switch self {
+        case .terattsv2:
+            BilingualText("Four Russian voices with automatic word stress. Choose a female or male voice for each character.",
+                          "Четыре русских голоса с автоматической расстановкой ударений. Для каждого персонажа можно выбрать женский или мужской голос.")
         case .voxcpm2:
             BilingualText("For conversations and cutscenes. Let the voice follow the mood of each line or describe the delivery yourself.",
                           "Для диалогов и сюжетных сцен. Интонация подбирается по тексту, но её можно задать и своими словами.")
@@ -44,6 +48,7 @@ enum VoiceBackend: String, CaseIterable {
     var title: String {
         switch self {
         case .silero: "Silero"
+        case .terattsv2: "TeraTTSv2"
         case .kokoro: "Kokoro"
         case .qwen: "Qwen"
         case .qwenDesign: "VoiceDesign 1.7B"
@@ -60,6 +65,7 @@ enum VoiceBackend: String, CaseIterable {
         case .silero:
             let mb = languages == [.russian] ? 148 : languages == [.english] ? 57 : 205
             return String(mb) + ui.text(" MB", " МБ")
+        case .terattsv2: return ui.text("915 MB", "915 МБ")
         case .kokoro: return ui.text("121 MB", "121 МБ")
         case .qwen: return ui.text("2 GB", "2 ГБ")
         case .qwenDesign, .voxcpm2: return ui.text("2.3 GB", "2,3 ГБ")
@@ -79,6 +85,7 @@ enum VoiceBackend: String, CaseIterable {
                 if installedLanguages == [.russian] { voices = ui.text("4 Russian voices", "4 русских голоса") }
                 else if installedLanguages == [.english] { voices = ui.text("4 English voices", "4 английских голоса") }
                 else { voices = ui.text("4 Russian · 4 English", "4 русских · 4 английских") }
+            case .terattsv2: voices = ui.text("4 Russian voices", "4 русских голоса")
             case .kokoro: voices = ui.text("2 English voices", "2 английских голоса")
             case .qwen: voices = ui.text("1 Russian voice", "1 русский голос")
             default: voices = ui.text("2 Russian · 2 English", "2 русских · 2 английских")
@@ -150,6 +157,10 @@ struct SubtitleSpeaker: Hashable {
     let language: AppLanguage
     let backend: VoiceBackend
 
+    static let teraF1 = Self(rawValue: "tera_ru_f1", title: "TeraTTSv2 · Женский 1 (ru_f1)", language: .russian, backend: .terattsv2)
+    static let teraF2 = Self(rawValue: "tera_ru_f2", title: "TeraTTSv2 · Женский 2 (ru_f2)", language: .russian, backend: .terattsv2)
+    static let teraM1 = Self(rawValue: "tera_ru_m1", title: "TeraTTSv2 · Мужской 1 (ru_m1)", language: .russian, backend: .terattsv2)
+    static let teraM5 = Self(rawValue: "tera_ru_m5", title: "TeraTTSv2 · Мужской 2 (ru_m5)", language: .russian, backend: .terattsv2)
     static let kseniya = Self(rawValue: "kseniya", title: "Silero · Женский 1 (RU)", language: .russian, backend: .silero)
     static let xenia = Self(rawValue: "xenia", title: "Silero · Женский 2 (RU)", language: .russian, backend: .silero)
     static let aidar = Self(rawValue: "aidar", title: "Silero · Мужской 1 (RU)", language: .russian, backend: .silero)
@@ -189,7 +200,8 @@ struct SubtitleSpeaker: Hashable {
         }
     }
 
-    static let allCases: [Self] = [.qwenDesignRussian, .qwenDesignMaleRussian, .qwenDesignEnglish, .qwenDesignMaleEnglish,
+    static let allCases: [Self] = [.teraF1, .teraF2, .teraM1, .teraM5,
+                                   .qwenDesignRussian, .qwenDesignMaleRussian, .qwenDesignEnglish, .qwenDesignMaleEnglish,
                                    .voxFemaleRU, .voxMaleRU, .voxFemale, .voxMale,
                                    .fishFemaleRU, .fishMaleRU, .fishFemaleEN, .fishMaleEN,
                                    .kseniya, .xenia, .aidar, .eugene, .alex, .jamie, .emma, .ryan,
@@ -241,11 +253,11 @@ struct VoiceSettings: Equatable {
     private var fishSpeed = VoiceSpeedProfile.fish.defaultSpeed
     private(set) var volume = Self.defaultVolume
     private(set) var backgroundVolume = Self.defaultBackgroundVolume
-    private(set) var russianSpeaker: SubtitleSpeaker = .voxFemaleRU
+    private(set) var russianSpeaker: SubtitleSpeaker = .teraF1
     private(set) var englishSpeaker: SubtitleSpeaker = .voxMale
 
     init(speed: Double = VoiceSpeedProfile.standard.defaultSpeed, volume: Double = VoiceSettings.defaultVolume,
-         russianSpeaker: SubtitleSpeaker = .voxFemaleRU, englishSpeaker: SubtitleSpeaker = .voxMale) {
+         russianSpeaker: SubtitleSpeaker = .teraF1, englishSpeaker: SubtitleSpeaker = .voxMale) {
         setSpeed(speed)
         setVolume(volume)
         if russianSpeaker.language == .russian { select(russianSpeaker) }
@@ -261,6 +273,10 @@ struct VoiceSettings: Equatable {
         if available.contains(selected) { return selected }
         let standard = VoiceSettings().speaker(for: language)
         if available.contains(standard) { return standard }
+        if language == .russian {
+            if let tera = available.first(where: { $0.backend == .terattsv2 }) { return tera }
+            if available.contains(.voxFemaleRU) { return .voxFemaleRU }
+        }
         let silero: SubtitleSpeaker = language == .russian ? .kseniya : .alex
         if available.contains(silero) { return silero }
         return available.first { $0.language == language }
@@ -323,7 +339,7 @@ struct VoiceSettings: Equatable {
         }
         var settings = VoiceSettings(speed: (defaults.object(forKey: speedKey) as? NSNumber)?.doubleValue ?? VoiceSpeedProfile.standard.defaultSpeed,
                                      volume: (defaults.object(forKey: volumeKey) as? NSNumber)?.doubleValue ?? Self.defaultVolume,
-                                     russianSpeaker: storedSpeaker(russianSpeakerKey, language: .russian, defaultSpeaker: .voxFemaleRU),
+                                     russianSpeaker: storedSpeaker(russianSpeakerKey, language: .russian, defaultSpeaker: .teraF1),
                                      englishSpeaker: storedSpeaker(englishSpeakerKey, language: .english, defaultSpeaker: .voxMale))
         if let saved = defaults.object(forKey: gameQwenSpeedKey) as? NSNumber {
             settings.setSpeed(saved.doubleValue, for: .gameQwen)

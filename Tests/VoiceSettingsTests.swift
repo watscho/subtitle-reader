@@ -46,7 +46,7 @@ struct VoiceSettingsTests {
             precondition(restored.speed(for: profile) == 1.47 && restored.speed == 1.38)
         }
         defaults.removePersistentDomain(forName: suite)
-        precondition(original.speaker(for: .russian) == .voxFemaleRU && original.speaker(for: .english) == .voxMale)
+        precondition(original.speaker(for: .russian) == .teraF1 && original.speaker(for: .english) == .voxMale)
         precondition(original.volume == 1.3 && original.speed(for: .voxcpm2) == 1.15)
         precondition(original.speaker(for: .english, available: [.alex, .voxMale]) == .voxMale)
         defaults.set("milena", forKey: "subtitleVoiceSpeaker")
@@ -111,7 +111,7 @@ struct VoiceSettingsTests {
         let packs = VoiceBackend.downloadablePacks
         precondition(Set(packs) == Set(VoiceBackend.allCases).subtracting([.macos, .piper]))
         for language in AppLanguage.allCases {
-            let ranked: [VoiceBackend] = [.voxcpm2, .qwenDesign, .silero, .fish]
+            let ranked: [VoiceBackend] = [.terattsv2, .voxcpm2, .qwenDesign, .silero, .fish]
                 + (language == .russian ? [.qwen, .kokoro] : [.kokoro, .qwen])
             for mask in 0..<(1 << packs.count) {
                 let installed = Set(packs.indices.filter { mask & (1 << $0) != 0 }.map { packs[$0] })
@@ -121,9 +121,14 @@ struct VoiceSettingsTests {
             let tips = packs.compactMap { $0.packTip?.localized(in: language) }
             precondition(Set(tips).count == packs.count && tips.allSatisfy { !$0.isEmpty })
         }
-        precondition(VoiceBackend.allCases.first == .qwenDesign)
+        precondition(VoiceBackend.allCases.first == .terattsv2)
         precondition(SubtitleSpeaker.allCases.filter { $0.language == .english }.prefix(2) == [.qwenDesignEnglish, .qwenDesignMaleEnglish])
-        precondition(SubtitleSpeaker.allCases.filter { $0.language == .russian }.prefix(2) == [.qwenDesignRussian, .qwenDesignMaleRussian])
+        precondition(SubtitleSpeaker.allCases.filter { $0.language == .russian }.prefix(4) == [.teraF1, .teraF2, .teraM1, .teraM5])
+        precondition(original.speaker(for: .russian, available: [.kseniya, .voxFemaleRU]) == .voxFemaleRU)
+        precondition(original.speaker(for: .russian, available: [.kseniya, .teraF2]) == .teraF2)
+        for speaker in VoiceBackend.terattsv2.packVoices {
+            precondition(speaker.language == .russian && speaker.characterGender != nil)
+        }
         precondition(restoredDesign.speaker(for: .russian, available: [.qwenRussian, .qwenDesignRussian]) == .qwenDesignRussian)
         precondition(restoredDesign.speaker(for: .russian, available: [.qwenRussian]) == .qwenRussian)
         precondition(restoredDesign.speaker(for: .english) == .heart)
