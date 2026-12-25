@@ -1217,11 +1217,7 @@ final class Reader: ObservableObject {
                     self.status = message
                 }
             }
-            if activeGame.remotePlay {
-                source.configuration.minimumFrameInterval = CMTime(value: 1, timescale: 8)
-            }
-            let stream = SCStream(filter: source.filter, configuration: source.configuration, delegate: capture)
-            try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: capture.queue)
+            let stream = try capture.makeStream(for: source)
             self.capture = capture
             self.stream = stream
             try await stream.startCapture()

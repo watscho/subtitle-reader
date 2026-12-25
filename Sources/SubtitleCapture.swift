@@ -5,8 +5,8 @@ import OSLog
 import ScreenCaptureKit
 import CoreVideo
 
-// Stream image state is protected by imageLock. The live OCR request, history, and gate
-// are confined to recognitionQueue.
+// Stream image state is protected by imageLock. The choice of frames is confined to queue. The live OCR
+// request, history, and gate are confined to recognitionQueue.
 final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     // The prepared helper is handed off once to the live capture's serial queue.
     struct PreparedRecognition: @unchecked Sendable {
@@ -31,6 +31,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     private var lastContrastSeconds: TimeInterval = 0
     private(set) var visionMS = 0.0
     private(set) var visionPasses = 0
+    private(set) var totalVisionPasses = 0
     private(set) var usedRemoteRetry = false
     private let worker: OCRWorker
     private var orientation = SubtitleOrientation()
@@ -45,13 +46,18 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     private var replacedFrames = 0
     private let onRecovery: (@Sendable (Bool) -> Void)?
     private struct Image {
+        /// The selected region, or the whole frame when its content rectangle is unknown.
         let pixels: CVPixelBuffer
+        let npc: CVPixelBuffer?
         let content: CGRect?
-        let at: TimeInterval
-        let generation: UInt64
+        let isCropped: Bool
+        var at: TimeInterval
+        var generation: UInt64 = 0
         var savedStrength: Double?
-        var npc: CVPixelBuffer?
     }
+    private var sampler: CaptionSampler
+    private var newest: Image?
+    private var stillPictureCheck = false
     private var latestImage: Image?
     private var displaced: [Image] = []
     private var catchingUp = false
@@ -84,7 +90,17 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         self.npcRegion = npcRegion
         self.worker = preparedRecognition?.worker ?? OCRWorker()
         self.sampleInterval = remotePlay && onPreview == nil ? 0.125 : 0.2
+        self.sampler = CaptionSampler(interval: sampleInterval, confirmation: remotePlay ? 0.06 : 0.1)
         super.init()
+    }
+
+    /// The reader and the window latency test open their streams here, so both use the same settings.
+    func makeStream(for source: CaptureSource) throws -> SCStream {
+        // Look at every frame of a 30 fps game. CaptionSampler reads far fewer of them.
+        source.configuration.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        let stream = SCStream(filter: source.filter, configuration: source.configuration, delegate: self)
+        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        return stream
     }
 
     func setSpeakerDetection(_ enabled: Bool) {
@@ -192,10 +208,12 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             guard let pixels = sampleBuffer.imageBuffer else { return }
             let content = windowRegion != nil || npcRegion != nil ? WindowRegion.contentPixels(in: pixels, metadata: frame) : nil
             let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            submit(pixels, content: content, timestamp: timestamp, at: ProcessInfo.processInfo.systemUptime)
+            receive(crop(pixels, content: content, at: ProcessInfo.processInfo.systemUptime), timestamp: timestamp)
         case .idle:
             break // The previously observed screen is still visible.
         default:
+            sampler.reset()
+            newest = nil
             let changed = imageLock.withLock {
                 guard !stopped, !lastSuspended else { return false }
                 lastSuspended = true
@@ -216,17 +234,64 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         }
     }
 
-    // Called serially on the stream queue. A displaced crop may be the only
-    // frame of a line. Never retain another surface from the stream's pool.
+    /// Copy the selected region at once, so that no surface of the stream's pool is held while Vision is busy.
+    private func crop(_ pixels: CVPixelBuffer, content: CGRect?, at: TimeInterval) -> Image {
+        let bounds = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
+        let known = content ?? (windowRegion == nil && npcRegion == nil ? bounds : nil)
+        guard let known, !known.isEmpty,
+              let text = WindowRegion.copy(pixels, rect: windowRegion?.pixelRect(in: known) ?? bounds) else {
+            return Image(pixels: pixels, npc: nil, content: content, isCropped: false, at: at)
+        }
+        return Image(pixels: text, npc: npcRegion.flatMap { $0.crop(pixels, content: known) }, content: content, isCropped: true, at: at)
+    }
+
+    /// Runs on the stream queue for each frame.
+    private func receive(_ image: Image, timestamp: CMTime) {
+        guard image.isCropped else {
+            enqueue(image, timestamp: timestamp)
+            return
+        }
+        if let newest, newest.content != image.content || CVPixelBufferGetWidth(newest.pixels) != CVPixelBufferGetWidth(image.pixels) {
+            sampler.reset()
+        }
+        newest = image
+        if sampler.shouldRead(image.pixels, at: image.at) { enqueue(image, timestamp: timestamp) }
+        checkStillPicture()
+    }
+
+    private func checkStillPicture() {
+        guard !stillPictureCheck, let deadline = sampler.stillPictureDeadline else { return }
+        stillPictureCheck = true
+        // Leave a moving picture time to bring a newer frame first.
+        let delay = max(0, deadline - ProcessInfo.processInfo.systemUptime) + 0.04
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            stillPictureCheck = false
+            let now = ProcessInfo.processInfo.systemUptime
+            if let deadline = sampler.stillPictureDeadline, now >= deadline + 0.03, var image = newest {
+                image.at = now
+                sampler.readStillPicture(at: now)
+                enqueue(image, timestamp: .invalid)
+            }
+            checkStillPicture()
+        }
+    }
+
     func submit(_ pixels: CVPixelBuffer, content: CGRect?, timestamp: CMTime, at: TimeInterval) {
-        let geometry = content ?? CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels),
-                                         height: CVPixelBufferGetHeight(pixels))
+        enqueue(crop(pixels, content: content, at: at), timestamp: timestamp)
+    }
+
+    // Called serially on the stream queue. A displaced crop may be the only frame of a line.
+    private func enqueue(_ image: Image, timestamp: CMTime) {
+        let at = image.at
+        let geometry = image.content ?? CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(image.pixels),
+                                               height: CVPixelBufferGetHeight(image.pixels))
         let candidate = imageLock.withLock { () -> Image? in
             guard remotePlay, onPreview == nil, !catchingUp, incomingGeometry == geometry,
                   let previous = latestImage, at - previous.at <= RemotePlayFrames.historyWindow else { return nil }
             return previous
         }
-        // Pixel access can wait on the GPU. Keep it outside the sampling lock.
+        // Keep pixel access outside the sampling lock.
         let saved = candidate.flatMap(saveDisplaced)
         imageLock.withLock {
             guard !stopped else { return }
@@ -255,27 +320,19 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                     replacedFrames += 1
                 }
             }
-            latestImage = Image(pixels: pixels, content: content, at: at, generation: generation)
+            latestImage = image
+            latestImage?.generation = generation
             scheduleSampleIfNeeded()
         }
     }
 
     private func saveDisplaced(_ image: Image) -> Image? {
-        let bounds = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(image.pixels), height: CVPixelBufferGetHeight(image.pixels))
-        if (windowRegion != nil || npcRegion != nil) && image.content == nil { return nil }
-        let content = image.content ?? bounds
-        let rect = windowRegion?.pixelRect(in: content) ?? bounds
-        let npc = npcRegion?.pixelRect(in: content)
+        let sizes = [image.pixels, image.npc].compactMap { $0 }.map { CVPixelBufferGetWidth($0) * CVPixelBufferGetHeight($0) }
         // Limit private storage to half a megapixel per pair of crops.
-        guard rect.width * rect.height + (npc.map { $0.width * $0.height } ?? 0) <= 524_288,
-              let crop = WindowRegion.copy(image.pixels, rect: rect),
-              let sample = RemotePlaySample(pixels: crop), sample.hasTextEdges else { return nil }
-        var copy = Image(pixels: crop, content: image.content, at: image.at, generation: image.generation,
-                         savedStrength: sample.edgeStrength * Double(sample.edgeCount))
-        if let npc {
-            guard let name = WindowRegion.copy(image.pixels, rect: npc) else { return nil }
-            copy.npc = name
-        }
+        guard image.isCropped, sizes.reduce(0, +) <= 524_288, npcRegion == nil || image.npc != nil,
+              let sample = RemotePlaySample(pixels: image.pixels), sample.hasTextEdges else { return nil }
+        var copy = image
+        copy.savedStrength = sample.edgeStrength * Double(sample.edgeCount)
         return copy
     }
 
@@ -309,25 +366,17 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             }
             catchingUp = false
             latestImage = nil
-            // Remote Play already delivers at most 8 Hz. Scheduling from the
-            // observation keeps dispatch jitter from accumulating on every frame.
-            nextSampleAt = (remotePlay && onPreview == nil ? latest.at : now) + sampleInterval
+            // CaptionSampler already spaced the frames of a live stream.
+            nextSampleAt = onPreview == nil ? 0 : now + sampleInterval
             return latest
         }
         guard let image = pending else { return }
         let observedAt = image.at
-        let pixels: CVPixelBuffer
-        if let windowRegion, image.savedStrength == nil {
-            // The stream keeps a fixed output size even when the window is resized.
-            guard let content = image.content, !content.isEmpty,
-                  let cropped = windowRegion.crop(image.pixels, content: content) else {
-                resetHistory()
-                publish(SubtitleFrame(hasDialogue: nil), at: observedAt)
-                return
-            }
-            pixels = cropped
-        } else {
-            pixels = image.pixels
+        let pixels = image.pixels
+        guard image.isCropped else {
+            resetHistory()
+            publish(SubtitleFrame(hasDialogue: nil), at: observedAt)
+            return
         }
         do {
             let geometry = image.content ?? CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels),
@@ -363,18 +412,14 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                     onPreview(text)
                 }
             } else {
-                let readNPCName: (() -> String?)? = detectSpeakers ? npcRegion.map { region in
-                    { [self] in
-                        if let npc = image.npc { return recognizeNPCName(in: npc) }
-                        guard let content = image.content, let crop = region.crop(image.pixels, content: content) else { return nil }
-                        return recognizeNPCName(in: crop)
-                    }
-                } : nil
+                let readNPCName: (() -> String?)? = detectSpeakers && npcRegion != nil
+                    ? { [self] in image.npc.flatMap(recognizeNPCName) } : nil
                 var nextGate = gate
                 let frame = nextGate.readFrame(recognized?.line.text ?? "", confidence: recognized?.confidence ?? 0,
                                                highlightedObjective: recognized?.highlightedObjective, detectSpeakers: detectSpeakers,
                                                speakerRule: speakerRule, remotePlay: remotePlay,
-                                               corroborated: recognized?.corroborated == true, readNPCName: readNPCName)
+                                               corroborated: recognized?.corroborated == true, observedAt: observedAt,
+                                               readNPCName: readNPCName)
                 // A resize or suspension can invalidate both crops while the second Vision request runs.
                 guard isCurrent() else { resetHistory(); return }
                 gate = nextGate
@@ -582,6 +627,7 @@ final class SubtitleCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
 
     private func perform(_ pixels: CVPixelBuffer, mirrored: Bool, language: AppLanguage? = nil) throws -> [OCRRow] {
         visionPasses += 1
+        totalVisionPasses += 1
         let start = ProcessInfo.processInfo.systemUptime
         defer {
             let ms = (ProcessInfo.processInfo.systemUptime - start) * 1000

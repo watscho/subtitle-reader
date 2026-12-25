@@ -162,7 +162,7 @@ To diagnose a delayed line on your Mac, run the following command while reading.
 log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND category == "SpeechTiming"'
 ```
 
-**PS Remote Play OCR** samples the selected window at 8 Hz during reading. It can keep up to two additional subtitle crops during slowdowns to catch brief replies. See the [Game mode guide](docs/game-mode.md) for speaker name matching and the [gameplay replay results](docs/research/performance-build123.md) for recognition and playback timings.
+**PS Remote Play OCR** watches the selected window at 30 frames a second, reads a new caption on its first frame and otherwise samples at 8 Hz. It can keep up to two additional subtitle crops during slowdowns to catch brief replies. See the [Game mode guide](docs/game-mode.md) for speaker name matching and the [gameplay replay results](docs/research/performance-build123.md) for recognition and playback timings.
 
 ### Move a voiced profile to another Mac
 

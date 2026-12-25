@@ -367,6 +367,46 @@ struct SubtitleGateTests {
             precondition(read("Кол").subtitles.count == 1)
         }
         do {
+            // Vision alternates between both names while «Мэнди: Знаю, ч-что врешь...» stays on screen.
+            var gate = SubtitleGate()
+            func read(_ name: String) -> SubtitleFrame {
+                gate.readFrame(name + ": Знаю, ч-что врешь...", detectSpeakers: true, remotePlay: true, corroborated: true)
+            }
+            precondition(read("Мэнди").subtitles.count == 1)
+            for name in ["Манди", "Манди", "Мэнди", "Манди"] {
+                let next = read(name)
+                precondition(next.subtitles.isEmpty && next.speakerCorrections.isEmpty, "A label misread repeated Mandy's line")
+            }
+            gate = SubtitleGate()
+            precondition(read("Манди").subtitles.count == 1)
+            precondition(read("Мэнди").speakerCorrections.first?.speakerLabel == "Мэнди")
+        }
+        do {
+            // Thirty letters a second add two between reads. The line is spoken once, when it is complete.
+            let line = "Мы с тобой должны были пожениться"
+            var gate = SubtitleGate(), now = 1.0, spoken: [String] = []
+            for count in stride(from: 5, through: line.count + 8, by: 2) {
+                now += 0.06
+                spoken += gate.readFrame(String(line.prefix(count)), detectSpeakers: true, remotePlay: true, observedAt: now)
+                    .subtitles.map(\.text)
+            }
+            precondition(spoken == [line], "Typed text was read in parts: \(spoken)")
+        }
+        do {
+            // Reads of a changing picture can follow every 60 ms. Eight misses then last half a second.
+            var gate = SubtitleGate(), now = 10.0
+            func read(_ text: String, after gap: Double) -> [SubtitleLine] {
+                now += gap
+                return gate.readFrame(text, detectSpeakers: true, remotePlay: true, corroborated: !text.isEmpty, observedAt: now).subtitles
+            }
+            let line = "Джейсон: Ладно, вроде бы все."
+            precondition(read(line, after: 0).count == 1)
+            for _ in 0..<9 { precondition(read("", after: 0.06).isEmpty) }
+            precondition(read(line, after: 0.06).isEmpty, "Frequent reads repeated a visible line")
+            for _ in 0..<9 { precondition(read("", after: 0.125).isEmpty) }
+            precondition(read(line, after: 0.125).count == 1, "The same words after a second are a new line")
+        }
+        do {
             let tail = "и ты - ответ на мои молитвы."
             let full = "Незнакомый человек: Я усердно молился,\n" + tail
             var gate = SubtitleGate()

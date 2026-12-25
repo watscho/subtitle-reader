@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Speech starts sooner after a subtitle appears. In live window tests with warm Silero, the median from the first visible frame to the first sound fell from 329 to 191 ms for separate lines and from 775 to 539 ms in fast exchanges. New text is read on its first frame, and playback no longer loses 75–85 ms at the start of each line. [Measurements and limits](docs/research/subtitle-to-sound-dec25.md)
+
+- Fixed a visible line of Mandy's being spoken twice when recognition switched between «Мэнди» and «Манди», and a short last word being separated from its subtitle. A line that the game types letter by letter is read once it is complete.
+
+- If the audio output changes during a line, the line continues on the new device.
+
 - TeraTTSv2 now warms at game start even during a memory warning. Its four voices share one worker for 30 seconds of idle time during a warning and 60 seconds normally. Stop releases the worker immediately.
 
 - Every Game mode profile can match subtitle speakers against a second window region. Reopening the saved window restores both regions and the **Use speaker name** checkbox.

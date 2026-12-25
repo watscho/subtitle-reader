@@ -1,0 +1,33 @@
+kind	role	ru	en
+ordinary	jason	Смотри, дождь закончился.	Look, the rain has stopped.
+ordinary	lucia	Наконец-то! Поехали.	Finally! Let's go.
+ordinary	jason	Где ключи?	Where are the keys?
+ordinary	lucia	Они лежат в бардачке.	They're in the glove box.
+ordinary	vendor	Горячий кофе, подходите!	Hot coffee, come and get it!
+ordinary	jason	Возьми мне один.	Grab me one.
+ordinary	lucia	Без сахара, как всегда?	No sugar, as always?
+ordinary	jason	Да.	Yes.
+brief	lucia	Пригнись!	Get down!
+ordinary	jason	Кто это был?	Who was that?
+wrapped	lucia	Старый знакомый моего брата. Лучше не спрашивай.	An old friend of my brother's. You had better not ask.
+ordinary	jason	Ладно, молчу.	Fine, I'll keep quiet.
+fade	lucia	Сверни за мостом налево.	Turn left after the bridge.
+ordinary	jason	Там же одностороннее.	But that's one way.
+ordinary	narrator	Город просыпается медленно.	The city is waking up slowly.
+ordinary	lucia	Слышишь сирену?	Do you hear the siren?
+ordinary	jason	Это не за нами.	It's not for us.
+brief	jason	Тормози!	Hit the brakes!
+ordinary	lucia	Прости, отвлеклась.	Sorry, I got distracted.
+ordinary	vendor	Сегодня скидка на фрукты!	Fruit is on sale today!
+ordinary	jason	Остановись у заправки.	Stop at the gas station.
+ordinary	lucia	Бак почти полный.	The tank is almost full.
+fade	jason	Мне нужно позвонить.	I need to make a call.
+ordinary	lucia	У тебя пять минут.	You have five minutes.
+wrapped	jason	Если я не вернусь, уезжай без меня и ничего не жди.	If I don't come back, leave without me and don't wait.
+ordinary	lucia	Даже не думай.	Don't even think about it.
+ordinary	narrator	Телефон звонит дважды.	The phone rings twice.
+ordinary	jason	Алло, это я.	Hello, it's me.
+brief	lucia	Быстрее!	Hurry!
+fade	lucia	Они уже рядом.	They're close.
+ordinary	jason	Заводи машину.	Start the car.
+ordinary	lucia	Уже завела.	Already did.

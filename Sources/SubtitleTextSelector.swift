@@ -94,13 +94,20 @@ enum SubtitleTextSelector {
         }
         guard let primary = anchors.min(by: { anchorScore($0) < anchorScore($1) }) else { return nil }
 
+        // The box of a last word such as "ask." has no room for capitals or descenders, so it is much lower than the row above.
+        func isShortEnding(_ line: Observation, _ row: Observation) -> Bool {
+            let (upper, lower) = line.bounds.midY > row.bounds.midY ? (line, row) : (row, line)
+            return detectSpeakers && lower.text.last?.isPunctuation == true && (1...7).contains(lower.text.filter(\.isLetter).count)
+                && upper.bounds.midY - lower.bounds.midY <= upper.bounds.height * 1.8
+                && abs(upper.bounds.midX - lower.bounds.midX) < 0.035
+        }
         func adjacent(_ line: Observation, to row: Observation) -> Bool {
             let height = max(line.bounds.height, row.bounds.height)
             let distance = abs(line.bounds.midY - row.bounds.midY)
             let alignment = max(0.055, height * frameSize.height * 1.5 / frameSize.width)
             return distance >= height * 0.45 && distance <= height * 3
                 && abs(line.bounds.midX - row.bounds.midX) <= alignment
-                && min(line.bounds.height, row.bounds.height) >= height * 0.62
+                && min(line.bounds.height, row.bounds.height) >= height * (isShortEnding(line, row) ? 0.35 : 0.62)
         }
 
         let neighbors = candidates.filter { adjacent($0, to: primary) }

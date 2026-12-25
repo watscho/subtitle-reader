@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Darwin
 import Foundation
@@ -18,7 +19,10 @@ struct DialogueAudioTests {
         defer { try? files.removeItem(at: root) }
         try checkFiles(in: root)
         try checkAAC(in: root)
-        if CommandLine.arguments.contains("--real-voice") { try await checkRecordedTiming(in: root) }
+        if CommandLine.arguments.contains("--real-voice") {
+            try await checkRecordedTiming(in: root)
+            try await checkOutputChange(in: root)
+        }
         try checkKeys(in: root)
         try await checkLegacyKeys(in: root)
         try await checkScheduling(in: root)
@@ -503,6 +507,31 @@ for line in sys.stdin:
         try await wait { remaining != nil }
         precondition((3.8...4.0).contains(remaining!), "The player counted only buffered packets for a four-second take")
         precondition(voice.remainingNormalSeconds(estimate: 12) <= 4.0, "Text length overrode the recording")
+    }
+
+    /// The engine stops itself when the user switches headphones. The line must go on and report its end.
+    private static func checkOutputChange(in root: URL) async throws {
+        let url = root.appending(path: String(repeating: "e", count: 64) + ".pcm")
+        let writer = try DialogueAudioFile.Writer(url)
+        try writer.append(Data(repeating: 0, count: 48_000 * 2 * 6 / 5), rate: 48_000)
+        try writer.finish()
+        let voice = SubtitleVoice(processes: [:])
+        defer { voice.stop() }
+        let output = Mirror(reflecting: voice).children.first { $0.label == "engine" }?.value as! AVAudioEngine
+        var started = false, ended = false
+        voice.playCachedAudio(at: url, speaker: .kseniya, settings: VoiceSettings(volume: 0),
+                              speed: 1, tuning: VoiceTuning(), onFirstBuffer: { _, _ in started = true }) { error in
+            precondition(error == nil)
+            ended = true
+        }
+        try await wait { started }
+        try await Task.sleep(for: .milliseconds(300))
+        output.stop()
+        let remaining = voice.remainingNormalSeconds(estimate: 0)
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(!ended && voice.remainingNormalSeconds(estimate: 0) == remaining && (0.5...1.1).contains(remaining))
+        NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: output)
+        try await wait { ended }
     }
 
     private static func checkRealVoice(in root: URL) async throws {

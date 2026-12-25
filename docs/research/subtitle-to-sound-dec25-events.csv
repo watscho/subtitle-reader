@@ -1,0 +1,249 @@
+build,source,line,kind,role,text,recognized,voice,starts,wait_for_frame_ms,recognition_ms,queue_ms,first_pcm_ms,schedule_ms,output_ms,total_ms
+before,uWcy5yQ9wvc 12:07,1,fast,aidar,Дебильный район! Все через одно место.,Дебильный район! Все через одно место.,aidar,1,121.9,45.1,4.9,55.0,4.0,128.4,359.3
+before,uWcy5yQ9wvc 12:07,2,fast,aidar,"Ты! Выкладывай деньги, быстро!","Ты! Выкладывай деньги, быстро!",aidar,1,6.1,87.0,862.0,5.0,3.0,0.3,963.5
+before,uWcy5yQ9wvc 12:07,3,ordinary,aidar,Побыстрее!,Побыстрее!,aidar,1,100.2,161.7,1.6,21.0,3.0,129.9,417.4
+before,uWcy5yQ9wvc 12:07,4,ordinary,aidar,Все!,Все!,aidar,1,66.7,178.9,2.5,26.0,6.0,129.7,409.8
+before,uWcy5yQ9wvc 12:07,5,ordinary,aidar,"Забирай, больше тут нет.","Забирай, больше тут нет.",aidar,1,73.4,80.5,3.5,34.0,2.0,129.4,322.8
+before,uWcy5yQ9wvc 12:07,6,fast,aidar,"Надеюсь, там и правда все.","Надеюсь, там и правда все.",aidar,1,5.3,74.8,339.2,5.0,4.0,126.5,554.8
+before,uWcy5yQ9wvc 12:07,7,ordinary,aidar,Я ее держу!,Я ее держу!,aidar,1,1.8,201.7,3.6,23.0,4.0,130.7,364.8
+before,uWcy5yQ9wvc 12:07,8,ordinary,aidar,Отцепись от меня!,Отцепись от меня!,aidar,1,110.5,164.8,3.0,27.0,1.0,159.6,465.8
+before,uWcy5yQ9wvc 12:07,9,ordinary,aidar,А-а-а! Какого хрена!,А-а-а! Какого хрена!,aidar,1,67.8,159.9,4.1,38.0,10.0,168.8,448.5
+before,uWcy5yQ9wvc 12:07,10,brief,aidar,"Ну все, ну все! Угомонись, сука.",,,0,76.9,,,,,,
+before,uWcy5yQ9wvc 12:07,11,fast,aidar,Уф... Уф!,Уф... Уф!,aidar,1,30.8,214.4,0.5,36.0,1.0,167.8,450.5
+before,uWcy5yQ9wvc 12:07,12,ordinary,aidar,Лежать!,Лежать!,aidar,1,87.2,202.8,5.3,22.0,9.0,128.2,454.5
+before,uWcy5yQ9wvc 12:07,13,ordinary,aidar,"Ох, черт...",ох. черт...,aidar,1,91.3,202.1,0.7,27.0,8.0,151.1,480.2
+before,uWcy5yQ9wvc 12:07,14,ordinary,aidar,"А ну, все назад! Не провоцируйте меня!","А ну, все назад! Не провоцируйте меня!",aidar,1,-1.9,91.9,78.1,47.0,1.0,145.0,361.2
+before,HGc7_joO3J0 44:10,1,ordinary,eugene,"Он будет выглядеть так, будто только с конвейера сошел...","Он будет выглядеть так, будто только с конвейера сошел...",eugene,1,60.8,86.9,1.1,34.0,8.0,172.7,363.5
+before,HGc7_joO3J0 44:10,2,ordinary,eugene,"Назови цвет, ну.","Назови цвет, ну.",eugene,1,-1.7,88.3,0.7,25.0,0.0,171.9,284.3
+before,xzBwLrp3IJI 16:04,1,ordinary,aidar,Уф-ф...,Уф-ф...,aidar,1,28.2,168.8,0.6,17.0,2.0,128.7,345.4
+before,xzBwLrp3IJI 16:04,2,ordinary,kseniya,Ой! Забыла про него.,Ой! Забыла про него.,kseniya,1,68.0,89.5,3.5,36.0,10.0,165.0,372.0
+before,xzBwLrp3IJI 16:04,3,ordinary,aidar,Это был?..,Это был?..,aidar,1,67.4,81.1,1.0,23.0,3.0,166.9,342.4
+before,xzBwLrp3IJI 16:04,4,fast,kseniya,"Ну, деньги я отправила...","Ну, деньги я отправила...",kseniya,1,70.1,84.3,0.8,31.0,8.0,171.2,365.4
+before,xzBwLrp3IJI 16:04,5,ordinary,aidar,"Ага. Э-э, спасибо.","Ага. Э-э, спасибо.",aidar,1,-11.8,87.6,1.4,28.0,4.0,155.2,264.4
+before,xzBwLrp3IJI 16:04,6,ordinary,aidar,"Ладно, вроде бы все.","Ладно, вроде бы все.",aidar,1,40.6,99.9,1.2,34.0,4.0,128.8,308.4
+before,xzBwLrp3IJI 16:04,7,ordinary,aidar,Починил...,Починил...,aidar,1,43.3,78.4,0.7,25.0,7.0,128.8,283.1
+before,xzBwLrp3IJI 16:04,8,ordinary,kseniya,"Это папины, но я думаю, он про них уже забыл. Возьми за починку раковины.","Это папины, но я думаю, он про них уже забыл. Возьми за починку раковины.",kseniya,1,85.9,107.4,0.7,85.0,2.0,122.5,403.4
+before,xzBwLrp3IJI 16:04,9,ordinary,aidar,"О, спасибо, Мэнди.","О, спасибо, Мэнди.",aidar,1,110.2,82.9,1.2,31.0,7.0,166.9,399.1
+before,xzBwLrp3IJI 16:04,10,ordinary,kseniya,"Что такое, Джейсон? Я тебе не нравлюсь?","Что такое, Джейсон? Я тебе не нравлюсь?",kseniya,1,33.3,92.4,0.7,50.0,1.0,124.8,302.1
+before,xzBwLrp3IJI 16:04,11,fast,aidar,Чего?,Чего?,aidar,1,-5.2,82.2,0.8,22.0,8.0,149.3,257.2
+before,xzBwLrp3IJI 16:04,12,fast,kseniya,Кто она?,Кто она?,kseniya,1,85.5,87.9,1.1,24.0,2.0,128.9,329.5
+before,xzBwLrp3IJI 16:04,13,ordinary,aidar,Нет никого!,Нет никого!,aidar,1,10.3,88.8,4.2,22.0,2.0,128.8,256.2
+before,xzBwLrp3IJI 16:04,14,ordinary,kseniya,Ты врешь.,Ты врешь.,kseniya,1,41.4,81.2,0.8,31.0,4.0,171.7,330.2
+before,xzBwLrp3IJI 16:04,15,ordinary,aidar,"Нет, не вру.","Нет, не вру.",aidar,1,74.9,94.8,1.2,22.0,4.0,129.2,326.2
+before,xzBwLrp3IJI 16:04,16,ordinary,kseniya,"Знаю, ч-что врешь...","Знаю, ч-что врешь...",kseniya,3,74.1,209.5,0.5,32.0,6.0,128.8,450.9
+before,xzBwLrp3IJI 16:04,17,ordinary,kseniya,"Я говорила с барменшей в «Ржавом якоре». Она сказала, что у тебя бывшая в тюрьме.","Я говорила с барменшей в «Ржавом якоре». Она сказала, что у тебя бывшая в тюрьме.",kseniya,1,28.6,98.5,942.5,0.0,7.0,0.9,1077.5
+before,xzBwLrp3IJI 16:04,18,ordinary,kseniya,"Ох. Ты хочешь вернуться к ней, да?","Ох. Ты хочешь вернуться к ней, да?",kseniya,1,27.8,88.6,1.4,44.0,3.0,165.0,329.9
+before,xzBwLrp3IJI 16:04,19,ordinary,aidar,Все сложно.,Все сложно.,aidar,1,54.6,168.7,1.0,22.0,7.0,126.9,380.2
+before,xzBwLrp3IJI 16:04,20,ordinary,kseniya,Скажи правду!,Скажи правду.,kseniya,1,76.6,166.1,1.2,25.0,9.0,129.0,406.9
+before,xzBwLrp3IJI 16:04,21,ordinary,aidar,"Успокойся, а то мне не по себе уже.","Успокойся, а то мне не по себе уже.",aidar,1,-7.4,82.4,0.7,33.0,0.0,155.3,263.9
+before,xzBwLrp3IJI 16:04,22,fast,kseniya,"Нет! С-с-скажи! Что т-такого есть у преступницы, чего нет у меня?","Нет! С-с-скажи! Что т-такого есть у преступницы, чего нет у меня?",kseniya,1,51.8,94.0,188.2,0.0,6.0,120.0,459.9
+before,xzBwLrp3IJI 16:04,23,fast,aidar,"Слушай, у меня дела.","Слушай, у меня дела.",aidar,1,49.0,80.9,1.1,22.0,0.0,130.6,283.6
+before,xzBwLrp3IJI 16:04,24,fast,kseniya,"Нет, Джейсон, скажи мне! Мы с тобой должны были пожениться!","Нет, Джейсон, скажи мне! Мы с тобой должны были пожениться!",kseniya,1,76.8,89.7,166.3,0.0,6.0,121.4,460.3
+before,xzBwLrp3IJI 16:04,25,ordinary,aidar,Да мы едва знакомы!,Да мы едва знакомы!,aidar,1,51.5,81.9,2.2,32.0,10.0,128.7,306.3
+before,xzBwLrp3IJI 16:04,26,ordinary,kseniya,"Это что было? Свали, Джейсон! Ты облажался!","Это что было? Свали, Джейсон! Ты облажался!",kseniya,1,67.7,78.0,1.1,42.0,5.0,159.8,353.6
+before,xzBwLrp3IJI 16:04,27,ordinary,eugene,"Едрить твою дивизию! Им что, трудно припарковаться на своей стороне?","Едрить твою дивизию! Им что, трудно припарковаться на своей стороне?",eugene,1,30.0,81.1,0.9,51.0,6.0,154.2,323.3
+before,xzBwLrp3IJI 16:04,28,ordinary,eugene,"Какими ж надо быть тупыми, чтобы оставить эту колымагу здесь!","Какими ж надо быть тупыми, чтобы оставить эту колымагу здесь!",eugene,1,6.9,183.0,0.7,40.0,1.0,162.6,394.3
+before,generated ru,1,ordinary,jason,"Смотри, дождь закончился.","Смотри, дождь закончился.",aidar,1,100.4,76.1,0.9,30.0,8.0,132.8,348.2
+before,generated ru,2,ordinary,lucia,Наконец-то! Поехали.,Наконец-то! Поехали.,kseniya,1,3.2,69.3,0.7,27.0,9.0,164.7,273.9
+before,generated ru,3,ordinary,jason,Где ключи?,Где ключи?,aidar,1,42.4,85.5,0.6,18.0,10.0,130.5,286.9
+before,generated ru,4,ordinary,lucia,Они лежат в бардачке.,Они лежат в бардачке.,kseniya,1,80.6,75.3,0.7,23.0,0.0,160.9,340.6
+before,generated ru,5,ordinary,vendor,"Горячий кофе, подходите!","Горячий кофе, подходите!",kseniya,1,-10.0,166.5,0.7,37.0,2.0,143.5,339.6
+before,generated ru,6,ordinary,jason,Возьми мне один.,Возьми мне один.,aidar,1,24.3,72.0,1.1,20.0,0.0,130.3,247.6
+before,generated ru,7,ordinary,lucia,"Без сахара, как всегда?","Без сахара, как всегда?",kseniya,1,51.7,68.6,0.5,22.0,6.0,170.5,319.3
+before,generated ru,8,ordinary,jason,Да.,Да.,aidar,1,93.2,161.3,1.1,14.0,3.0,129.7,402.3
+before,generated ru,9,brief,lucia,Пригнись!,Пригнись!,kseniya,1,4.9,158.2,1.3,16.0,3.0,143.9,327.3
+before,generated ru,10,ordinary,jason,Кто это был?,Кто это был?,aidar,1,33.3,69.6,1.5,19.0,7.0,128.5,259.0
+before,generated ru,11,wrapped,lucia,Старый знакомый моего брата. Лучше не спрашивай.,Старый знакомый моего брата. Лучше не спрашивай.,kseniya,1,69.3,94.2,0.8,47.0,10.0,129.6,351.0
+before,generated ru,12,ordinary,jason,"Ладно, молчу.","Ладно, молчу.",aidar,1,35.0,70.3,0.7,24.0,3.0,129.6,262.6
+before,generated ru,13,fade,lucia,Сверни за мостом налево.,Сверни за мостом налево.,kseniya,1,76.3,204.5,0.8,24.0,4.0,125.0,434.6
+before,generated ru,14,ordinary,jason,Там же одностороннее.,Там же одностороннее.,aidar,1,-7.8,106.8,1.3,35.0,10.0,163.4,308.7
+before,generated ru,15,ordinary,narrator,Город просыпается медленно.,Город просыпается медленно.,aidar,1,26.7,72.1,0.9,28.0,8.0,128.6,264.3
+before,generated ru,16,ordinary,lucia,Слышишь сирену?,Слышишь сирену?,kseniya,1,67.7,79.9,1.1,19.0,5.0,128.6,301.3
+before,generated ru,17,ordinary,jason,Это не за нами.,Это не за нами.,aidar,1,106.5,80.5,0.6,28.0,6.0,169.8,391.3
+before,generated ru,18,brief,jason,Тормози!,Тормози!,aidar,1,8.2,85.9,1.1,24.0,7.0,152.8,279.0
+before,generated ru,19,ordinary,lucia,"Прости, отвлеклась.","Прости, отвлеклась.",kseniya,1,43.0,89.2,0.8,34.0,8.0,125.9,301.0
+before,generated ru,20,ordinary,vendor,Сегодня скидка на фрукты!,Сегодня скидка на фрукты!,kseniya,1,70.8,95.4,0.8,30.0,10.0,144.8,351.7
+before,generated ru,21,ordinary,jason,Остановись у заправки.,Остановись у заправки.,aidar,1,103.9,80.3,0.8,27.0,2.0,155.8,369.7
+before,generated ru,22,ordinary,lucia,Бак почти полный.,Бак почти полный,kseniya,1,22.3,167.2,0.9,25.0,4.0,129.3,348.7
+before,generated ru,23,fade,jason,Мне нужно позвонить.,Мне нужно позвонить.,aidar,1,43.8,206.1,0.7,29.0,5.0,133.8,418.4
+before,generated ru,24,ordinary,lucia,У тебя пять минут.,У тебя пять минут.,kseniya,1,84.1,81.9,1.2,27.0,1.0,148.2,343.4
+before,generated ru,25,wrapped,jason,"Если я не вернусь, уезжай без меня и ничего не жди.","Если я не вернусь, уезжай без меня и ничего не жди.",aidar,1,-4.9,88.2,1.9,47.0,4.0,132.3,268.4
+before,generated ru,26,ordinary,lucia,Даже не думай.,Даже не думай.,kseniya,1,92.1,90.0,1.1,27.0,8.0,127.9,346.1
+before,generated ru,27,ordinary,narrator,Телефон звонит дважды.,Телефон звонит дважды.,aidar,1,1.6,83.5,0.6,32.0,0.0,128.5,246.1
+before,generated ru,28,ordinary,jason,"Алло, это я.","Алло, это я.",aidar,1,32.3,84.2,1.0,28.0,5.0,151.2,301.8
+before,generated ru,29,brief,lucia,Быстрее!,Быстрее!,kseniya,1,69.4,78.3,0.8,22.0,8.0,128.3,306.8
+before,generated ru,30,fade,lucia,Они уже рядом.,Они уже рядом.,kseniya,1,105.1,78.2,1.8,27.0,4.0,148.7,364.8
+before,generated ru,31,ordinary,jason,Заводи машину.,Заводи машину.,aidar,1,5.0,94.1,1.0,29.0,2.0,129.5,260.5
+before,generated ru,32,ordinary,lucia,Уже завела.,Уже завела.,kseniya,1,38.8,84.4,0.7,24.0,9.0,162.6,319.5
+before,generated ru,33,fast,jason,"Смотри, мост закрывают!","Смотри, мост закрывают!",aidar,1,75.7,168.0,0.6,32.0,5.0,129.1,410.5
+before,generated ru,34,fast,lucia,Направо!,Направо!,kseniya,1,30.9,85.2,706.8,0.0,6.0,0.6,829.5
+before,generated ru,35,fast,jason,Здесь тупик!,Здесь тупик!,aidar,1,108.6,90.4,521.7,1.0,6.0,119.9,847.5
+before,generated ru,36,fast,lucia,Вижу другой выезд.,Вижу другой выезд.,kseniya,1,60.4,88.2,576.8,0.0,7.0,2.0,734.5
+before,generated ru,37,fast,jason,Где именно?,Где именно?,aidar,1,14.9,82.7,760.5,0.0,7.0,4.4,869.5
+before,generated ru,38,fast,lucia,За синим автобусом!,За синим автобусом!,kseniya,1,94.2,79.7,614.4,1.0,7.0,0.2,796.5
+before,generated ru,39,fast,jason,"Вижу, держись!","Вижу, держись:",aidar,1,52.1,164.7,946.4,1.0,10.0,104.4,1278.5
+before,generated ru,40,fast,lucia,Проехали. Теперь прямо.,Проехали. Теперь прямо.,kseniya,1,103.7,87.6,925.5,1.0,7.0,115.7,1240.5
+before,generated en,1,ordinary,jason,"Look, the rain has stopped.","Look, the rain has stopped.",en_1,1,-7.1,167.3,1.3,55.0,8.0,143.3,367.8
+before,generated en,2,ordinary,lucia,Finally! Let's go.,Finally! Let's go.,en_0,1,19.3,84.1,2.0,43.0,2.0,128.2,278.5
+before,generated en,3,ordinary,jason,Where are the keys?,Where are the keys?,en_1,1,54.8,93.7,1.3,33.0,5.0,151.6,339.5
+before,generated en,4,ordinary,lucia,They're in the glove box.,They're in the glove box.,en_0,1,80.3,132.8,1.3,73.0,8.0,159.8,455.2
+before,generated en,5,ordinary,vendor,"Hot coffee, come and get it!","Hot coffee, come and get it!",en_0,1,-8.1,82.2,1.8,42.0,2.0,142.3,262.2
+before,generated en,6,ordinary,jason,Grab me one.,Grab me one.,en_1,1,25.9,92.4,0.6,21.0,7.0,133.2,280.2
+before,generated en,7,ordinary,lucia,"No sugar, as always?","No sugar, as always?",en_0,1,58.8,79.0,1.0,34.0,7.0,136.0,315.8
+before,generated en,8,ordinary,jason,Yes.,Yes.,en_1,1,91.1,61.5,0.6,15.0,7.0,172.7,347.9
+before,generated en,9,brief,lucia,Get down!,Get down!,en_0,1,2.4,97.9,1.1,21.0,5.0,141.4,268.8
+before,generated en,10,ordinary,jason,Who was that?,Who was that?,en_1,1,37.0,95.3,0.8,20.0,7.0,155.5,315.5
+before,generated en,11,wrapped,lucia,An old friend of my brother's. You had better not ask.,An old friend of my brother's. You had better not ask.,en_0,1,76.0,547.3,0.7,65.0,0.0,143.6,832.5
+before,generated en,12,ordinary,jason,"Fine, I'll keep quiet.","Fine, I'II keep quiet.",en_1,1,40.6,91.1,0.9,45.0,6.0,130.6,314.2
+before,generated en,13,fade,lucia,Turn left after the bridge.,Turn left after the bridge.,en_0,1,76.8,199.1,1.3,29.0,2.0,129.0,437.2
+before,generated en,14,ordinary,jason,But that's one way.,But that's one way.,en_1,1,-13.8,64.4,0.6,22.0,6.0,156.0,235.2
+before,generated en,15,ordinary,narrator,The city is waking up slowly.,The city is waking up slowly.,en_1,1,17.1,69.7,1.4,33.0,2.0,151.8,274.9
+before,generated en,16,ordinary,lucia,Do you hear the siren?,Do you hear the siren?,en_0,1,50.0,67.1,1.1,27.0,5.0,135.7,285.9
+before,generated en,17,ordinary,jason,It's not for us.,It's not for us.,en_1,1,83.2,66.8,1.2,22.0,5.0,152.6,330.9
+before,generated en,18,brief,jason,Hit the brakes!,Hit the brakes!,en_1,1,110.8,64.6,0.5,23.0,0.0,129.7,328.6
+before,generated en,19,ordinary,lucia,"Sorry, I got distracted.","Sorry, I got distracted.",en_0,1,23.0,68.2,0.9,33.0,6.0,128.6,259.6
+before,generated en,20,ordinary,vendor,Fruit is on sale today!,Fruit is on sale today!,en_0,1,49.3,67.0,1.1,28.0,8.0,134.9,288.3
+before,generated en,21,ordinary,jason,Stop at the gas station.,Stop at the gas station.,en_1,1,84.5,73.4,0.7,30.0,2.0,128.8,319.3
+before,generated en,22,ordinary,lucia,The tank is almost full.,The tank is almost full.,en_0,1,-9.0,82.5,0.7,41.0,6.0,165.1,286.3
+before,generated en,23,fade,jason,I need to make a call.,I need to make a call.,en_1,1,17.7,210.4,0.6,30.0,2.0,146.2,407.0
+before,generated en,24,ordinary,lucia,You have five minutes.,You have five minutes.,en_0,1,55.9,87.8,1.3,32.0,6.0,168.0,351.0
+before,generated en,25,wrapped,jason,"If I don't come back, leave without me and don't wait.","If I don't come back, leave without me and don't wait.",en_1,1,90.2,179.8,1.2,74.0,4.0,167.7,517.0
+before,generated en,26,ordinary,lucia,Don't even think about it.,Don't even think about it.,en_0,1,51.1,81.5,0.7,28.0,2.0,130.3,293.6
+before,generated en,27,ordinary,narrator,The phone rings twice.,The phone rings twice.,en_1,1,87.7,80.3,1.3,50.0,3.0,156.4,378.7
+before,generated en,28,ordinary,jason,"Hello, it's me.","Hello, it's me.",en_1,1,-10.4,74.4,0.6,24.0,7.0,145.7,241.3
+before,generated en,29,brief,lucia,Hurry!,Hurry!,en_0,1,24.3,96.6,1.5,23.0,9.0,129.0,283.3
+before,generated en,30,fade,lucia,They're close.,They're close.,en_0,1,57.5,204.6,1.1,22.0,4.0,149.2,438.3
+before,generated en,31,ordinary,jason,Start the car.,Start the car.,en_1,1,83.3,80.1,0.9,21.0,8.0,128.7,322.0
+before,generated en,32,ordinary,lucia,Already did.,Already did.,en_0,1,-6.6,77.3,0.7,20.0,1.0,129.6,222.0
+before,generated en,33,fast,jason,"Look, the bridge is closing!","Look, the bridge is closing!",en_1,1,26.3,71.2,0.9,41.0,3.0,155.6,298.0
+before,generated en,34,fast,lucia,Turn right!,Turn right!,en_0,1,109.1,67.5,657.6,1.0,4.0,109.9,949.0
+before,generated en,35,fast,jason,It's a dead end!,It's a dead end!,en_1,1,61.3,95.0,595.0,1.0,6.0,124.7,883.0
+before,generated en,36,fast,lucia,I see another exit.,I see another exit.,en_0,1,16.0,78.3,650.8,1.0,7.0,0.0,753.1
+before,generated en,37,fast,jason,Where exactly?,Where exactly?,en_1,1,92.4,76.7,676.4,0.0,7.0,10.6,863.1
+before,generated en,38,fast,lucia,Behind the blue bus!,Behind the blue bus!,en_0,1,43.0,71.0,804.0,1.0,3.0,102.0,1024.1
+before,generated en,39,fast,jason,"I see it, hold on!","I see it, hold on!",en_1,1,-2.3,70.7,936.3,1.0,7.0,0.3,1013.1
+before,generated en,40,fast,lucia,We made it. Straight ahead now.,We made it. Straight ahead now.,en_0,1,51.3,80.9,1102.2,1.0,5.0,119.7,1360.1
+after,uWcy5yQ9wvc 12:07,1,fast,aidar,Дебильный район! Все через одно место.,Дебильный район! Все через одно место.,aidar,1,8.6,120.5,1.4,46.0,0.0,25.6,202.2
+after,uWcy5yQ9wvc 12:07,2,fast,aidar,"Ты! Выкладывай деньги, быстро!","Ты! Выкладывай деньги, быстро!",aidar,1,-10.8,93.1,820.0,0.0,0.0,1.0,903.2
+after,uWcy5yQ9wvc 12:07,3,ordinary,aidar,Побыстрее!,Побыстрее!,aidar,1,-0.2,104.2,1.1,18.0,0.0,26.2,149.2
+after,uWcy5yQ9wvc 12:07,4,ordinary,aidar,Все!,Все!,aidar,1,16.4,174.0,1.1,20.0,0.0,26.1,237.5
+after,uWcy5yQ9wvc 12:07,5,ordinary,aidar,"Забирай, больше тут нет.","Забирай, больше тут нет.",aidar,1,-13.9,66.3,0.7,28.0,0.0,26.5,107.6
+after,uWcy5yQ9wvc 12:07,6,fast,aidar,"Надеюсь, там и правда все.","Надеюсь, там и правда все.",aidar,1,7.8,86.0,105.1,0.0,0.0,27.7,226.6
+after,uWcy5yQ9wvc 12:07,7,ordinary,aidar,Я ее держу!,Я ее держу!,aidar,1,-6.1,167.1,0.8,20.0,0.0,22.7,204.6
+after,uWcy5yQ9wvc 12:07,8,ordinary,aidar,Отцепись от меня!,Отцепись от меня!,aidar,1,-13.3,133.6,0.5,23.0,0.0,53.8,197.6
+after,uWcy5yQ9wvc 12:07,9,ordinary,aidar,А-а-а! Какого хрена!,А-а-а! Какого хрена!,aidar,1,-13.6,125.3,0.6,28.0,0.0,61.0,201.3
+after,uWcy5yQ9wvc 12:07,10,brief,aidar,"Ну все, ну все! Угомонись, сука.","Ну все, ну все! Угомонись, сука.",aidar,1,-8.5,84.7,1.4,36.0,0.0,21.7,135.3
+after,uWcy5yQ9wvc 12:07,11,fast,aidar,Уф... Уф!,Уф... Уф!,aidar,1,-2.1,264.1,1058.8,0.0,0.0,0.5,1321.3
+after,uWcy5yQ9wvc 12:07,12,ordinary,aidar,Лежать!,Лежать!,aidar,1,8.9,148.3,0.7,17.0,0.0,22.4,197.3
+after,uWcy5yQ9wvc 12:07,13,ordinary,aidar,"Ох, черт...",ох. черт...,aidar,1,14.2,379.2,0.8,61.0,0.0,22.8,478.0
+after,uWcy5yQ9wvc 12:07,14,ordinary,aidar,"А ну, все назад! Не провоцируйте меня!","А ну, все назад! Не провоцируйте меня!",aidar,1,16.3,177.0,4.0,105.0,0.0,58.6,361.0
+after,HGc7_joO3J0 44:10,1,ordinary,eugene,"Он будет выглядеть так, будто только с конвейера сошел...","Он будет выглядеть так, будто только с конвейера сошел...",eugene,1,16.4,166.5,1.1,35.0,0.0,69.8,288.8
+after,HGc7_joO3J0 44:10,2,ordinary,eugene,"Назови цвет, ну.","Назови цвет, ну.",eugene,1,12.4,93.2,3.9,35.0,0.0,67.1,211.6
+after,xzBwLrp3IJI 16:04,1,ordinary,aidar,Уф-ф...,Уф-ф...,aidar,1,8.4,204.1,3.2,50.0,0.0,67.4,333.1
+after,xzBwLrp3IJI 16:04,2,ordinary,kseniya,Ой! Забыла про него.,Ой! Забыла про него.,kseniya,1,16.6,70.5,0.6,25.0,0.0,65.1,177.8
+after,xzBwLrp3IJI 16:04,3,ordinary,aidar,Это был?..,Это был?..,aidar,1,-8.9,107.9,1.2,15.0,0.0,63.9,179.1
+after,xzBwLrp3IJI 16:04,4,fast,kseniya,"Ну, деньги я отправила...","Ну, деньги я отправила...",kseniya,1,-14.1,118.9,1.2,21.0,0.0,72.1,199.1
+after,xzBwLrp3IJI 16:04,5,ordinary,aidar,"Ага. Э-э, спасибо.","Ага. Э-э, спасибо.",aidar,1,3.8,159.6,0.5,24.0,0.0,48.2,236.1
+after,xzBwLrp3IJI 16:04,6,ordinary,aidar,"Ладно, вроде бы все.","Ладно, вроде бы все.",aidar,1,-1.0,201.5,2.0,97.0,0.0,23.7,323.1
+after,xzBwLrp3IJI 16:04,7,ordinary,aidar,Починил...,Починил...,aidar,1,8.1,121.5,1.4,29.0,0.0,20.8,180.8
+after,xzBwLrp3IJI 16:04,8,ordinary,kseniya,"Это папины, но я думаю, он про них уже забыл. Возьми за починку раковины.","Это папины, но я думаю, он про них уже забыл. Возьми за починку раковины.",kseniya,1,15.9,118.9,1.1,106.0,0.0,19.2,261.2
+after,xzBwLrp3IJI 16:04,9,ordinary,aidar,"О, спасибо, Мэнди.","О, спасибо, Мэнди.",aidar,1,3.6,126.5,1.6,27.0,0.0,62.2,220.9
+after,xzBwLrp3IJI 16:04,10,ordinary,kseniya,"Что такое, Джейсон? Я тебе не нравлюсь?","Что такое, Джейсон? Я тебе не нравлюсь?",kseniya,1,-6.4,112.2,0.7,40.0,0.0,24.3,170.9
+after,xzBwLrp3IJI 16:04,11,fast,aidar,Чего?,Чего?,aidar,1,12.0,66.2,1.1,14.0,0.0,39.6,132.9
+after,xzBwLrp3IJI 16:04,12,fast,kseniya,Кто она?,Кто она?,kseniya,1,1.8,76.5,0.7,18.0,0.0,22.3,119.2
+after,xzBwLrp3IJI 16:04,13,ordinary,aidar,Нет никого!,Нет никого!,aidar,1,8.3,114.8,2.4,29.0,0.0,19.5,173.9
+after,xzBwLrp3IJI 16:04,14,ordinary,kseniya,Ты врешь.,Ты врешь.,kseniya,1,1.4,78.0,1.3,19.0,0.0,62.3,161.9
+after,xzBwLrp3IJI 16:04,15,ordinary,aidar,"Нет, не вру.","Нет, не вру.",aidar,1,-6.6,101.9,0.5,21.0,0.0,21.1,137.9
+after,xzBwLrp3IJI 16:04,16,ordinary,kseniya,"Знаю, ч-что врешь...","Знаю, ч-что врешь...",kseniya,1,-15.0,117.6,1.0,35.0,0.0,28.0,166.6
+after,xzBwLrp3IJI 16:04,17,ordinary,kseniya,"Я говорила с барменшей в «Ржавом якоре». Она сказала, что у тебя бывшая в тюрьме.","Я говорила с барменшей в «Ржавом якоре». Она сказала, что у тебя бывшая в тюрьме.",kseniya,1,-9.4,108.2,0.8,66.0,0.0,20.7,186.3
+after,xzBwLrp3IJI 16:04,18,ordinary,kseniya,"Ох. Ты хочешь вернуться к ней, да?","Ох. Ты хочешь вернуться к ней, да?",kseniya,1,5.7,94.4,0.8,30.0,0.0,63.8,194.6
+after,xzBwLrp3IJI 16:04,19,ordinary,aidar,Все сложно.,Все сложно.,aidar,1,-0.6,146.2,1.3,18.0,0.0,27.1,191.9
+after,xzBwLrp3IJI 16:04,20,ordinary,kseniya,Скажи правду!,Скажи правду!,kseniya,1,-10.0,231.5,1.6,18.0,0.0,20.6,261.6
+after,xzBwLrp3IJI 16:04,21,ordinary,aidar,"Успокойся, а то мне не по себе уже.","Успокойся, а то мне не по себе уже.",aidar,1,-10.4,86.3,0.8,31.0,0.0,49.0,156.6
+after,xzBwLrp3IJI 16:04,22,fast,kseniya,"Нет! С-с-скажи! Что т-такого есть у преступницы, чего нет у меня?","Нет! С-с-скажи! Что т-такого есть у преступницы, чего нет у меня?",kseniya,1,-2.8,78.3,114.9,0.0,0.0,28.3,218.6
+after,xzBwLrp3IJI 16:04,23,fast,aidar,"Слушай, у меня дела.","Слушай, у меня дела.",aidar,1,-15.0,84.0,1.0,34.0,0.0,21.3,125.3
+after,xzBwLrp3IJI 16:04,24,fast,kseniya,"Нет, Джейсон, скажи мне! Мы с тобой должны были пожениться!","Нет, Джейсон, скажи мне! Мы с тобой должны были пожениться!",kseniya,1,6.4,142.2,20.1,176.0,0.0,24.3,369.0
+after,xzBwLrp3IJI 16:04,25,ordinary,aidar,Да мы едва знакомы!,Да мы едва знакомы!,aidar,1,-10.4,87.0,1.1,33.0,0.0,29.3,140.0
+after,xzBwLrp3IJI 16:04,26,ordinary,kseniya,"Это что было? Свали, Джейсон! Ты облажался!","Это что было? Свали, Джейсон! Ты облажался!",kseniya,1,14.6,118.9,1.1,75.0,0.0,51.7,261.4
+after,xzBwLrp3IJI 16:04,27,ordinary,eugene,"Едрить твою дивизию! Им что, трудно припарковаться на своей стороне?","Едрить твою дивизию! Им что, трудно припарковаться на своей стороне?",eugene,1,18.6,100.2,0.8,65.0,0.0,52.4,237.1
+after,xzBwLrp3IJI 16:04,28,ordinary,eugene,"Какими ж надо быть тупыми, чтобы оставить эту колымагу здесь!","Какими ж надо быть тупыми, чтобы оставить эту колымагу здесь!",eugene,1,16.1,176.5,1.4,35.0,0.0,62.0,291.1
+after,generated ru,1,ordinary,jason,"Смотри, дождь закончился.","Смотри, дождь закончился.",aidar,1,19.7,128.0,1.1,35.0,0.0,27.8,211.6
+after,generated ru,2,ordinary,lucia,Наконец-то! Поехали.,Наконец-то! Поехали.,kseniya,1,12.4,122.6,1.5,32.0,0.0,64.7,233.2
+after,generated ru,3,ordinary,jason,Где ключи?,Где ключи?,aidar,1,1.6,104.3,1.3,17.0,0.0,26.0,150.2
+after,generated ru,4,ordinary,lucia,Они лежат в бардачке.,Они лежат в бардачке.,kseniya,1,-12.5,116.1,1.0,28.0,0.0,61.3,193.9
+after,generated ru,5,ordinary,vendor,"Горячий кофе, подходите!","Горячий кофе, подходите!",kseniya,1,10.3,160.7,0.8,35.0,0.0,40.1,246.9
+after,generated ru,6,ordinary,jason,Возьми мне один.,Возьми мне один.,aidar,1,-4.9,154.6,1.4,21.0,0.0,22.8,194.9
+after,generated ru,7,ordinary,lucia,"Без сахара, как всегда?","Без сахара, как всегда?",kseniya,1,-5.7,135.0,1.1,28.0,0.0,67.2,225.6
+after,generated ru,8,ordinary,jason,Да.,Да.,aidar,1,20.7,149.1,1.1,20.0,0.0,21.8,212.6
+after,generated ru,9,brief,lucia,Пригнись!,Пригнись!,kseniya,1,9.2,169.4,1.6,21.0,0.0,43.4,244.6
+after,generated ru,10,ordinary,jason,Кто это был?,Кто это был?,aidar,1,11.7,114.6,1.5,23.0,0.0,23.5,174.3
+after,generated ru,11,wrapped,lucia,Старый знакомый моего брата. Лучше не спрашивай.,Старый знакомый моего брата. Лучше не спрашивай.,kseniya,1,-1.0,141.5,1.4,41.0,0.0,20.3,203.3
+after,generated ru,12,ordinary,jason,"Ладно, молчу.","Ладно, молчу.",aidar,1,0.5,111.3,0.8,22.0,0.0,23.4,158.0
+after,generated ru,13,fade,lucia,Сверни за мостом налево.,Сверни за мостом налево.,kseniya,1,-10.0,195.6,1.0,22.0,0.0,27.3,236.0
+after,generated ru,14,ordinary,jason,Там же одностороннее.,Там же одностороннее.,aidar,1,7.6,156.4,1.1,27.0,0.0,64.9,257.0
+after,generated ru,15,ordinary,narrator,Город просыпается медленно.,Город просыпается медленно.,aidar,1,-2.6,120.1,1.0,64.0,0.0,20.3,202.7
+after,generated ru,16,ordinary,lucia,Слышишь сирену?,Слышишь сирену?,kseniya,1,15.5,81.8,1.3,25.0,0.0,21.1,144.7
+after,generated ru,17,ordinary,jason,Это не за нами.,Это не за нами.,aidar,1,7.3,104.3,0.5,18.0,0.0,69.6,199.7
+after,generated ru,18,brief,jason,Тормози!,Тормози!,aidar,1,1.0,86.5,0.6,16.0,0.0,47.3,151.4
+after,generated ru,19,ordinary,lucia,"Прости, отвлеклась.","Прости, отвлеклась.",kseniya,1,-12.0,145.4,-0.4,20.0,0.0,27.3,180.4
+after,generated ru,20,ordinary,vendor,Сегодня скидка на фрукты!,Сегодня скидка на фрукты!,kseniya,1,1.7,101.7,1.0,22.0,0.0,35.6,162.0
+after,generated ru,21,ordinary,jason,Остановись у заправки.,Остановись у заправки.,aidar,1,-10.2,79.7,1.4,21.0,0.0,56.2,148.1
+after,generated ru,22,ordinary,lucia,Бак почти полный.,Бак почти полный.,kseniya,1,1.6,94.2,1.3,19.0,0.0,20.9,137.1
+after,generated ru,23,fade,jason,Мне нужно позвонить.,Мне нужно позвонить.,aidar,1,-8.1,188.2,0.9,20.0,0.0,32.7,233.7
+after,generated ru,24,ordinary,lucia,У тебя пять минут.,У тебя пять минут.,kseniya,1,7.6,110.7,0.9,19.0,0.0,47.6,185.7
+after,generated ru,25,wrapped,jason,"Если я не вернусь, уезжай без меня и ничего не жди.","Если я не вернусь, уезжай без меня и ничего не жди.",aidar,1,-8.6,111.0,1.0,90.0,0.0,23.3,216.7
+after,generated ru,26,ordinary,lucia,Даже не думай.,Даже не думай.,kseniya,1,7.4,60.9,1.1,16.0,0.0,29.0,114.4
+after,generated ru,27,ordinary,narrator,Телефон звонит дважды.,Телефон звонит дважды.,aidar,1,-4.1,169.3,-0.4,21.0,0.0,30.6,216.4
+after,generated ru,28,ordinary,jason,"Алло, это я.","Алло, это я.",aidar,1,14.5,96.8,1.0,18.0,0.0,45.8,176.1
+after,generated ru,29,brief,lucia,Быстрее!,Быстрее!,kseniya,1,5.8,62.2,0.8,16.0,0.0,21.3,106.1
+after,generated ru,30,fade,lucia,Они уже рядом.,Они уже рядом.,kseniya,1,-9.2,213.6,1.1,22.0,0.0,42.6,270.1
+after,generated ru,31,ordinary,jason,Заводи машину.,Заводи машину.,aidar,1,14.3,64.0,1.2,19.0,0.0,25.3,123.8
+after,generated ru,32,ordinary,lucia,Уже завела.,Уже завела.,kseniya,1,-0.2,99.3,0.8,17.0,0.0,55.9,172.8
+after,generated ru,33,fast,jason,"Смотри, мост закрывают!","Смотри, мост закрывают!",aidar,1,-14.0,68.5,0.5,22.0,0.0,26.8,103.8
+after,generated ru,34,fast,lucia,Направо!,Направо!,kseniya,1,16.3,66.7,594.3,0.0,0.0,16.4,693.8
+after,generated ru,35,fast,jason,Здесь тупик!,Здесь тупик!,aidar,1,10.3,63.3,468.7,0.0,0.0,28.4,570.8
+after,generated ru,36,fast,lucia,Вижу другой выезд.,Вижу другой выезд.,kseniya,1,6.6,74.1,446.0,0.0,0.0,6.1,532.8
+after,generated ru,37,fast,jason,Где именно?,Где именно?,aidar,1,-2.7,101.6,540.5,2.0,0.0,0.4,641.8
+after,generated ru,38,fast,lucia,За синим автобусом!,За синим автобусом!,kseniya,1,-12.1,91.7,456.4,0.0,0.0,42.9,578.8
+after,generated ru,39,fast,jason,"Вижу, держись!","Вижу, держись!",aidar,1,17.1,136.4,655.7,1.0,0.0,20.6,830.8
+after,generated ru,40,fast,lucia,Проехали. Теперь прямо.,Проехали. Теперь прямо.,kseniya,1,-2.1,68.1,671.9,1.0,0.0,21.9,760.8
+after,generated en,1,ordinary,jason,"Look, the rain has stopped.","Look, the rain has stopped.",en_1,1,13.7,126.4,0.7,45.0,0.0,40.2,226.0
+after,generated en,2,ordinary,lucia,Finally! Let's go.,Finally! Let's go.,en_0,1,-3.5,112.7,1.1,35.0,0.0,24.3,169.7
+after,generated en,3,ordinary,jason,Where are the keys?,Where are the keys?,en_1,1,16.5,68.9,1.3,25.0,0.0,44.0,155.7
+after,generated en,4,ordinary,lucia,They're in the glove box.,They're in the glove box.,en_0,1,1.4,98.9,1.2,27.0,0.0,55.9,184.3
+after,generated en,5,ordinary,vendor,"Hot coffee, come and get it!","Hot coffee, come and get it!",en_0,1,18.9,121.5,0.5,41.0,0.0,35.4,217.4
+after,generated en,6,ordinary,jason,Grab me one.,Grab me one.,en_1,1,-1.4,89.5,1.6,24.0,0.0,24.7,138.3
+after,generated en,7,ordinary,lucia,"No sugar, as always?","No sugar, as always?",en_0,1,-10.3,106.7,0.9,32.0,0.0,31.7,161.0
+after,generated en,8,ordinary,jason,Yes.,Yes.,en_1,1,7.3,115.5,1.7,22.0,0.0,70.6,217.0
+after,generated en,9,brief,lucia,Get down!,Get down!,en_0,1,-10.1,82.7,1.4,29.0,0.0,33.1,136.0
+after,generated en,10,ordinary,jason,Who was that?,Who was that?,en_1,1,13.9,77.3,0.8,21.0,0.0,50.7,163.7
+after,generated en,11,wrapped,lucia,An old friend of my brother's. You had better not ask.,An old friend of my brother's. You had better not ask.,en_0,1,-2.4,193.4,1.1,370.0,0.0,34.5,596.7
+after,generated en,12,ordinary,jason,"Fine, I'll keep quiet.","Fine, I'll keep quiet.",en_1,1,-1.3,113.6,1.6,97.0,0.0,26.5,237.4
+after,generated en,13,fade,lucia,Turn left after the bridge.,Turn left after the bridge.,en_0,1,14.1,278.1,2.4,80.0,0.0,27.8,402.4
+after,generated en,14,ordinary,jason,But that's one way.,But that's one way.,en_1,1,2.6,82.3,0.8,30.0,0.0,53.8,169.4
+after,generated en,15,ordinary,narrator,The city is waking up slowly.,The city is waking up slowly.,en_1,1,18.2,79.1,2.1,35.0,0.0,52.7,187.1
+after,generated en,16,ordinary,lucia,Do you hear the siren?,Do you hear the siren?,en_0,1,-1.5,74.6,1.4,28.0,0.0,31.6,134.1
+after,generated en,17,ordinary,jason,It's not for us.,It's not for us.,en_1,1,-9.0,126.6,0.7,25.0,0.0,46.9,190.1
+after,generated en,18,brief,jason,Hit the brakes!,Hit the brakes!,en_1,1,18.6,141.6,0.7,23.0,0.0,24.9,208.8
+after,generated en,19,ordinary,lucia,"Sorry, I got distracted.","Sorry, I got distracted.",en_0,1,4.0,115.1,0.9,39.0,0.0,23.7,182.8
+after,generated en,20,ordinary,vendor,Fruit is on sale today!,Fruit is on sale today!,en_0,1,0.7,116.7,0.8,30.0,0.0,31.3,179.5
+after,generated en,21,ordinary,jason,Stop at the gas station.,Stop at the gas station.,en_1,1,-9.2,127.0,1.1,34.0,0.0,25.6,178.5
+after,generated en,22,ordinary,lucia,The tank is almost full.,The tank is almost full.,en_0,1,9.5,69.9,1.2,29.0,0.0,55.0,164.5
+after,generated en,23,fade,jason,I need to make a call.,I need to make a call.,en_1,1,-6.2,190.5,0.8,46.0,0.0,45.0,276.1
+after,generated en,24,ordinary,lucia,You have five minutes.,You have five minutes.,en_0,1,11.7,109.7,4.3,63.0,0.0,64.4,253.1
+after,generated en,25,wrapped,jason,"If I don't come back, leave without me and don't wait.","If I don't come back, leave without me and don't wait.",en_1,1,2.5,105.0,0.6,69.0,0.0,71.1,248.2
+after,generated en,26,ordinary,lucia,Don't even think about it.,Don't even think about it.,en_0,1,-15.2,81.8,1.4,31.0,0.0,22.9,121.8
+after,generated en,27,ordinary,narrator,The phone rings twice.,The phone rings twice.,en_1,1,15.6,87.3,0.7,34.0,0.0,57.2,194.8
+after,generated en,28,ordinary,jason,"Hello, it's me.","Hello, it's me.",en_1,1,-1.4,100.6,0.6,23.0,0.0,41.8,164.5
+after,generated en,29,brief,lucia,Hurry!,Hurry!,en_0,1,7.0,68.4,0.7,12.0,0.0,22.5,110.5
+after,generated en,30,fade,lucia,They're close.,They're close.,en_0,1,-14.6,230.2,0.9,17.0,0.0,44.1,277.5
+after,generated en,31,ordinary,jason,Start the car.,Start the car.,en_1,1,4.6,64.8,0.5,19.0,0.0,28.3,117.2
+after,generated en,32,ordinary,lucia,Already did.,Already did.,en_0,1,15.2,100.6,1.0,18.0,0.0,20.4,155.2
+after,generated en,33,fast,jason,"Look, the bridge is closing!","Look, the bridge is closing!",en_1,1,-5.9,68.8,1.2,37.0,0.0,55.1,156.2
+after,generated en,34,fast,lucia,Turn right!,Turn right!,en_0,1,-15.2,63.1,593.2,0.0,0.0,21.2,662.2
+after,generated en,35,fast,jason,It's a dead end!,It's a dead end!,en_1,1,16.1,64.2,361.8,0.0,0.0,51.1,493.2
+after,generated en,36,fast,lucia,I see another exit.,I see another exit.,en_0,1,10.0,91.5,356.5,0.0,0.0,0.2,458.2
+after,generated en,37,fast,jason,Where exactly?,Where exactly?,en_1,1,3.0,63.1,490.9,0.0,0.0,0.2,557.2
+after,generated en,38,fast,lucia,Behind the blue bus!,Behind the blue bus!,en_0,1,-1.5,81.6,430.4,0.0,0.0,34.7,545.2
+after,generated en,39,fast,jason,"I see it, hold on!","I see it, hold on!",en_1,1,-9.2,72.1,535.0,0.0,0.0,0.5,598.3
+after,generated en,40,fast,lucia,We made it. Straight ahead now.,We made it. Straight ahead now.,en_0,1,2.8,102.7,616.1,0.0,0.0,31.7,753.3

@@ -5,8 +5,7 @@ import Combine
 @MainActor
 final class SubtitleVoice {
     private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
-    private let pitch = AVAudioUnitTimePitch()
+    private let line = LinePlayer()
     private let processes: [VoiceBackend: VoiceProcess]
     @Published private(set) var startup: VoiceStartup?
     private lazy var synthesis: DialogueAudioSynthesis = {
@@ -41,6 +40,7 @@ final class SubtitleVoice {
     private var naturalPlaybackRate = 1.0
     private var background = false
     private var pressureObserver: VoicePressureObserver?
+    private var outputObserver: AnyCancellable?
     private var memoryPressure: VoiceMemoryPressure = .normal
     private var teraGameSession = false
     private var sileroTurn = false
@@ -66,12 +66,7 @@ final class SubtitleVoice {
         let removed = Double(pauseFilter?.removedSamples ?? 0) / Double(SileroPauseFilter.sampleRate)
         let duration = synthesis.recordedDuration.map { $0 - removed } ?? estimate
         let total = synthesisFinished ? scheduledSeconds : max(scheduledSeconds, duration)
-        guard player.isPlaying, let renderTime = player.lastRenderTime,
-              let position = player.playerTime(forNodeTime: renderTime), position.sampleRate > 0 else {
-            return total
-        }
-        let played = max(0, Double(position.sampleTime) / position.sampleRate)
-        return max(0, total - played)
+        return max(0, total - (line.isPlaying ? line.playedSeconds : 0))
     }
     var availableSpeakers: [SubtitleSpeaker] {
         VoiceBackend.allCases.flatMap { processes[$0]?.availableSpeakers ?? [] }
@@ -193,16 +188,19 @@ final class SubtitleVoice {
         distance.filterType = .lowPass
         distance.frequency = 3_200
         distance.bypass = true
-        engine.attach(player)
-        engine.attach(pitch)
         engine.attach(gain)
         engine.attach(limiter)
+        line.outputDelay = { [weak self] in self?.engine.outputNode.presentationLatency ?? 0 }
+        // The engine stops itself when the output device changes. Continue the line on the new one.
+        outputObserver = NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange, object: engine)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.resumeOutput() } }
         pressureObserver = VoicePressureObserver(changed: { [weak self] in self?.handleMemoryPressure($0) },
             criticalAfterCleanup: { [weak self] in self?.confirmCriticalPressure() })
     }
 
     func setVolume(_ settings: VoiceSettings) {
-        player.volume = settings.playbackVolume(background: background) == 0 ? 0 : 1
+        line.isMuted = settings.playbackVolume(background: background) == 0
         gain.globalGain = settings.gainDecibels(background: background) + Float(activeTuning.gain)
     }
 
@@ -214,7 +212,7 @@ final class SubtitleVoice {
 
     func updatePlaybackSpeed(_ speed: Double) {
         guard isSpeaking else { return }
-        pitch.rate = Float(speed * naturalPlaybackRate)
+        line.rate = Float(speed * naturalPlaybackRate)
     }
 
     func setReplyWaiting(_ waiting: Bool) {
@@ -271,7 +269,7 @@ final class SubtitleVoice {
         -> (capacity: () -> Bool, receive: DialogueAudioSynthesis.Receive) {
         if isSpeaking { stop() }
         activeTuning = tuning.isValid ? tuning : VoiceTuning()
-        pitch.pitch = activeTuning.pitchCents
+        line.pitchCents = activeTuning.pitchCents
         setBackground(background, settings: settings)
         scheduledSeconds = 0
         buffersInFlight = 0
@@ -287,7 +285,8 @@ final class SubtitleVoice {
         updatePlaybackSpeed(speed)
         return ({ [weak self] in
             guard let self else { return false }
-            return self.phraseID == id && self.buffersInFlight < 3
+            // The player needs speech ahead of its position, however short the recording's chunks are.
+            return self.phraseID == id && (self.buffersInFlight < 3 || self.line.queuedSeconds < 0.3)
         }, { [weak self] event in
             guard let self, self.phraseID == id else { return }
             @MainActor func schedule(_ data: Data, rate: Double, receivedAt: TimeInterval, quietEnd: Bool = false) {
@@ -329,6 +328,7 @@ final class SubtitleVoice {
                     return
                 }
                 self.synthesisFinished = true
+                self.line.endLine()
                 self.finishIfPlayed()
             case .failed:
                 self.fail(failure)
@@ -380,7 +380,7 @@ final class SubtitleVoice {
         synthesis.endLive()
         activeBackend = nil
         activeTuning = VoiceTuning()
-        player.stop()
+        line.stop()
         engine.stop()
         if releaseIdle { releaseIdleWorkers(includingAbandoned: true) }
     }
@@ -393,28 +393,35 @@ final class SubtitleVoice {
     private func play(_ buffer: AVAudioPCMBuffer, id: UUID, quietEnd: Bool) {
         do {
             let playable = try prepare(buffer)
+            let join = quietEnd && canJoinReply
+            let first = scheduledSeconds == 0
+            try line.schedule(playable, completion: join ? .rendered : .playedBack) { [weak self] in
+                guard let self, self.phraseID == id else { return }
+                self.buffersInFlight -= 1
+                self.synthesis.pump()
+                self.finishIfPlayed(renderedEnd: join)
+            }
             scheduledSeconds += Double(playable.frameLength) / playable.format.sampleRate
             buffersInFlight += 1
-            let join = quietEnd && canJoinReply
-            player.scheduleBuffer(playable, completionCallbackType: join ? .dataRendered : .dataPlayedBack) { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self, self.phraseID == id else { return }
-                    self.buffersInFlight -= 1
-                    self.synthesis.pump()
-                    self.finishIfPlayed(renderedEnd: join)
-                }
-            }
-            if !player.isPlaying {
-                // A disconnected output can fail to start an I/O cycle. Surface
-                // the error through the normal completion path on newer systems.
-                #if compiler(>=6.4)
-                if #available(macOS 27, *) { try player.playAudio() }
-                else { player.play() }
-                #else
-                player.play()
-                #endif
-            }
+            if first { watchOutput(id) }
         } catch {
+            fail(BilingualText("Audio playback failed. \(error.localizedDescription)",
+                               "Не удалось воспроизвести голос. \(error.localizedDescription)"))
+        }
+    }
+
+    /// A disconnected output can accept the engine and never ask it for sound.
+    private func watchOutput(_ id: UUID) {
+        let cycles = line.renderCycles
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.phraseID == id, self.line.renderCycles == cycles else { return }
+            self.fail(BilingualText("The audio output is not responding.", "Аудиовыход не отвечает."))
+        }
+    }
+
+    private func resumeOutput() {
+        guard isSpeaking, scheduledSeconds > 0, !engine.isRunning else { return }
+        do { try engine.start() } catch {
             fail(BilingualText("Audio playback failed. \(error.localizedDescription)",
                                "Не удалось воспроизвести голос. \(error.localizedDescription)"))
         }
@@ -431,7 +438,7 @@ final class SubtitleVoice {
         completion = nil
         activeBackend = nil
         activeTuning = VoiceTuning()
-        player.stop()
+        line.stop()
         finishSileroTurn()
         synthesis.endLive(keepNext: true)
         callback?(nil)
@@ -445,8 +452,10 @@ final class SubtitleVoice {
             let conversion = buffer.format == format ? nil : AVAudioConverter(from: buffer.format, to: format)
             if buffer.format != format, conversion == nil { throw CocoaError(.fileReadCorruptFile) }
             engine.stop()
-            engine.connect(player, to: pitch, format: format)
-            engine.connect(pitch, to: gain, format: format)
+            if let old = line.node { engine.detach(old) }
+            let source = try line.prepare(format)
+            engine.attach(source)
+            engine.connect(source, to: gain, format: format)
             engine.connect(gain, to: limiter, format: format)
             engine.connect(limiter, to: engine.mainMixerNode, format: format)
             audioFormat = buffer.format
