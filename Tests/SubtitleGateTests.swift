@@ -14,6 +14,11 @@ struct SubtitleGateTests {
     static func checkNPCInteractions() {
         let tourist = "Туристка: Мы с тобой знакомы?"
         let lucia = "Лусия: Ага, может..."
+        var generic = SubtitleGate(characterProfile: "Generic")
+        let dialogue = "Охранник: Кто здесь?"
+        _ = generic.readFrame(dialogue, detectSpeakers: true, readNPCName: { "ОХРАННИК" })
+        let reply = generic.readFrame(dialogue, detectSpeakers: true, readNPCName: { nil })
+        precondition(reply.subtitles.first?.isNPCInteraction == true)
         var gate = SubtitleGate()
         var reads = 0
         let first = gate.readFrame(tourist + "\n" + lucia, confidence: 0.4,

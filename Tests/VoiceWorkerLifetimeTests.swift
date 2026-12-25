@@ -293,6 +293,57 @@ for line in sys.stdin:
         precondition(terminalCount == 1 && silero.isGenerating && nextPID == continuedPID)
         try allow("next at warning")
         try await wait("Completed worker kept its weights at warning") { completed && kill(continuedPID, 0) == -1 && errno == ESRCH }
+        let manifest = URL(fileURLWithPath: "Voice/terattsv2.files")
+        for line in try String(contentsOf: manifest, encoding: .utf8).split(separator: "\n") {
+            let file = root.appending(path: String(line.split(separator: " ")[2]))
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: file)
+        }
+        let tera = worker(.terattsv2)
+        let voice = SubtitleVoice(processes: [.terattsv2: tera])
+        defer { voice.stop(releaseIdle: true) }
+        voice.handleMemoryPressure(.warning)
+        voice.prewarm(.terattsv2)
+        precondition(!tera.isWarming && !tera.isReady)
+        voice.setTeraGameSession(true)
+        voice.prewarm(.terattsv2, extendIdleLifetime: true)
+        try await wait("Tera did not warm at game start") { tera.isReady }
+        let warmPID = try pid("terattsv2")
+        for speaker in [SubtitleSpeaker.teraF1, .teraM1, .teraF2, .teraM5] {
+            clock.advance(by: 29)
+            precondition(tera.isReady)
+            let text = speaker.rawValue
+            tera.request(id: UUID(), text: text, speaker: speaker) { _, consumed in consumed() }
+            try await wait("Tera did not start") { started(text) }
+            clock.advance(by: 2)
+            precondition(tera.isGenerating)
+            try allow(text)
+            try await wait("Tera did not finish") { !tera.isGenerating }
+            let currentPID = try pid("terattsv2")
+            precondition(tera.isReady && currentPID == warmPID)
+        }
+        clock.advance(by: 30)
+        precondition(!tera.isReady)
+        voice.handleMemoryPressure(.normal)
+        voice.prewarm(.terattsv2)
+        try await wait("Tera did not reload") { tera.isReady }
+        clock.advance(by: 59)
+        precondition(tera.isReady)
+        clock.advance(by: 1)
+        precondition(!tera.isReady)
+        voice.prewarm(.terattsv2)
+        try await wait("Tera did not warm before pressure change") { tera.isReady }
+        voice.handleMemoryPressure(.warning)
+        clock.advance(by: 29)
+        precondition(tera.isReady)
+        voice.handleMemoryPressure(.critical)
+        precondition(!tera.isReady)
+        voice.handleMemoryPressure(.warning)
+        voice.prewarm(.terattsv2)
+        try await wait("Tera did not warm before Stop") { tera.isReady }
+        voice.stop(releaseIdle: true)
+        precondition(!tera.isReady)
+        print("Tera game warmup, four voices, 30/60 second idle deadlines, critical pressure and Stop passed.")
         print("Independent worker expiry, cancellation, cold restart and pressure cleanup passed.")
     }
 

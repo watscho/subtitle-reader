@@ -44,3 +44,20 @@ Bundled preview clips · [f1](../../Voice/VoiceSamples/tera_ru_f1.wav) · [f2](.
 The installer reused the local comparison files in its staging folder and installed a dedicated Python environment. The packaged manifest matched all 50 installed files by size and SHA-256 (915,029,275 bytes excluding the environment). The setup verified synthesis before publishing the pack. A complete repeat download over the network was not tested.
 
 The packaged worker returned distinct 44.1 kHz PCM for each voice on “Думаешь, мне обидно? Думаешь, я какая-то снежинка?” and “У нас 42 билета на поезд.” All four voices completed a muted playback through SubtitleVoice on “Подожди. Ты видишь?” A second pass after unloading the worker completed from cache. The bilingual picker tests used temporary profiles and fixture files, checked the four previews, verified installed ordering ahead of Silero and selected ru_f1. The automatic gender tests covered ru_f1 and ru_m1. Live console latency remains unmeasured.
+
+## TeraTTSv2 game worker retention
+
+December 15–16, 2026. A diagnostic Reader used the saved GTA VI New window selection, a temporary profile copy, an empty recording cache and only the installed TeraTTSv2 pack. Playback ran at zero volume. All four live lines used ru_m1. The clock measured audio scheduling and playback completion callbacks, not acoustic output. The release build had previously logged 11 synthesis requests with the worker unready during a memory warning. Their median time to first PCM was 4,589 ms (4,030–5,779 ms). These were different lines and memory conditions.
+
+The updated Reader opened PS Remote Play in 0.31 s under normal pressure. The worker became ready at 4.60 s, before the first subtitle. All intervals below are milliseconds. Capture includes recognition through enqueue. The gap includes any time waiting for the game to display another subtitle.
+
+| Line | Capture | Queue | First PCM after request | Scheduling | Total to scheduled audio | Gap since previous completion |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 121 | 3 | 156 | 44 | 324 | — |
+| 2 | 121 | 5 | 123 | 7 | 256 | 845 |
+| 3 | 120 | 419 | 108 | 9 | 656 | 125 |
+| 4 | 117 | 5 | 147 | 5 | 274 | 19,183 |
+
+Only line 3 was already queued at the previous completion. The first PCM median was 135 ms. The long quiet interval before line 4 did not require a reload.
+
+For a separate check, the test called the Reader's warning handler without changing system memory pressure. Five scripted lines entered the playback queue after a 3.53 s warm-up. All used live synthesis with the worker ready. First PCM took 135, 134, 144, 169 and 141 ms. The four queued transitions took 142, 148, 185 and 151 ms from completion to scheduling. Sampling every 50 ms showed the last generation completing at 12.65 s and the worker gone at 42.64 s. The idle clock starts at synthesis completion, so playback can overlap the idle interval.

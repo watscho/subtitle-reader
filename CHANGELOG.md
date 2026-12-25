@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- TeraTTSv2 now warms at game start even during a memory warning. Its four voices share one worker for 30 seconds of idle time during a warning and 60 seconds normally. Stop releases the worker immediately.
+
+- Every Game mode profile can match subtitle speakers against a second window region. Reopening the saved window restores both regions and the **Use speaker name** checkbox.
+
 ## [1.7.5](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.5) · 2026-12-15
 
 Build 126 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.5/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)

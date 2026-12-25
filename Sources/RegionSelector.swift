@@ -33,6 +33,7 @@ final class RegionSelector {
     }
 
     func showWindow(_ window: SCWindow, initialRegion: WindowRegion? = nil, npcRegion: WindowRegion? = nil,
+                    npcEnabled: Bool = false,
                     language: AppLanguage, onRedraw: @escaping () -> Void,
                     preview: @escaping (WindowRegion) -> Void,
                     completion: @escaping (WindowRegion, WindowRegion?, Bool) -> Void, cancel: @escaping () -> Void,
@@ -54,7 +55,7 @@ final class RegionSelector {
         let bounds = WindowRegion.previewBounds(for: window.frame, on: display)
         let initialNPC = npcRegion?.pixelRect(in: bounds).intersection(bounds)
         let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), language: language,
-                                 windowBounds: bounds, npcRect: initialNPC)
+                                 windowBounds: bounds, npcRect: initialNPC, npcEnabled: npcEnabled)
         show(view, on: frame, onRedraw: onRedraw, preview: { [weak view] rect in
             guard let view, let region = WindowRegion(selection: rect, in: view.selectionBounds) else { return }
             preview(region)
@@ -168,11 +169,11 @@ final class SelectionView: NSView {
     private let preview = NSTextField(wrappingLabelWithString: "")
     private lazy var confirm = NSButton(title: language.text("Start reading", "Озвучивать"),
                                        target: self, action: #selector(confirmRegion))
-    private lazy var npcToggle = NSButton(checkboxWithTitle: language.text("Use L2 name", "Учитывать имя у L2"),
+    private lazy var npcToggle = NSButton(checkboxWithTitle: language.text("Use speaker name", "Учитывать имя собеседника"),
                                           target: self, action: #selector(toggleNPC))
     private var npcHelp: String {
-        language.text("In GTA VI, a speaker whose subtitle name matches the name beside L2 plays at normal volume. Other incidental speakers play at background volume. With L2 off, automatic voices play at normal volume and manually assigned roles apply. Muted characters stay silent in both modes.",
-                      "В GTA VI, если имя в субтитрах совпало с именем у L2, собеседник звучит на обычной громкости, а другие прохожие — на фоновой. При выключенном L2 действует громкость, назначенная вручную, а персонажи в режиме «Авто» звучат на обычной громкости. «Не озвучивать» действует в обоих режимах.")
+        language.text("Frame the name of the character you’re talking to (beside L2 in GTA VI). A matching speaker plays at normal volume. Other automatic voices play in the background, except for the main GTA cast in GTA VI profiles. Muted characters stay silent.",
+                      "Выдели имя собеседника (в GTA VI оно рядом с L2). Если имя совпадёт с именем в субтитрах, голос прозвучит на обычной громкости. Остальные голоса в режиме «Авто» уйдут на фон, кроме главных героев в профилях с настройкой GTA VI. Отключённые голоса останутся выключенными.")
     }
     private let helpText = NSTextField(wrappingLabelWithString: "")
     private lazy var panelTop = panel.topAnchor.constraint(equalTo: topAnchor, constant: 20)
@@ -183,7 +184,7 @@ final class SelectionView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     init(frame frameRect: NSRect, language: AppLanguage, windowBounds: CGRect? = nil,
-         npcRect: CGRect? = nil) {
+         npcRect: CGRect? = nil, npcEnabled: Bool = false) {
         self.language = language
         self.previewEnvelope = windowBounds
         self.windowBounds = windowBounds
@@ -207,8 +208,8 @@ final class SelectionView: NSView {
         let content = NSStackView(views: [hint, preview])
         if npcRect != nil {
             let adjustment = NSTextField(wrappingLabelWithString: language.text(
-                "Turn on L2 to adjust the dashed box. Drag it over the name or drag a corner to resize.",
-                "Включи L2, чтобы поправить пунктирную рамку. Перетащи её на имя или потяни за угол, чтобы изменить размер."))
+                "Enable speaker matching to adjust the dashed box. Drag it over the name or drag a corner to resize.",
+                "Включи распознавание собеседника, чтобы настроить пунктирную рамку. Перетащи её на имя или потяни за угол, чтобы изменить размер."))
             adjustment.font = .systemFont(ofSize: 13)
             adjustment.textColor = .secondaryLabelColor
             content.addArrangedSubview(adjustment)
@@ -217,13 +218,13 @@ final class SelectionView: NSView {
             helpText.isHidden = true
             content.addArrangedSubview(helpText)
             helpText.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-            npcToggle.state = .off
+            npcToggle.state = npcEnabled ? .on : .off
             buttons.addArrangedSubview(npcToggle)
             let info = NSButton(image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)!,
                                 target: self, action: #selector(toggleHelp))
             info.isBordered = false
             info.toolTip = npcHelp
-            info.setAccessibilityLabel(language.text("About the L2 name", "Об имени у L2"))
+            info.setAccessibilityLabel(language.text("About speaker matching", "О распознавании собеседника"))
             buttons.addArrangedSubview(info)
         }
         buttons.addArrangedSubview(confirm)
