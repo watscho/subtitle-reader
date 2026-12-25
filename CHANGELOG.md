@@ -4,7 +4,7 @@
 
 - A line heard in several scenes can have a separate recording for each of them. The reader follows the current scene by the text of the preceding subtitles and plays the matching recording. The line's panel lists them under **Scene recordings**. [How it works](docs/dialogue-library.md#recordings-for-scenes)
 
-- Importing a profile with hundreds of thousands of recordings no longer fills memory. In a test with 15,000 files the peak fell from 409 to 15 MB.
+- Importing or exporting a large profile no longer fills memory. In a test with 15,000 files the peak while copying recordings fell from 409 to 15 MB, and the peak after writing and unpacking the profile file fell from 937 to 67 MB.
 
 ## [1.7.6](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.6) · 2026-12-25
 
