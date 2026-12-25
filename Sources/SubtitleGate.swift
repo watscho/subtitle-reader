@@ -27,6 +27,7 @@ struct SubtitleGate {
         let isNPCInteraction: Bool?
         var latest: String
         var missedFrames = 0
+        var seenAt: TimeInterval?
 
         init(_ row: Candidate, occurrenceID: UUID = UUID()) {
             self.occurrenceID = occurrenceID
@@ -117,7 +118,7 @@ struct SubtitleGate {
                   let before = detectedLabel, let after = candidate.line.detectedSpeakerLabel, before != after else { return false }
             switch (before.lowercased(), after.lowercased()) {
             case ("лусил", "лусия"), ("лусия", "лусил"): return true
-            case ("кол", "кэл"), ("кэл", "кол"): return remotePlay
+            case ("кол", "кэл"), ("кэл", "кол"), ("манди", "мэнди"), ("мэнди", "манди"): return remotePlay
             default: return false
             }
         }
@@ -182,7 +183,8 @@ struct SubtitleGate {
     mutating func readFrame(_ text: String, confidence: Float = 1, isFresh: Bool = true,
                             highlightedObjective: String? = nil, detectSpeakers: Bool = false,
                             speakerRule: SpeakerRule = SpeakerRule(), remotePlay: Bool = false,
-                            corroborated: Bool = false, readNPCName: (() -> String?)? = nil) -> SubtitleFrame {
+                            corroborated: Bool = false, observedAt: TimeInterval? = nil,
+                            readNPCName: (() -> String?)? = nil) -> SubtitleFrame {
         guard isFresh else { return SubtitleFrame(hasDialogue: nil) }
         var objective = highlightedObjective
         if detectSpeakers, objective == nil, let bottom = text.split(whereSeparator: \.isNewline).last {
@@ -228,6 +230,8 @@ struct SubtitleGate {
                 if highlighted || candidate.isObjective {
                     return Self.sameNumbers(candidate.key, key) && Self.similar(candidate.key, key, maximumEdits: 2)
                 }
+                // Text that grew at its end is still being typed. Readings 60 ms apart differ by a letter or two.
+                if key.count > candidate.key.count, key.hasPrefix(candidate.key.dropLast()) { return false }
                 return exactWord ? candidate.key == key : Self.similar(candidate.key, key)
             }.max { $0.frames < $1.frames }
             let frames = min(4, (earlier?.frames ?? 0) + 1)
@@ -328,9 +332,12 @@ struct SubtitleGate {
         if rows.count == 1, !confirmed.isEmpty, !spokenRows.contains(where: { $0.missedFrames == 0 }) {
             spokenRows.removeAll()
         } else {
-            // Keep about a second of fresh misses at both 8 Hz and 5 Hz.
+            // Keep about a second of fresh misses at both 8 Hz and 5 Hz. Extra reads of a changing
+            // picture come faster than that and must not make a visible line look new.
             let misses = remotePlay && detectSpeakers ? 8 : 5
-            spokenRows.removeAll { $0.missedFrames >= misses }
+            spokenRows.removeAll { row in
+                row.missedFrames >= misses && (observedAt.flatMap { now in row.seenAt.map { now - $0 >= 0.9 } } ?? true)
+            }
         }
 
         var newRows: [SubtitleLine] = []
@@ -346,7 +353,7 @@ struct SubtitleGate {
             if let index = spokenRows.firstIndex(where: { isSpeakerVariant(row, of: $0) }) {
                 // A later reading of the erroneous label must not undo a correction.
                 let label = row.line.detectedSpeakerLabel?.lowercased()
-                guard label == "лусия" || label == "кэл" else { continue }
+                guard label == "лусия" || label == "кэл" || label == "мэнди" else { continue }
                 var correction = row.line
                 correction.occurrenceID = spokenRows[index].occurrenceID
                 correction.isNPCInteraction = spokenRows[index].isNPCInteraction
@@ -377,6 +384,7 @@ struct SubtitleGate {
             line.occurrenceID = spoken.occurrenceID
             newRows.append(line)
         }
+        for index in spokenRows.indices where spokenRows[index].missedFrames == 0 { spokenRows[index].seenAt = observedAt }
         if let first = newRows.first { lastLanguage = first.language }
         joinUnsignedRows(in: &newRows, confirmed: confirmed)
         return SubtitleFrame(hasDialogue: hasDialogue, subtitles: newRows, speakerCorrections: speakerCorrections)

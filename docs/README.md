@@ -29,6 +29,7 @@ Build 113 shipped as 1.7.3. The subsequent development builds through 123 still 
 
 | Topic | Reports |
 | --- | --- |
+| From a visible subtitle to its voice | [Live window, real captions and audio output, December 25](research/subtitle-to-sound-dec25.md) |
 | Brief subtitles and Vision recovery | [Consecutive slow reads and stalled helpers on 123](research/performance-build123.md) · [Overlapping replies on 122](research/performance-build122.md) · [Single-frame checks on 121](research/performance-build121.md) |
 | Speech and memory under load | [Silero pauses on 120](research/performance-build120.md) · [Two-hour test on 119](research/performance-build119.md) · [Preparing the next reply on 118](research/performance-build118.md) |
 | Startup and repeated lines | [Preview handoff and memory on 117](research/performance-build117.md) · [First fixes on 114](research/performance-build114.md) · [1.7.3 audit on 113](research/performance-build113.md) |
@@ -36,11 +37,11 @@ Build 113 shipped as 1.7.3. The subsequent development builds through 123 still 
 
 ## Source code
 
-- **Capture and OCR.** [SubtitleCapture.swift](../Sources/SubtitleCapture.swift) processes captured frames. [OCRWorker.swift](../Sources/OCRWorker.swift) manages startup, deadlines and communication with the helper. The bundled [OCR helper](../OCR/ReaderOCR.swift) runs Apple Vision. [Recovery after a stalled request](remote-play-ocr.md#recovery-after-a-stalled-request) covers deadlines and the live regression test. [RemotePlayFrames.swift](../Sources/RemotePlayFrames.swift) handles Remote Play frames. [SubtitleGate.swift](../Sources/SubtitleGate.swift) decides when to confirm a subtitle.
+- **Capture and OCR.** [SubtitleCapture.swift](../Sources/SubtitleCapture.swift) processes captured frames. [OCRWorker.swift](../Sources/OCRWorker.swift) manages startup, deadlines and communication with the helper. The bundled [OCR helper](../OCR/ReaderOCR.swift) runs Apple Vision. [Recovery after a stalled request](remote-play-ocr.md#recovery-after-a-stalled-request) covers deadlines and the live regression test. [CaptionSampler.swift](../Sources/CaptionSampler.swift) chooses the frames to read. [RemotePlayFrames.swift](../Sources/RemotePlayFrames.swift) handles Remote Play frames. [SubtitleGate.swift](../Sources/SubtitleGate.swift) decides when to confirm a subtitle.
 - **Profiles and characters.** [GameProfiles.swift](../Sources/GameProfiles.swift) stores game settings. [CharacterLibrary.swift](../Sources/CharacterLibrary.swift) manages names, aliases, and assignments. [CharacterSettingsView.swift](../Sources/CharacterSettingsView.swift) displays the character list and handles bulk changes.
 - **Profile transfer.** [ProfileArchive.swift](../Sources/ProfileArchive.swift) handles the portable file. [ProfileMerge.swift](../Sources/ProfileMerge.swift) applies import choices, and [RecordingComparison.swift](../Sources/RecordingComparison.swift) lets users compare matching recordings.
 - **Offline voices.** [OfflineVoicePacks.swift](../Sources/OfflineVoicePacks.swift) lists the packs. [PackVoicePicker.swift](../Sources/PackVoicePicker.swift) handles preview and selection. [VoicePackInstaller.swift](../Sources/VoicePackInstaller.swift) manages installation.
-- **Speech queue and playback.** [SubtitleReader.swift](../Sources/SubtitleReader.swift) connects capture, the active profile, and speech. [SubtitleQueue.swift](../Sources/SubtitleQueue.swift) manages the queue, and [SubtitleVoice.swift](../Sources/SubtitleVoice.swift) plays the audio. [SileroPauseFilter.swift](../Sources/SileroPauseFilter.swift) shortens quiet intervals during automatic Game-mode playback. [Synthesis workers](../Voice/) run the local models.
+- **Speech queue and playback.** [SubtitleReader.swift](../Sources/SubtitleReader.swift) connects capture, the active profile, and speech. [SubtitleQueue.swift](../Sources/SubtitleQueue.swift) manages the queue, and [SubtitleVoice.swift](../Sources/SubtitleVoice.swift) plays the audio through [LinePlayer.swift](../Sources/LinePlayer.swift). [SileroPauseFilter.swift](../Sources/SileroPauseFilter.swift) shortens quiet intervals during automatic Game-mode playback. [Synthesis workers](../Voice/) run the local models.
 
 ## Build and test
 
@@ -55,6 +56,7 @@ Run these commands from the project root on an Apple silicon Mac with the Xcode 
 | Run the Swift suites and standard integration checks, including the English and Russian library UI | `bash Tests/Integration/check-dialogue-library.sh` |
 | Include live ScreenCaptureKit and OCR preview on a generated window in both languages (requires Screen Recording access) | `SUBTITLE_TEST_LIVE_PREVIEW=1 bash Tests/Integration/check-dialogue-library.sh` |
 | Check live and cached playback with Silero in each language | [Voice scenes, required packs and timing logs](../Tools/voice-benchmark/README.md#replaying-the-scenes-through-the-mac-audio-player) |
+| Time captions from a live window to their voice in each language (needs the Silero packs, no Screen Recording access, about 75 s per language) | `bash Tests/Integration/check-subtitle-latency.sh <output directory>` |
 | Check character playback assignments and profile persistence | `bash Tests/Integration/check-character-playback.sh` |
 | Replay the Russian story scene at 8 Hz and check both audio paths | [82-second scene](research/performance-build112.md#repeat-the-gameplay-check) · [Short scene](research/performance-build111.md#repeat-the-gameplay-check) |
 | Build the baseline and current OCR replay tools | `bash Tests/RemotePlay/build-replay.sh "$(mktemp -d)" v1.4.0` |

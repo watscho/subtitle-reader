@@ -18,6 +18,18 @@ struct SubtitleTextSelectorTests {
             let spoken = observation(text, x: 0.5, y: 0.13, white: 0.2)
             precondition(SubtitleTextSelector.recognize(from: [spoken], frameSize: wide, detectSpeakers: true)?.line.text == text)
         }
+        // Measured boxes of a wrapped caption. The height of its last word varied from 0.36 to 0.92 of the first row.
+        for (upper, lower) in [(CGRect(x: 0.2123, y: 0.351, width: 0.5879, height: 0.283), CGRect(x: 0.4772, y: 0.133, width: 0.0436, height: 0.105)),
+                               (CGRect(x: 0.2081, y: 0.352, width: 0.5837, height: 0.282), CGRect(x: 0.4772, y: 0.117, width: 0.0436, height: 0.167))] {
+            let first = SubtitleTextSelector.Observation(text: "Lucia: An old friend of my brother's. You had better not", bounds: upper, inkFraction: 0.2)
+            let last = SubtitleTextSelector.Observation(text: "ask.", bounds: lower, inkFraction: 0.2)
+            let crop = CGSize(width: 1010, height: 120)
+            precondition(SubtitleTextSelector.recognize(from: [first, last], frameSize: crop, rowSeparator: "\n", detectSpeakers: true)?.line.text
+                == first.text + "\nask.", "The last word lost its caption")
+            let mark = SubtitleTextSelector.Observation(text: "ESEN", bounds: lower, inkFraction: 0.2)
+            precondition(SubtitleTextSelector.recognize(from: [first, mark], frameSize: crop, rowSeparator: "\n", detectSpeakers: true)?.line.text
+                .contains(first.text + "\n") != true, "Scenery below a caption became a part of it")
+        }
         let menuObjective = SubtitleTextSelector.Observation(text: "BLUE R1", bounds: bumper.bounds, inkFraction: 0.2,
                                                         hasObjectiveHighlight: true)
         precondition(SubtitleTextSelector.recognize(from: [menuObjective], frameSize: wide,
