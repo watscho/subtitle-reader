@@ -1,6 +1,6 @@
 # Subtitle Reader documentation
 
-[Subtitle Reader 1.7.7 (131)](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.7) shipped on December 25, 2026 for Apple silicon and macOS 15 or later. [Download the DMG](https://github.com/watscho/subtitle-reader/releases/download/v1.7.7/Subtitle-Reader.dmg) · [Changelog](../CHANGELOG.md) · [Checksum and release checks](progress.md#verification-results)
+[Subtitle Reader 1.7.8 (133)](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.8) shipped on December 25, 2026 for Apple silicon and macOS 15 or later. [Download the DMG](https://github.com/watscho/subtitle-reader/releases/download/v1.7.8/Subtitle-Reader.dmg) · [Changelog](../CHANGELOG.md) · [Checksum and release checks](progress.md#verification-results)
 
 Start with [project status](progress.md) for verified behavior and open issues. The [quality plan](core-quality-plan.md) lists the next checks for delayed speech, missed lines and memory use.
 
