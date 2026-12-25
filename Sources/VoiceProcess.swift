@@ -222,11 +222,23 @@ final class VoiceProcess {
     var isGenerating: Bool { generatingID != nil }
     var releaseOnIdle = false
 
-    private func scheduleIdleExpiry() {
+    private var idleLifetime: TimeInterval = 60
+    private var idleSince = Date()
+
+    func setIdleLifetime(_ seconds: TimeInterval) {
+        guard seconds != idleLifetime else { return }
+        idleLifetime = seconds
+        if idleExpiry != nil, !isGenerating {
+            scheduleIdleExpiry(elapsed: max(0, Date().timeIntervalSince(idleSince)))
+        }
+    }
+
+    private func scheduleIdleExpiry(elapsed: TimeInterval = 0) {
+        if elapsed == 0 { idleSince = Date() }
         idleExpiry?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.unloadIfIdle() }
         idleExpiry = work
-        scheduleIdleCheck(60, work)
+        scheduleIdleCheck(max(0, idleLifetime - elapsed), work)
     }
 
     func unloadIfIdle() {

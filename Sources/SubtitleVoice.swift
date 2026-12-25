@@ -42,6 +42,7 @@ final class SubtitleVoice {
     private var background = false
     private var pressureObserver: VoicePressureObserver?
     private var memoryPressure: VoiceMemoryPressure = .normal
+    private var teraGameSession = false
     private var sileroTurn = false
     private var warningExpiry: Task<Void, Never>?
     private var scheduledSeconds = 0.0
@@ -80,8 +81,23 @@ final class SubtitleVoice {
         processes[backend]?.usesInstalledPack == true
     }
 
+    func setTeraGameSession(_ enabled: Bool) {
+        guard teraGameSession != enabled else { return }
+        teraGameSession = enabled
+        updateTeraRetention()
+    }
+
+    private func updateTeraRetention() {
+        guard let tera = processes[.terattsv2] else { return }
+        let shortGrace = teraGameSession && memoryPressure == .warning
+        tera.releaseOnIdle = memoryPressure != .normal && !shortGrace
+        tera.setIdleLifetime(shortGrace ? 30 : 60)
+        if tera.releaseOnIdle { tera.unloadIfIdle() }
+    }
+
     func prewarm(_ backend: VoiceBackend, extendIdleLifetime: Bool = false) {
-        guard memoryPressure == .normal else { return }
+        guard memoryPressure == .normal ||
+              (backend == .terattsv2 && teraGameSession && memoryPressure == .warning) else { return }
         processes[backend]?.prewarm(extendIdleLifetime: extendIdleLifetime)
     }
 
@@ -139,6 +155,7 @@ final class SubtitleVoice {
         memoryPressure = level
         if level != .warning { cancelWarningExpiry() }
         for process in processes.values { process.releaseOnIdle = level != .normal }
+        updateTeraRetention()
         if level == .warning, sileroTurn || warningExpiry != nil {
             processes[.silero]?.releaseOnIdle = false
         }
@@ -152,7 +169,11 @@ final class SubtitleVoice {
 
     func confirmCriticalPressure() {
         guard memoryPressure == .critical else { return }
-        synthesis.cancelLiveIfMemoryPressureIsCritical()
+        // Tera releases the worker on the terminal packet. Let an in-flight
+        // game line finish while critical pressure blocks new synthesis.
+        if !teraGameSession || synthesis.activeBackend != .terattsv2 {
+            synthesis.cancelLiveIfMemoryPressureIsCritical()
+        }
         releaseIdleWorkers(includingAbandoned: true)
     }
 

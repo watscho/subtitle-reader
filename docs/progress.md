@@ -1,11 +1,11 @@
 # Project progress
 
-## Status on December 15, 2026
+## Status on December 25, 2026
 
 | Item | Status |
 | --- | --- |
 | Published release | [1.7.5 (126)](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.5) · December 15, 2026 · [Changelog](../CHANGELOG.md) · [Checksum and release checks](#verification-results) |
-| Local installer | `build/Subtitle Reader.dmg` contains 1.7.5 (126) with [four TeraTTSv2 voices](research/gta-voices-dec15.md#app-integration-in-build-125). [Build instructions](../README.md) |
+| Local installer | `build/Subtitle Reader.dmg` is an unreleased 1.7.5 (126) build with [speaker matching and TeraTTSv2 idle timers](game-mode.md). Its version number is unchanged from the release. |
 | Performance evidence | [Final comparison of development builds 122 and 123](research/performance-build123.md) · [Two-hour replay on 117 and 119](research/performance-build119.md) · [All performance reports](README.md#performance-reports) |
 | Setup | [Voice packs](../README.md#download-voices) · [GTA VI Russian dubbing and profile transfer](../README.md#move-a-voiced-profile-to-another-mac) · [Local subtitle import](dialogue-library.md#import-and-preparation) |
 | Current priority | Check active Vision compiler stalls and sustained bursts beyond the two saved crops on live PS Remote Play. Investigate the 1.34 s reply after a long line and the 1.75 s delay when that line is recovered under load. Monitor Vision identifier growth and cold voice expiry. [Playback goals](core-quality-plan.md) |
@@ -14,6 +14,13 @@
 | Experimental OCR | Local archive tag `archive/remote-play-ocr2-experiment` retains candidate `23415e8` and comparison scripts at `260ea46`. |
 
 ## Verification results
+
+- **Working folder restored, December 25.** Eight tracked files missing since December 15, including `build.sh`, `package.sh` and `Info.plist`, were restored from `1090bd5`. `./build.sh` with a temporary destination produced an app identical to `build/Subtitle Reader.app`, and it passed deep strict signature verification. The DMG was not rebuilt and no test suites were run.
+
+- **Local TeraTTSv2 build, December 16.** Version 1.7.5 (126) from the finished bundle. DMG SHA-256 is `1c12d589a67f1e558d2f74305dc2258cc6971fcc96c17f7fbd22879ff86e47a7`. Image and deep strict signature checks passed. Packaging used the working Swift sources with missing build inputs from 1090bd5 in an isolated directory. VoiceWorkerLifetimeTests, CaptureVoiceWarmup and NextReply passed. [Four live Remote Play lines and five queued lines under simulated warning](research/gta-voices-dec15.md#terattsv2-game-worker-retention) all reached a ready worker. A second Remote Play run under simulated warning had no confirmed lines. Live dialogue under actual warning pressure remains unmeasured with this patch.
+
+- **Local speaker matching check, December 15.** The app passed deep strict signature verification and the DMG passed image verification. Local DMG SHA-256 is `520239cb5410ea2334e5b5ee2dbe6c6a0b71ced263e69399f4af4958567faec1`. Packaging used an isolated checkout with missing build inputs from `1090bd5`. WindowSelection (English and Russian), GameProfilesTests, SubtitleGateTests and CharacterVoiceTests passed.
+- **Remote Play.** Three fresh Reader instances used an isolated copy of the existing Generic profile with the actual Remote Play window. The picker restored both rectangles and the saved checkbox after each change (RU on, EN off, RU on). A controlled ScreenCaptureKit window produced a match for “Охранник” with “ОХРАННИК” and a mismatch with “ТУРИСТ”. The game produced “Незнакомец” with no match. A positive match during a live L2 interaction still needs confirmation.
 
 - **Release 1.7.5 (126) on December 15, 2026.** DMG SHA-256 is `2f37b1c83f2f2fb3d81b6d04dd385dc99382f497565885275391a9a1947e88dc`. The image passed verification. The mounted bundle matched the local app and reported 1.7.5 (126). Both passed deep strict signature checks. The packaged worker synthesized two lines with each of the four Russian voices. The full test run below used build 125, before the version and build script changes.
 - **Clean builds.** A default app build left only the app. Packaging removed a hidden marker and an obsolete directory, leaving only the app and DMG. An isolated failed build preserved the previous output and removed staging files. The helper also rejected a symlink in place of the output directory.

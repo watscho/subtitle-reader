@@ -79,10 +79,11 @@ struct WindowSelectionCheck {
         }
 
         view.layoutSubtreeIfNeeded()
+        let title = language.text("Use speaker name", "Учитывать имя собеседника")
         let controls = descendants(view)
-        guard let toggle = controls.compactMap({ $0 as? NSButton }).first(where: { $0.title.contains("L2") }),
+        guard let toggle = controls.compactMap({ $0 as? NSButton }).first(where: { $0.title == title }),
               let info = controls.compactMap({ $0 as? NSButton }).first(where: { $0.toolTip?.contains("GTA VI") == true && $0 !== toggle })
-        else { fatalError("Window preview must offer the L2 checkbox and its explanation") }
+        else { fatalError("Window preview must offer the speaker checkbox and its explanation") }
         precondition(toggle.state == .off)
         let help = info.toolTip!
         precondition(help.contains(language.text("name", "имя")) && help.contains("L2"))
@@ -149,9 +150,20 @@ struct WindowSelectionCheck {
             precondition(first.stops == 1)
         }
 
+        let restored = SelectionView(frame: bounds, language: language, windowBounds: content,
+                                     npcRect: name, npcEnabled: true)
+        let savedToggle = descendants(restored).compactMap { $0 as? NSButton }.first { $0.title == title }
+        precondition(savedToggle?.state == .on)
+        restored.restoreSelection(subtitles)
+        var confirmed = false
+        restored.didSelect = { confirmed = $0 == subtitles && $1 == name && $2 }
+        descendants(restored).compactMap { $0 as? NSButton }
+            .first { $0.title == language.text("Start reading", "Озвучивать") }?.performClick(nil)
+        precondition(confirmed)
+
         for boundsOrDisplay in [content, nil] as [CGRect?] {
             let ordinary = SelectionView(frame: bounds, language: language, windowBounds: boundsOrDisplay)
-            precondition(!descendants(ordinary).compactMap { $0 as? NSButton }.contains { $0.title.contains("L2") })
+            precondition(!descendants(ordinary).compactMap { $0 as? NSButton }.contains { $0.title == title })
         }
     }
 }

@@ -668,6 +668,7 @@ final class Reader: ObservableObject {
         guard enabled != (activeGame.libraryOnly == true) else { return }
         cancelPreparedReply()
         workspace.active.libraryOnly = enabled ? true : nil
+        voice.setTeraGameSession(isRunning && queue.mode == .game && !enabled)
         libraryQueuedOccurrences = RecentPlaybackIDs()
         workspace.save(to: defaults)
         if enabled {
@@ -720,6 +721,8 @@ final class Reader: ObservableObject {
         // Start a selected Silero or TeraTTSv2 voice while the user chooses a source. Wait for
         // capture intent before reserving memory for a large model or the cast.
         requested.formIntersection(selectingSource ? [.silero, .terattsv2] : [.silero, .terattsv2, .voxcpm2])
+        // Cached dialogue and unrelated voices must not keep Tera alive or reload it.
+        if time != nil { requested.remove(.terattsv2) }
         for backend in requested {
             voice.prewarm(backend, extendIdleLifetime: starting || time != nil)
         }
@@ -915,9 +918,10 @@ final class Reader: ObservableObject {
                    let resolved = try? await CaptureSource.resolve(saved), resolved.windowID == window.windowID {
                     previous = saved
                 }
-                let supportsNPC = queue.mode == .game && activeGame.recognitionPreset == "GTA VI"
+                let supportsNPC = queue.mode == .game
                 let nameArea = supportsNPC ? (previous?.npcRegion ?? WindowRegion.gtaNPCName) : nil
                 selector.showWindow(window, initialRegion: previous?.region, npcRegion: nameArea,
+                                    npcEnabled: previous?.activeNPCRegion != nil,
                                     language: interfaceLanguage, onRedraw: { [weak self] in
                     self?.finishRegionPreview()
                 }, preview: { [weak self] region in
@@ -930,7 +934,7 @@ final class Reader: ObservableObject {
                             let saved = SavedGameWindow(bundleID: window.owningApplication?.bundleIdentifier ?? "",
                                                         title: window.title ?? "", size: window.frame.size, region: region,
                                                         npcRegion: npcRegion ?? previous?.npcRegion,
-                                                        npcFocusEnabled: enabled)
+                                                        npcFocusEnabled: supportsNPC ? enabled : previous?.npcFocusEnabled)
                             return (.window(window, saved), CaptureSource.window(window, region: region))
                         }
                     }
@@ -979,6 +983,7 @@ final class Reader: ObservableObject {
         sessionID = UUID()
         historySessionID = sessionID
         isRunning = false
+        voice.setTeraGameSession(false)
         isPreparingCapture = false
         preparedRecognition?.cancel()
         preparedRecognition = nil
@@ -1065,6 +1070,7 @@ final class Reader: ObservableObject {
     func setReadingMode(_ mode: ReadingMode) {
         guard queue.mode != mode else { return }
         queue.mode = mode
+        voice.setTeraGameSession(isRunning && mode == .game && activeGame.libraryOnly != true)
         capture?.setSpeakerDetection(mode == .game)
         refreshRecognitionReadiness()
         workspace.active.mode = mode
@@ -1149,6 +1155,7 @@ final class Reader: ObservableObject {
             }
         }
         guard requestCaptureAccess() else { return }
+        voice.setTeraGameSession(queue.mode == .game && activeGame.libraryOnly != true)
         prewarmCaptureVoices(starting: true)
         refreshRecognitionReadiness()
 
