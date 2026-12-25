@@ -5,7 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="https://github.com/watscho/subtitle-reader/releases/tag/v1.7.5">Version 1.7.5 (126)</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="https://github.com/watscho/subtitle-reader/releases/tag/v1.7.6">Version 1.7.6 (127)</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Screenshots
 
@@ -105,7 +105,7 @@ The preview and live reading automatically correct horizontally mirrored text in
 
 To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, character profiles, settings, and installed voice packs carry over.
 
-To verify the [1.7.5 installer](https://github.com/watscho/subtitle-reader/releases/download/v1.7.5/Subtitle-Reader.dmg) saved in Downloads, run `shasum -a 256 ~/Downloads/Subtitle-Reader.dmg` in Terminal and compare the result with the [published SHA-256](docs/progress.md#verification-results).
+To verify the [1.7.6 installer](https://github.com/watscho/subtitle-reader/releases/download/v1.7.6/Subtitle-Reader.dmg) saved in Downloads, run `shasum -a 256 ~/Downloads/Subtitle-Reader.dmg` in Terminal and compare the result with the [published SHA-256](docs/progress.md#verification-results).
 
 ## Download voices
 

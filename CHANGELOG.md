@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [1.7.6](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.6) · 2026-12-25
+
+Build 127 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.6/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)
 
 - Speech starts sooner after a subtitle appears. In live window tests with warm Silero, the median from the first visible frame to the first sound fell from 329 to 191 ms for separate lines and from 775 to 539 ms in fast exchanges. New text is read on its first frame, and playback no longer loses 75–85 ms at the start of each line. [Measurements and limits](docs/research/subtitle-to-sound-dec25.md)
 

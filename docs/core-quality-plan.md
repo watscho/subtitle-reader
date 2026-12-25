@@ -1,6 +1,6 @@
 # Playback quality and performance plan
 
-Updated December 15, 2026 · [1.7.5 release checks](progress.md#verification-results) · [Performance reports by build](README.md#performance-reports)
+Updated December 25, 2026 · [1.7.6 release checks](progress.md#verification-results) · [Performance reports by build](README.md#performance-reports)
 
 The first goal is to hear complete, correctly voiced dialogue while it is relevant. Prioritize recognition, playback and resource use before adding inputs, translation or controls. Revisit later milestones once the core checks pass on independent scenes.
 

@@ -2,7 +2,7 @@
 
 On a fresh installation, the GTA VI profile starts in Game mode with **PS Remote Play OCR** enabled. Change it in **Characters… → Settings** for each game. Include the speaker names and all subtitle rows in the selected region. Larger in-game text helps when compression blurs the letters.
 
-The first two sections describe the current source. [Changes since 1.7.5 (126)](../CHANGELOG.md#unreleased). The dated observations below them record the behavior of earlier builds. [Four-excerpt playback test](research/performance-build123.md#playback-on-the-four-excerpts) · [Test instructions](#reproducing-the-tests)
+The first two sections describe [Subtitle Reader 1.7.6 (127)](../CHANGELOG.md). The dated observations below them record the behavior of earlier builds. [Four-excerpt playback test](research/performance-build123.md#playback-on-the-four-excerpts) · [Test instructions](#reproducing-the-tests)
 
 ## How recognition works
 
@@ -42,7 +42,7 @@ With Remote Play enabled, the reader starts a fresh helper on the first live cro
 
 [OCRWorker.swift](../Sources/OCRWorker.swift) sends the selected BGRA crop through private pipes to [ReaderOCR](../OCR/ReaderOCR.swift). The helper returns text, bounds and confidence scores. The app owns capture, confirmation, history and the speech queue. A deadline covers writing the crop and receiving the result. There is no timer while the worker is idle.
 
-| Worker state | Deadline in 1.7.5 |
+| Worker state | Deadline in 1.7.6 |
 | --- | --- |
 | Warm | 1.5 seconds, including any retry. |
 | First request | Check once a second for an explicitly suspended process. From four seconds onward, also stop a blocked first write or a helper with less than 100 ms of accumulated CPU time. |
