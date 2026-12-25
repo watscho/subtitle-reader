@@ -148,14 +148,15 @@ struct DialogueLibraryUICheck {
         try await checkCharacterTuning(ui, reader: reader, voice: voice, defaults: defaults)
         try FileManager.default.removeItem(at: root.appending(path: "requests"))
         let readyProfiles = ui.text("Ready-made profiles", "Готовые профили")
-        let gtaProfile = ui.text("GTA VI — Russian dubbing", "GTA VI — русская озвучка")
+        let gtaProfile = ReadyGameProfile.gtaRussian.title.localized(in: ui)
+        let newProfile = ReadyGameProfile.gtaRussianNew.title.localized(in: ui)
         let install = ui.text("Download and install", "Скачать и установить")
         let resume = ui.text("Resume", "Продолжить")
         let cancelDownload = ui.text("Cancel download", "Отменить загрузку")
         let profileBeforePreview = reader.activeGame.id
         try await press(readyProfiles)
         try await waitFor("ready-made profile and install action") {
-            named(gtaProfile) != nil && named(install, actionable: true) != nil
+            named(gtaProfile) != nil && named(newProfile) != nil && named(install, actionable: true) != nil
         }
         try await press(ui.text("Close", "Закрыть"))
         try await waitFor("close ready-made profiles") { named(gtaProfile) == nil }

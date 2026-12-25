@@ -15,16 +15,21 @@ struct ReadyGameProfile: Identifiable, Sendable {
     let sha256: String
     var bytes: Int64 { parts.reduce(0) { $0 + $1.bytes } }
 
-    static let catalogue = [gtaRussian]
-    static let gtaRussian: Self = {
-        let base = URL(string: "https://github.com/watscho/subtitle-reader/releases/download/v1.7.0/")!
-        let name = "GTA-VI-Russian-Dubbing-AAC.srpack"
-        return Self(id: "gta-vi-russian-aac", title: BilingualText("GTA VI — Russian dubbing", "GTA VI — русская озвучка"),
-                    recordings: 119_627,
-                    parts: [Part(url: base.appending(path: name + ".part01"), bytes: 1_600_000_000),
-                            Part(url: base.appending(path: name + ".part02"), bytes: 1_588_514_718)],
-                    sha256: "5d637cce803ca06469658dcf758fc7492bd7ceccd4f8b6f95d7665abaaf64b35")
-    }()
+    static let catalogue = [gtaRussian, gtaRussianNew]
+    static let gtaRussian = gta(id: "gta-vi-russian-scenes", name: "Profile 1", file: "GTA-VI-Profile-1.srpack", recordings: 119_627,
+                                parts: [1_600_000_000, 1_597_319_683],
+                                sha256: "34984a29e7bc7f600103ab54033f4bc856904f5dfa829d261ad3caaead47dd74")
+    static let gtaRussianNew = gta(id: "gta-vi-russian-2", name: "Profile 2 (new)", file: "GTA-VI-Profile-2.srpack", recordings: 350_493,
+                                   parts: [1_800_000_000, 1_800_000_000, 1_800_000_000, 1_800_000_000, 1_395_603_587],
+                                   sha256: "54aeec5f0570b2acde3b39347c6bac57f2a6f04152172b0463a58b9a9edb4a09")
+
+    private static func gta(id: String, name: String, file: String, recordings: Int, parts: [Int64], sha256: String) -> Self {
+        let base = URL(string: "https://github.com/watscho/subtitle-reader/releases/download/v1.7.7/")!
+        return Self(id: id, title: BilingualText("GTA VI, Russian dubbing — " + name, "GTA VI, русская озвучка — " + name),
+                    recordings: recordings,
+                    parts: parts.enumerated().map { Part(url: base.appending(path: "\(file).part0\($0.offset + 1)"), bytes: $0.element) },
+                    sha256: sha256)
+    }
 }
 
 enum ReadyProfileDownload {
@@ -36,6 +41,16 @@ enum ReadyProfileDownload {
 
     static func archive(for profile: ReadyGameProfile, in library: URL) -> URL {
         library.appending(path: "Profile Downloads").appending(path: profile.sha256 + ".srpack")
+    }
+
+    /// Partial downloads of archives that are no longer offered cannot be resumed.
+    static func discardOutdated(in library: URL, keeping profiles: [ReadyGameProfile] = ReadyGameProfile.catalogue) {
+        let current = Set(profiles.map { archive(for: $0, in: library).lastPathComponent })
+        let folder = library.appending(path: "Profile Downloads")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasSuffix(".srpack") && !current.contains(name) {
+            try? discard(at: folder.appending(path: name))
+        }
     }
 
     static func savedBytes(at archive: URL) -> Int64 {

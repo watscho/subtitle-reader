@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## [1.7.7](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.7) · 2026-12-25
+
+Build 131 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.7/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)
 
 - A line heard in several scenes can have a separate recording for each of them. The reader follows the current scene by the text of the preceding subtitles and plays the matching recording. The line's panel lists them under **Scene recordings**. [How it works](docs/dialogue-library.md#recordings-for-scenes)
+
+- **Ready-made profiles** now offers two Russian dubs of GTA VI. **Profile 1** updates the previous one: for 3,012 repeated lines it plays the recording made for the current scene. **Profile 2 (new)** has 350,493 recordings, mostly from a third-party AI dub. Each installs as a separate profile and leaves earlier copies as they are. [Sizes and free space](README.md#move-a-voiced-profile-to-another-mac)
 
 - Importing or exporting a large profile no longer fills memory. In a test with 15,000 files the peak while copying recordings fell from 409 to 15 MB, and the peak after writing and unpacking the profile file fell from 937 to 67 MB.
 
