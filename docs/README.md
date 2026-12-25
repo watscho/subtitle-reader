@@ -1,6 +1,6 @@
 # Subtitle Reader documentation
 
-[Subtitle Reader 1.7.5 (126)](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.5) shipped on December 15, 2026 for Apple silicon and macOS 15 or later. [Download the DMG](https://github.com/watscho/subtitle-reader/releases/download/v1.7.5/Subtitle-Reader.dmg) · [Changelog](../CHANGELOG.md) · [Checksum and release checks](progress.md#verification-results)
+[Subtitle Reader 1.7.6 (127)](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.6) shipped on December 25, 2026 for Apple silicon and macOS 15 or later. [Download the DMG](https://github.com/watscho/subtitle-reader/releases/download/v1.7.6/Subtitle-Reader.dmg) · [Changelog](../CHANGELOG.md) · [Checksum and release checks](progress.md#verification-results)
 
 Start with [project status](progress.md) for verified behavior and open issues. The [quality plan](core-quality-plan.md) lists the next checks for delayed speech, missed lines and memory use.
 
@@ -25,7 +25,7 @@ Start with [project status](progress.md) for verified behavior and open issues. 
 
 ## Performance reports
 
-Build 113 shipped as 1.7.3. The subsequent development builds through 123 still reported 1.7.3. The final [1.7.4 package checks](progress.md#verification-results) cover build 124. We tested TeraTTSv2 in build 125 and packaged 1.7.5 as build 126. The timing comparisons below identify the actual builds tested.
+Build 113 shipped as 1.7.3. The subsequent development builds through 123 still reported 1.7.3. The final [1.7.4 package checks](progress.md#verification-results) cover build 124. We tested TeraTTSv2 in build 125 and packaged 1.7.5 as build 126. The December 25 measurements describe the source released as 1.7.6 (127). The timing comparisons below identify the actual builds tested.
 
 | Topic | Reports |
 | --- | --- |

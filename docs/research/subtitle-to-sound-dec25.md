@@ -1,6 +1,6 @@
 # From a visible subtitle to its voice
 
-December 25, 2026 · Local source after 1.7.5 (126) · Apple M5 Pro, 48 GiB · warm Silero, normal memory pressure
+December 25, 2026 · Source released as 1.7.6 (127), compared with the source before the change · Apple M5 Pro, 48 GiB · warm Silero, normal memory pressure
 
 [Line timings](subtitle-to-sound-dec25-events.csv) · [Test program](../../Tests/Integration/Live/SubtitleToSound.swift) · [How recognition works](../remote-play-ocr.md#how-recognition-works)
 
