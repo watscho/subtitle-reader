@@ -289,6 +289,17 @@ extension DialogueStore {
         }
     }
 
+    /// Whether an imported subtitle file contains this line in the given language.
+    func isGameText(_ text: String, language: AppLanguage) throws -> Bool {
+        let line = try correctedText(text, language: language)
+        return try matchLock.withLock {
+            try !matchConnection.query("""
+                SELECT 1 FROM phrases p WHERE p.language=? AND p.text=?
+                AND EXISTS (SELECT 1 FROM source_rows s WHERE s.phrase=p.id) LIMIT 1
+                """, [.text(language.rawValue), .text(line)]) { $0.string(0) }.isEmpty
+        }
+    }
+
     /// The matching connection has its own WAL snapshot. Staging and committing TSV uses another connection.
     func correctedText(_ raw: String, language: AppLanguage) throws -> String {
         let key = Self.phraseKey(raw)

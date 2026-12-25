@@ -70,28 +70,42 @@ struct SubtitleQueueTests {
         var pace = SubtitlePace()
         game.append(line, at: now)
         precondition(game.nextForPreparation?.subtitle == line)
-        let measured = game.pacingWork(at: now, base: 1, backgroundRole: nil, nextDuration: 1.8)
-        expectNear(measured.duration, 1.8)
-        precondition(game.count == 1 && game.pendingSeconds < measured.duration)
-        pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now)
+        // A prepared recording replaces the estimate for the first waiting line.
+        var pair = game
+        pair.append(line, at: now)
+        expectNear(pair.requiredRate(at: now, remainingSeconds: 0.7, startingWithin: 1.25, nextDuration: 1.8)!, 2.5 / 1.25)
+        precondition(game.requiredRate(at: now, remainingSeconds: 2, startingWithin: 1.25, backgroundRole: { _ in true }) == nil)
+        // A reply that will start in time leaves the current line alone.
+        pace.advance(remainingSeconds: 1.2, queue: game, base: 1, elapsed: 0.1, at: now)
         expectNear(pace.speed(base: 1), 1)
-        var overlapping = SubtitlePace()
-        overlapping.advance(remainingSeconds: 0.7, queue: game, base: 1, elapsed: 0.1, at: now)
-        precondition(overlapping.speed(base: 1) > 1)
-        // The single waiting reply in a two-line caption must benefit from
-        // acceleration before most of the first recording has already played.
-        var urgent = SubtitlePace()
-        urgent.advance(remainingSeconds: 2, queue: game, base: 1.12, elapsed: 0.05, at: now)
-        expectNear(urgent.speed(base: 1.12), 2)
-        for _ in 0..<3 { urgent.advance(remainingSeconds: 1.8, queue: game, base: 1.12, elapsed: 0.05, at: now) }
-        expectNear(urgent.speed(base: 1.12), 2)
-        expectNear(urgent.speed(base: 1.5), 2)
+        precondition(pace.replyWaiting)
+        // Otherwise the line settles on the rate that the reply needs instead of jumping to the limit.
+        var heard = 0.0
+        for tick in 0..<200 where heard < 2 {
+            let time = now + Double(tick) * 0.05
+            pace.advance(remainingSeconds: 2 - heard, queue: game, base: 1.12, elapsed: 0.05, at: time)
+            heard += 0.05 * pace.speed(base: 1.12)
+            precondition(pace.speed(base: 1.12) < 1.75, "One waiting reply does not need the limit")
+            precondition(heard < 2 || time - now < 1.35, "The reply starts late")
+        }
+        precondition(pace.speed(base: 1.12) > 1.5)
+        var late = SubtitlePace()
+        for tick in 0..<5 { late.advance(remainingSeconds: 2, queue: game, base: 1.12, elapsed: 0.05, at: now + 2 + Double(tick) * 0.05) }
+        expectNear(late.speed(base: 1.12), 2)
+        expectNear(late.speed(base: 1.5), 2)
         game.clearPending()
         game.append(line, at: now - 1.8)
+        pace = SubtitlePace()
         pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now, backgroundRole: { _ in true })
         expectNear(pace.speed(base: 1), 1)
         pace.advance(remainingSeconds: 0.4, queue: game, base: 1, elapsed: 0.1, at: now)
         precondition(pace.speed(base: 1) > 1, "A late reply should not lose priority because its text is short")
+        // An objective waits without a deadline.
+        var objective = SubtitleQueue(mode: .game)
+        objective.append(SubtitleLine(text: "Доберитесь до причала.", isObjective: true)!, at: now - 5)
+        var calm = SubtitlePace()
+        calm.advance(remainingSeconds: 6, queue: objective, base: 1, elapsed: 0.1, at: now)
+        expectNear(calm.speed(base: 1), 1)
     }
 
     private static func checkSustainedExchange() {

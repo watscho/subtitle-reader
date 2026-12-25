@@ -29,6 +29,7 @@ Build 113 shipped as 1.7.3. The subsequent development builds through 123 still 
 
 | Topic | Reports |
 | --- | --- |
+| Playback speed, stray Latin text and voice warmth | [Builds 131 and 132 on saved sessions, December 25](research/dialogue-pace-dec25.md) |
 | From a visible subtitle to its voice | [Live window, real captions and audio output, December 25](research/subtitle-to-sound-dec25.md) |
 | Brief subtitles and Vision recovery | [Consecutive slow reads and stalled helpers on 123](research/performance-build123.md) · [Overlapping replies on 122](research/performance-build122.md) · [Single-frame checks on 121](research/performance-build121.md) |
 | Speech and memory under load | [Silero pauses on 120](research/performance-build120.md) · [Two-hour test on 119](research/performance-build119.md) · [Preparing the next reply on 118](research/performance-build118.md) |

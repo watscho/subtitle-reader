@@ -28,7 +28,9 @@ struct CaptionOutline {
                     }
                     for word in 0..<words {
                         var value: UInt64 = 0
-                        for x in max(8, word * 64)..<max(8, min(width - 8, word * 64 + 64)) {
+                        // The last word can lie entirely within the right margin.
+                        let first = max(8, word * 64), end = min(width - 8, word * 64 + 64)
+                        for x in first..<max(first, end) {
                             // Two distances cover ordinary and high-resolution captures.
                             let level = luma[x], floor = level - Self.contrast
                             let thin = (luma[x - 4] <= floor && luma[x + 4] <= floor) || (luma[x - 8] <= floor && luma[x + 8] <= floor)

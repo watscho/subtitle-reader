@@ -118,6 +118,56 @@ struct CaptureVoiceWarmup {
                      "Confirmed dialogue keeps Silero ready even when saved recordings handle most lines")
         voice.handleMemoryPressure(.warning)
         precondition(!vox.isReady && !vox.isWarming, "Memory pressure releases the warm model")
-        print("Capture prewarmed Silero and VoxCPM2 and extended both idle deadlines during dialogue.")
+        reader.stop(prepareForNextStart: false)
+        try await keepTeraReady(root: root, script: script, workspace: workspace, defaults: defaults)
+        print("Capture prewarmed Silero and VoxCPM2 and extended both idle deadlines during dialogue. TeraTTSv2 stayed ready too.")
+    }
+
+    /// Saved recordings can cover a minute of dialogue. The next new line must not wait for the model to load again.
+    private static func keepTeraReady(root: URL, script: URL, workspace saved: GameWorkspace, defaults: UserDefaults) async throws {
+        for line in try String(contentsOf: URL(fileURLWithPath: "Voice/terattsv2.files"), encoding: .utf8).split(separator: "\n") {
+            let file = root.appending(path: String(line.split(separator: " ")[2]))
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: file)
+        }
+        var expiry: DispatchWorkItem?
+        var extensions = 0
+        let tera = VoiceProcess(.terattsv2, installedModels: nil, developmentRuntime: root, script: script,
+                                scheduleIdleCheck: { _, work in expiry = work; extensions += 1 })
+        let voice = SubtitleVoice(processes: [.terattsv2: tera])
+        voice.handleMemoryPressure(.normal)
+        var workspace = saved
+        workspace.active.settings.russianVoiceID = SubtitleSpeaker.teraM1.rawValue
+        for gender in CharacterGender.allCases { workspace.characters.setDefault(.teraM1, language: .russian, gender: gender) }
+        workspace.save(to: defaults)
+        let reader = Reader(defaults: defaults, libraryRoot: root.appending(path: "library"), voice: voice, bundledCatalogue: nil)
+        defer { reader.stop(prepareForNextStart: false) }
+        func ready() async throws {
+            let deadline = ContinuousClock.now + .seconds(20)
+            while !tera.isReady && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(15)) }
+            precondition(tera.isReady, "TeraTTSv2 did not load")
+        }
+        // A sign that is not spoken, so nothing here generates speech.
+        for text in ["Ну да, точно.", "Поехали.", "Давай!"] {
+            reader.receive(SubtitleFrame(hasDialogue: true, subtitles: [SubtitleLine(text: text)!]), at: 100)
+        }
+        try await ready()
+        while voice.isSpeaking || reader.queue.hasPending { try await Task.sleep(for: .milliseconds(15)) }
+        let sign = SubtitleFrame(hasDialogue: true, subtitles: [SubtitleLine(text: "LEONIDA AUTO")!])
+        var before = extensions
+        reader.receive(sign, at: 116)
+        precondition(extensions == before + 1 && tera.isReady, "Dialogue has to extend the idle time of TeraTTSv2")
+        precondition(!voice.isSpeaking && !reader.queue.hasPending, "A sign in a Russian dialogue is not spoken")
+        // The model unloaded in a long pause. The first line of the next dialogue loads it again.
+        expiry?.perform()
+        precondition(!tera.isReady)
+        reader.receive(sign, at: 200)
+        try await ready()
+        voice.setTeraGameSession(true)
+        voice.handleMemoryPressure(.warning)
+        precondition(tera.isReady)
+        before = extensions
+        reader.receive(sign, at: 216)
+        precondition(extensions == before, "Under a memory warning only its own speech keeps TeraTTSv2 loaded")
     }
 }
