@@ -14,8 +14,13 @@ struct DialogueCachedTrack: Identifiable, Sendable, Equatable {
 
     var characterID: String? = nil
 
-    // One user-supplied full-line recording per (language, catalogue text), independent of voice.
+    // One supplied full-line recording per (language, catalogue text), independent of voice.
+    // A line heard in several scenes can also have one for each of them, see DialogueScene.route.
+    static let importPrefix = String(repeating: "0", count: 32)
     static let importRoute = String(repeating: "0", count: 64)
+    // Routes are lowercase hexadecimal, so this bound follows every imported route and precedes the generated ones.
+    static let importBound = importPrefix + "g"
+    var isSceneRecording: Bool { isImported && routeKey != Self.importRoute }
     var importedFilename: String? = nil
     var isImported: Bool { importedFilename != nil }
     var id: String { key }
@@ -42,7 +47,7 @@ struct DialogueCachedTrack: Identifiable, Sendable, Equatable {
               previousDialogue.map(validText) ?? true, validText(speaker.title),
               backend(for: speaker.rawValue) == speaker.backend, backend(for: originalSpeakerID) != nil,
               characterID.map({ tuning != nil && validText($0) && $0.count <= 256 }) ?? true,
-              importedFilename.map({ validText($0) && routeKey == Self.importRoute && tuning != nil }) ?? true,
+              importedFilename.map({ validText($0) && routeKey.hasPrefix(Self.importPrefix) && tuning != nil }) ?? true,
               tuning?.isValid != false else { throw Self.invalid }
     }
 
@@ -226,14 +231,27 @@ extension DialogueStore {
                             [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importRoute)], Self.readTrack).first
     }
 
+    /// Recordings supplied for a full line: those of the given scenes in the same order, then the general one.
+    func importedTracks(for text: String, language: AppLanguage, scenes: [String]) throws -> [DialogueCachedTrack] {
+        let db = try DialogueDatabase(file.path, readOnly: true)
+        let line: [DialogueSQLValue] = [.text(language.rawValue), .text(text)]
+        let routes = scenes.prefix(8).map(DialogueScene.route) + [DialogueCachedTrack.importRoute]
+        let slots = Array(repeating: "?", count: routes.count).joined(separator: ",")
+        let select = "SELECT " + Self.trackColumns + " FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND "
+        let found = try db.query(select + "t.route_key IN (\(slots))", line + routes.map { .text($0) }, Self.readTrack)
+        if !found.isEmpty { return routes.compactMap { route in found.first { $0.routeKey == route } } }
+        // Any scene's recording is better than none when the general one has been deleted.
+        return try db.query(select + "t.route_key<? ORDER BY t.route_key LIMIT 1", line + [.text(DialogueCachedTrack.importBound)], Self.readTrack)
+    }
+
     /// A transferred recording can play without a local model. Never guess between alternate takes.
     func soleFullRecording(for text: String, language: AppLanguage, characterID: String?) throws -> DialogueCachedTrack? {
         let db = try DialogueDatabase(file.path, readOnly: true)
         let tracks = try db.query("""
-            SELECT \(Self.trackColumns) FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.route_key<>?
+            SELECT \(Self.trackColumns) FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.route_key>?
               AND (json_extract(t.tuning,'$.characterID') IS NULL OR json_extract(t.tuning,'$.characterID')=?)
             LIMIT 2
-            """, [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importRoute), .optional(characterID)], Self.readTrack)
+            """, [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importBound), .optional(characterID)], Self.readTrack)
         guard tracks.count == 1, let track = tracks.first,
               track.spokenText.split(whereSeparator: \.isWhitespace) == text.split(whereSeparator: \.isWhitespace)
         else { return nil }
@@ -245,10 +263,10 @@ extension DialogueStore {
         let db = try DialogueDatabase(file.path, readOnly: true)
         let words = text.split(whereSeparator: \.isWhitespace)
         return try db.query("""
-            SELECT \(Self.trackColumns) FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.route_key<>?
+            SELECT \(Self.trackColumns) FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.route_key>?
               AND (json_extract(t.tuning,'$.characterID') IS NULL OR json_extract(t.tuning,'$.characterID')=?)
             ORDER BY (json_extract(t.tuning,'$.characterID') IS NOT NULL) DESC, (t.original_speaker=?) DESC, t.route_key
-            """, [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importRoute),
+            """, [.text(language.rawValue), .text(text), .text(DialogueCachedTrack.importBound),
                    .optional(characterID), .text(preferredVoice)], Self.readTrack)
             .filter { $0.spokenText.split(whereSeparator: \.isWhitespace) == words }
     }
@@ -256,8 +274,8 @@ extension DialogueStore {
     func customTracks(forOriginalSpeaker id: String, language: AppLanguage) throws -> [DialogueCachedTrack] {
         let db = try DialogueDatabase(file.path, readOnly: true)
         return try db.query("SELECT " + Self.trackColumns + """
-             FROM cached_tracks t WHERE t.language=? AND (t.original_speaker=? OR t.route_key=?) AND t.tuning IS NOT NULL
-            """, [.text(language.rawValue), .text(id), .text(DialogueCachedTrack.importRoute)], Self.readTrack)
+             FROM cached_tracks t WHERE t.language=? AND (t.original_speaker=? OR t.route_key<?) AND t.tuning IS NOT NULL
+            """, [.text(language.rawValue), .text(id), .text(DialogueCachedTrack.importBound)], Self.readTrack)
     }
 
     func isTrackKeyReferenced(_ key: String) throws -> Bool {
@@ -283,9 +301,9 @@ extension DialogueStore {
         let db = try DialogueDatabase(file.path, readOnly: true)
         var sql = "SELECT " + Self.trackColumns + """
              FROM cached_tracks t WHERE t.language=? AND t.catalogue_text=? AND t.spoken_text=?
-             AND t.original_speaker=? AND t.route_key<>?
+             AND t.original_speaker=? AND t.route_key>?
             """
-        var values: [DialogueSQLValue] = [.text(language.rawValue), .text(catalogueText), .text(spokenText), .text(originalSpeakerID), .text(DialogueCachedTrack.importRoute)]
+        var values: [DialogueSQLValue] = [.text(language.rawValue), .text(catalogueText), .text(spokenText), .text(originalSpeakerID), .text(DialogueCachedTrack.importBound)]
         sql += " AND (json_extract(t.tuning,'$.characterID') IS NULL OR json_extract(t.tuning,'$.characterID')=?)"
         values.append(.optional(characterID))
         if let routeKey {
@@ -337,8 +355,8 @@ extension DialogueStore {
                 guard track.catalogueText.utf8.elementsEqual(phrase.text.utf8), track.speaker.language == phrase.language,
                       try Self.contains(phrase, in: db) else { throw Self.trackChanged }
                 if old == nil, !track.isImported, track.tuning != nil,
-                   try !db.query("SELECT 1 FROM cached_tracks WHERE language=? AND catalogue_text=? AND route_key<>? LIMIT 1",
-                                 [.text(phrase.language.rawValue), .text(phrase.text), .text(DialogueCachedTrack.importRoute)], { $0.integer(0) }).isEmpty {
+                   try !db.query("SELECT 1 FROM cached_tracks WHERE language=? AND catalogue_text=? AND route_key>? LIMIT 1",
+                                 [.text(phrase.language.rawValue), .text(phrase.text), .text(DialogueCachedTrack.importBound)], { $0.integer(0) }).isEmpty {
                     return false
                 }
             }

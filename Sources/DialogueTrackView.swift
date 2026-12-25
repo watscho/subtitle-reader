@@ -24,7 +24,8 @@ struct DialogueTrackView: View {
 
     var body: some View {
         let busy = reader.isBusy || reader.isPreparingCapture || preparing
-        let imported = tracks.first(where: \.isImported)
+        let general = tracks.filter { !$0.isSceneRecording }, scenes = tracks.filter(\.isSceneRecording)
+        let imported = general.first(where: \.isImported)
         VStack(alignment: .leading, spacing: 8) {
             Text(ui.text("Cached audio", "Аудиодорожки")).font(.subheadline.bold())
             if tracks.isEmpty {
@@ -35,65 +36,18 @@ struct DialogueTrackView: View {
                 if tracks.allSatisfy(\.isImported) {
                     Button(ui.text("Generate audio…", "Создать озвучку…")) { editing = TrackEditorSelection(track: nil) }
                 }
-                if tracks.count <= 1 || imported != nil {
-                    fileButton(replacing: imported ?? tracks.first)
+                if general.count <= 1 || imported != nil {
+                    fileButton(replacing: imported ?? general.first)
                 }
             }.disabled(busy)
             Group {
-                ForEach(tracks, id: \.routeKey) { track in
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let name = track.importedFilename {
-                            Text(ui.text("Imported · ", "Из файла · ") + name).font(.callout)
-                            Text(ui.text("Used when the reader encounters this full line.", "Используется при чтении этой реплики целиком."))
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else { Text(track.speaker.title).font(.callout) }
-                        if track.spokenText.split(whereSeparator: \.isWhitespace) != phrase.text.split(whereSeparator: \.isWhitespace) {
-                            Text(ui.text("Recorded text · ", "Текст записи · ") + track.spokenText)
-                                .font(.caption).textSelection(.enabled)
+                ForEach(general, id: \.routeKey) { row($0, busy: busy, replaceable: general.count > 1 && imported == nil) }
+                if !scenes.isEmpty {
+                    DisclosureGroup(ui.text("Scene recordings: \(scenes.count)", "Записи для сцен: \(scenes.count)")) {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(scenes, id: \.routeKey) { row($0, busy: busy, replaceable: true) }
                         }
-                        if track.originalSpeakerID != track.speaker.rawValue {
-                            let original = (reader.availableSpeakers(for: phrase.language) + SubtitleSpeaker.allCases).first { $0.rawValue == track.originalSpeakerID }
-                            Text(ui.text("Original voice · ", "Исходный голос · ") + (original?.title ?? track.originalSpeakerID))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let previous = track.previousDialogue, !previous.isEmpty {
-                            Text(ui.text("After “\(previous)”", "После «\(previous)»"))
-                                .lineLimit(2).font(.caption).foregroundStyle(.secondary).help(previous)
-                        }
-                        if track.compactPauses {
-                            Text(ui.text("Short pauses", "Короткие паузы")).font(.caption).foregroundStyle(.secondary)
-                        }
-                        if tracks.count > 1 && imported == nil { fileButton(replacing: track).disabled(busy) }
-                        HStack(spacing: 8) {
-                            let playing = reader.playingTrackKey == track.key
-                            let play = playing ? ui.text("Stop track", "Остановить дорожку")
-                                               : ui.text("Play track", "Воспроизвести дорожку")
-                            Button {
-                                if playing { reader.stopCachedAudio() }
-                                else {
-                                    do {
-                                        error = ""
-                                        try reader.playCachedAudio(track, profileID: profileID, phrase: phrase)
-                                    } catch { self.error = dialogueError(error, ui: ui) }
-                                }
-                            } label: { Label(play, systemImage: playing ? "stop.fill" : "play.fill") }
-                                .labelStyle(.iconOnly).accessibilityLabel(play).help(play)
-                                .disabled(!playing && busy)
-                            let exportTitle = ui.text("Export WAV…", "Экспорт в WAV…")
-                            Button { export(track) } label: { Label(exportTitle, systemImage: "square.and.arrow.up") }
-                                .labelStyle(.iconOnly).accessibilityLabel(exportTitle).help(exportTitle)
-                                .accessibilityIdentifier("export-track-" + track.key)
-                            if !track.isImported {
-                                Button(ui.text("Regenerate…", "Пересоздать…")) { editing = TrackEditorSelection(track: track) }
-                            }
-                            let remove = ui.text("Delete track…", "Удалить дорожку…")
-                            Button(role: .destructive) { deleting = track } label: {
-                                Label(remove, systemImage: "trash")
-                            }.labelStyle(.iconOnly).accessibilityLabel(remove).help(remove)
-                                .accessibilityIdentifier("delete-track-" + track.key)
-                                .disabled(busy)
-                        }.controlSize(.small)
-                    }
+                    }.font(.callout).accessibilityIdentifier("scene-recordings")
                 }
             }
             if removing || importing || exporting { ProgressView().controlSize(.small) }
@@ -122,6 +76,74 @@ struct DialogueTrackView: View {
                                 track: target.track, preparing: preparing)
         }
         .onDisappear { reader.stopCachedAudio() }
+    }
+
+    private func row(_ track: DialogueCachedTrack, busy: Bool, replaceable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let name = track.importedFilename {
+                Text(ui.text("Imported · ", "Из файла · ") + name).font(.callout)
+                Text(usage(track))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else { Text(track.speaker.title).font(.callout) }
+            if track.spokenText.split(whereSeparator: \.isWhitespace) != phrase.text.split(whereSeparator: \.isWhitespace) {
+                Text(ui.text("Recorded text · ", "Текст записи · ") + track.spokenText)
+                    .font(.caption).textSelection(.enabled)
+            }
+            if track.originalSpeakerID != track.speaker.rawValue {
+                let original = (reader.availableSpeakers(for: phrase.language) + SubtitleSpeaker.allCases).first { $0.rawValue == track.originalSpeakerID }
+                Text(ui.text("Original voice · ", "Исходный голос · ") + (original?.title ?? track.originalSpeakerID))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let previous = track.previousDialogue, !previous.isEmpty {
+                Text(ui.text("After “\(previous)”", "После «\(previous)»"))
+                    .lineLimit(2).font(.caption).foregroundStyle(.secondary).help(previous)
+            }
+            if track.compactPauses {
+                Text(ui.text("Short pauses", "Короткие паузы")).font(.caption).foregroundStyle(.secondary)
+            }
+            if replaceable { fileButton(replacing: track).disabled(busy) }
+            HStack(spacing: 8) {
+                let playing = reader.playingTrackKey == track.key
+                let play = playing ? ui.text("Stop track", "Остановить дорожку")
+                                   : ui.text("Play track", "Воспроизвести дорожку")
+                Button {
+                    if playing { reader.stopCachedAudio() }
+                    else {
+                        do {
+                            error = ""
+                            try reader.playCachedAudio(track, profileID: profileID, phrase: phrase)
+                        } catch { self.error = dialogueError(error, ui: ui) }
+                    }
+                } label: { Label(play, systemImage: playing ? "stop.fill" : "play.fill") }
+                    .labelStyle(.iconOnly).accessibilityLabel(play).help(play)
+                    .disabled(!playing && busy)
+                let exportTitle = ui.text("Export WAV…", "Экспорт в WAV…")
+                Button { export(track) } label: { Label(exportTitle, systemImage: "square.and.arrow.up") }
+                    .labelStyle(.iconOnly).accessibilityLabel(exportTitle).help(exportTitle)
+                    .accessibilityIdentifier("export-track-" + track.key)
+                if !track.isImported {
+                    Button(ui.text("Regenerate…", "Пересоздать…")) { editing = TrackEditorSelection(track: track) }
+                }
+                let remove = ui.text("Delete track…", "Удалить дорожку…")
+                Button(role: .destructive) { deleting = track } label: {
+                    Label(remove, systemImage: "trash")
+                }.labelStyle(.iconOnly).accessibilityLabel(remove).help(remove)
+                    .accessibilityIdentifier("delete-track-" + track.key)
+                    .disabled(busy)
+            }.controlSize(.small)
+        }
+    }
+
+    private func usage(_ track: DialogueCachedTrack) -> String {
+        guard track.isSceneRecording else {
+            return tracks.contains(where: \.isSceneRecording)
+                ? ui.text("Used when the scene is unknown or has no recording.", "Используется, если сцена неизвестна или для неё нет записи.")
+                : ui.text("Used when the reader encounters this full line.", "Используется при чтении этой реплики целиком.")
+        }
+        let scene = phrase.sources.lazy.compactMap { DialogueScene.name(ofRow: $0.rowID) }
+            .first { DialogueScene.route(for: $0) == track.routeKey }
+        return scene.map { ui.text("Used in scene \($0).", "Используется в сцене \($0).") }
+            ?? ui.text("Used in one of the scenes with this line.", "Используется в одной из сцен с этой репликой.")
     }
 
     private func export(_ track: DialogueCachedTrack) {

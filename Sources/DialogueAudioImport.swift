@@ -50,7 +50,9 @@ extension Reader {
         try checkTrackAction(profileID: profileID, allowsReading: true)
         // Cached playback uses this standard-speed voice descriptor without starting a synthesis engine.
         let descriptor: SubtitleSpeaker = phrase.language == .english ? .alex : .kseniya
-        let track = DialogueCachedTrack(key: key, routeKey: DialogueCachedTrack.importRoute, catalogueText: phrase.text,
+        // Replacing a scene's recording leaves the general one and the other scenes as they are.
+        let route = old.flatMap { $0.isImported ? $0.routeKey : nil } ?? DialogueCachedTrack.importRoute
+        let track = DialogueCachedTrack(key: key, routeKey: route, catalogueText: phrase.text,
             spokenText: phrase.text.split(whereSeparator: \.isWhitespace).joined(separator: " "), speaker: descriptor,
             previousDialogue: nil, compactPauses: false, tuning: VoiceTuning(), originalSpeakerID: descriptor.rawValue,
             importedFilename: source.lastPathComponent)

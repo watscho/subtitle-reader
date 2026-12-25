@@ -46,15 +46,18 @@ enum GameProfilePackage {
         var missing = required
         for url in entries {
             try Task.checkCancellation()
-            let name = url.deletingPathExtension().lastPathComponent
-            if indexedOnly && !required.contains(name) { continue }
-            guard url.pathExtension == "pcm", DialogueCachedTrack.isValidKey(name) else { throw invalid }
-            try check(url, directory: false)
-            let out = destination.appendingPathComponent(url.lastPathComponent)
-            try files.copyItem(at: url, to: out)
-            try check(out, directory: false)
-            try DialogueAudioFile.validate(out)
-            missing.remove(name)
+            // Validation reads every file. Without a pool their contents stay in memory until the whole library is copied.
+            try autoreleasepool {
+                let name = url.deletingPathExtension().lastPathComponent
+                if indexedOnly && !required.contains(name) { return }
+                guard url.pathExtension == "pcm", DialogueCachedTrack.isValidKey(name) else { throw invalid }
+                try check(url, directory: false)
+                let out = destination.appendingPathComponent(url.lastPathComponent)
+                try files.copyItem(at: url, to: out)
+                try check(out, directory: false)
+                try DialogueAudioFile.validate(out)
+                missing.remove(name)
+            }
         }
         guard missing.isEmpty else { throw invalid }
     }

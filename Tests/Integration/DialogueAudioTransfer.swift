@@ -92,6 +92,20 @@ struct DialogueAudioTransferCheck {
         try await reader.importAudio(from: source, for: phrase, replacing: generated, profileID: id)
         let final = try store.tracks(for: phrase)
         precondition(final.count == 1 && final[0].isImported && !FileManager.default.fileExists(atPath: generatedURL.path))
+        // A line can have its own recording for one scene. Replacing that one keeps its scene and the general recording.
+        let scene = DialogueCachedTrack(key: String(repeating: "e", count: 64), routeKey: DialogueScene.route(for: "story/0567"),
+                                        catalogueText: phrase.text, spokenText: final[0].spokenText, speaker: final[0].speaker,
+                                        previousDialogue: nil, compactPauses: false, tuning: VoiceTuning(),
+                                        originalSpeakerID: final[0].originalSpeakerID, importedFilename: "Scene.wav")
+        let sceneURL = cache.appendingPathComponent(scene.key + ".pcm")
+        try DialogueAudioImport.convert(source, to: sceneURL)
+        try store.saveTrack(scene, for: phrase)
+        try await reader.importAudio(from: source, for: phrase, replacing: scene, profileID: id)
+        let both = try store.tracks(for: phrase)
+        let replaced = both.first(where: \.isSceneRecording)!
+        precondition(both.count == 2 && both.contains(final[0]) && replaced.routeKey == scene.routeKey && replaced.key != scene.key)
+        precondition(!FileManager.default.fileExists(atPath: sceneURL.path))
+        try await reader.deleteCachedAudio(replaced, for: phrase, profileID: id)
         try reader.playCachedAudio(final[0], profileID: id, phrase: phrase)
         precondition(reader.playingTrackKey == final[0].key)
         try await reader.deleteCachedAudio(final[0], for: phrase, profileID: id)
