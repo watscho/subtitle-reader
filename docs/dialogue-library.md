@@ -76,6 +76,27 @@ Click **Export WAV…** beside the play button of the take you want, choose a fo
 
 For older profiles, the app checks unlabelled PCM files against reproducible synthesis keys, starting with recorded history when you enable the filter. Matching uses the subtitle text and voice assets. Files whose original synthesis configuration cannot be reproduced stay on disk without a guessed label.
 
+### Recordings for scenes
+
+A short line such as “Давай!” can belong to several scenes and characters. When the row IDs in the subtitle file name a scene (`story/0567/4f2a90c1` is a line of `story/0567`), an imported profile can hold one recording of the line per scene next to the general one.
+
+The reader works out the scene from subtitle text alone and stores no pictures. It looks up the scenes of each recognized line and compares them with those of up to 12 different lines from the last two minutes. Newer lines and lines found in fewer scenes count for more. The recording of the most likely scene plays, then that of the next one. The general recording plays when the preceding lines give no hint or none of the likely scenes has a recording. [Scene matching](../Sources/DialogueScene.swift)
+
+The line's panel lists these takes under **Scene recordings** with the scene each belongs to. **Replace…** there changes that scene only. A file imported with the main button changes the general recording.
+
+Scene recordings travel with a full profile and need no extra setup. Builds before 1.7.6 (128) reject a profile that contains them. A tool that prepares such a profile stores the recording in `cached_tracks` with a `route_key` of 32 zeros followed by the first 32 hexadecimal digits of the SHA-256 of the scene name.
+
+**Check on saved history, December 25.** The replay used 9,140 Russian lines from 41 real sessions, 7,208 of them present in the subtitle file.
+
+| Measurement | Result |
+| --- | --- |
+| Lines found in several scenes | 1,767 |
+| Preceding lines point to at least one of their scenes | 1,570 (89%) |
+| A scene recording plays with the prepared Russian profile | 1,220 (69%) |
+| Lines from a single scene, tested among the scenes of a random shared line | a scene chosen for 96%, the right one in 92% of those |
+
+The history does not record who spoke, so this measures the scene and not the voice. Two characters who say the same words in one scene still share a recording. [Playback check](../Tests/Integration/DialogueScenePlayback.swift)
+
 ## Deletion
 
 - **Characters… → Delete all names…** clears all three tabs for the current interface language in the selected game. Earlier appearances retain their speaker labels. A character can return with automatic settings after another encounter or TSV sync.

@@ -14,6 +14,8 @@ struct SubtitleLine: Equatable, Sendable {
     var fullDialogue: String?
     // The complete corrected history text can differ from the spoken continuation.
     var catalogueText: String?
+    // Where the preceding lines place this one, the most likely scene first. Empty when they give no hint.
+    var scenes: [String] = []
     var precedingRow: String?
     // nil when NPC name matching is inactive. The value travels with queued speech.
     var isNPCInteraction: Bool?

@@ -277,6 +277,7 @@ final class Reader: ObservableObject {
     private var sessionID = UUID()
     private var historySessionID = UUID()
     private var scene = SubtitleScene()
+    private var dialogueScenes = DialogueSceneTracker()
     private let regionPreview = RegionPreviewCoordinator()
     private var replayHotKey: ReplayHotKey?
     @Published private var currentSubtitle: SubtitleQueue.Item?
@@ -1145,6 +1146,7 @@ final class Reader: ObservableObject {
         let id = UUID()
         sessionID = id
         historySessionID = id
+        dialogueScenes = DialogueSceneTracker()
         dialogueFiles.beginCapture()
         defer {
             if sessionID == id {
@@ -1612,6 +1614,10 @@ extension Reader {
             do { final = speakerOnly ? raw : try store.correctedText(raw, language: captured.language) }
             catch { reportDialogueError(error); final = raw }
             line.catalogueText = final
+            if !speakerOnly {
+                line.scenes = dialogueScenes.observe(final, scenes: (try? store.scenes(for: final, language: captured.language)) ?? [],
+                                                     at: ProcessInfo.processInfo.systemUptime)
+            }
             if final != raw {
                 line.text = captured.speechAfterCorrection(final)
                 line.originalCaption = line.speakerLabel.map { $0 + ": " + final } ?? final
@@ -1978,12 +1984,14 @@ extension Reader {
 }
 
 extension Reader {
-    private func savedAudio(for line: SubtitleLine) -> DialogueCachedTrack? {
+    func savedAudio(for line: SubtitleLine) -> DialogueCachedTrack? {
         guard let text = line.catalogueText,
               text.split(whereSeparator: \.isWhitespace) == line.text.split(whereSeparator: \.isWhitespace),
               let store = try? dialogueStore(for: activeGame.id) else { return nil }
-        if let track = try? store.importedTrack(for: text, language: line.language), track.isImported,
-           FileManager.default.fileExists(atPath: trackURL(track, profileID: activeGame.id).path) { return track }
+        let imported = (try? store.importedTracks(for: text, language: line.language, scenes: line.scenes)) ?? []
+        if let track = imported.first(where: {
+            $0.isImported && FileManager.default.fileExists(atPath: trackURL($0, profileID: activeGame.id).path)
+        }) { return track }
 
         let character = characters.entry(for: line)
         let gender = character.flatMap { characters.effectiveGender($0, in: activeGame.rosterKey) }

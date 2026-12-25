@@ -278,6 +278,17 @@ extension DialogueStore {
         }
     }
 
+    /// The scenes of the subtitle file that contain this exact line.
+    func scenes(for text: String, language: AppLanguage) throws -> [String] {
+        try matchLock.withLock {
+            let rows = try matchConnection.query("""
+                SELECT s.row_id FROM phrases p JOIN source_rows s ON s.phrase=p.id
+                WHERE p.language=? AND p.text=? AND instr(s.row_id,'/')>1
+                """, [.text(language.rawValue), .text(text)]) { $0.string(0) }
+            return Set(rows.compactMap(DialogueScene.name)).sorted()
+        }
+    }
+
     /// The matching connection has its own WAL snapshot. Staging and committing TSV uses another connection.
     func correctedText(_ raw: String, language: AppLanguage) throws -> String {
         let key = Self.phraseKey(raw)
