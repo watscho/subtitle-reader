@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Fixed a crash when a new frame arrived from a selected area of certain widths: every width that is 1 to 7 pixels above a multiple of 64, about one in nine. Versions 1.7.6 and 1.7.7 are affected.
+
+- Game mode speeds up speech less often. The current line gets faster only when the next reply would start more than 1.25 seconds after its subtitle, and only as much as that reply needs. In a replay of 313 lines from a live session, the share of lines played above 1.3× fell from 24% to 11%, with the same number of expired replies. In dense exchanges a reply can start later: the 90th percentile of the wait rose from 1.04 to 1.68 seconds. [Measurements](docs/research/dialogue-pace-dec25.md)
+
+- In a Russian dialogue, shop signs and misread text in Latin letters no longer go to the English voice and hold up the replies behind them. Russian lines with foreign words, and exclamations such as «А-а-а!» read in Latin letters, now use the Russian voice.
+
+- TeraTTSv2 stays loaded while dialogue continues, even when saved recordings cover a minute of it. A new line no longer waits more than four seconds for the voice to load again.
+
 ## [1.7.7](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.7) · 2026-12-25
 
 Build 131 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.7/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)

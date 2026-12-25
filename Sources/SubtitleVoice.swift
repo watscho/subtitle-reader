@@ -41,7 +41,7 @@ final class SubtitleVoice {
     private var background = false
     private var pressureObserver: VoicePressureObserver?
     private var outputObserver: AnyCancellable?
-    private var memoryPressure: VoiceMemoryPressure = .normal
+    private(set) var memoryPressure: VoiceMemoryPressure = .normal
     private var teraGameSession = false
     private var sileroTurn = false
     private var warningExpiry: Task<Void, Never>?

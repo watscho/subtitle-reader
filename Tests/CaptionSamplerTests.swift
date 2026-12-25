@@ -42,7 +42,25 @@ struct CaptionSamplerTests {
         return (0..<frames).filter { sampler.shouldRead(picture($0), at: 100 + Double($0) / 30) }
     }
 
+    /// Bright vertical strokes over the whole picture.
+    private static func strokes(width: Int) -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        precondition(CVPixelBufferCreate(nil, width, 16, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer!, []) }
+        let base = CVPixelBufferGetBaseAddress(buffer!)!.assumingMemoryBound(to: UInt8.self)
+        for y in 0..<16 {
+            for x in 0..<width * 4 { base[y * CVPixelBufferGetBytesPerRow(buffer!) + x] = x / 4 % 16 < 3 ? 255 : 0 }
+        }
+        return buffer!
+    }
+
     static func main() {
+        // The player can select an area of any width. 1476 pixels closed the reader in a live session.
+        for width in Array(64...260) + [1476] {
+            precondition(CaptionOutline(strokes(width: width)) != nil, "No outline for \(width) pixels")
+        }
+
         // Without captions a still or moving scene is read 8 times a second, as before.
         let still = reads(frames: 300) { _ in frame([]) }, moving = reads(frames: 300) { frame([], shift: $0) }
         precondition((78...82).contains(still.count) && (78...82).contains(moving.count), "\(still.count) and \(moving.count) reads in 10 s")

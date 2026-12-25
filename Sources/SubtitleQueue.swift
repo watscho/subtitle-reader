@@ -80,26 +80,24 @@ struct SubtitleQueue {
         return first
     }
 
-    func pacingWork(at now: TimeInterval, base: Double, backgroundRole: ((SubtitleLine) -> Bool)?,
-                    nextDuration: TimeInterval? = nil)
-        -> (duration: Double, firstWait: Double?, laterWait: Double?) {
-        guard mode == .game else { return (pendingSeconds, nil, nil) }
-        // Crowd chatter alone should never rush a foreground reply.
-        var duration = 0.0
-        var first: Double?
-        var later: Double?
+    /// The slowest playback rate at which every waiting foreground reply still starts within the limit
+    /// after its subtitle appeared. Returns nil when no such reply is waiting.
+    func requiredRate(at now: TimeInterval, remainingSeconds: Double, startingWithin limit: TimeInterval,
+                      nextDuration: TimeInterval? = nil, backgroundRole: ((SubtitleLine) -> Bool)? = nil) -> Double? {
+        var ahead = remainingSeconds
+        var rate: Double?
         for index in lines.indices {
             let item = lines[index]
+            // Crowd chatter and objectives never rush a line on their own.
             guard item.subtitle.isObjective || backgroundRole?(item.subtitle) != true else { continue }
-            // Predict when each reply could start, excluding its own duration.
             if !item.subtitle.isObjective {
-                let wait = max(0, now - item.observedAt) + duration / base
-                if first == nil { first = wait }
-                else { later = max(later ?? 0, wait) }
+                let left = limit - max(0, now - item.observedAt)
+                let needed = ahead <= 0 ? 0 : (left > 0 ? ahead / left : .infinity)
+                rate = max(rate ?? 0, needed)
             }
-            duration += index == lines.startIndex ? (nextDuration ?? item.estimatedSeconds) : item.estimatedSeconds
+            ahead += index == lines.startIndex ? (nextDuration ?? item.estimatedSeconds) : item.estimatedSeconds
         }
-        return (duration, first, later)
+        return rate
     }
 
     mutating func append(_ line: SubtitleLine, at time: TimeInterval = ProcessInfo.processInfo.systemUptime,
@@ -265,6 +263,8 @@ struct SubtitleQueue {
 }
 
 struct SubtitlePace {
+    // A waiting reply may start this long after its subtitle before the current line speeds up.
+    private static let replyLimit: TimeInterval = 1.25
     private(set) var boost = 0.0
     private(set) var replyWaiting = false
 
@@ -276,30 +276,24 @@ struct SubtitlePace {
                           at now: TimeInterval = ProcessInfo.processInfo.systemUptime,
                           nextDuration: TimeInterval? = nil,
                           backgroundRole: ((SubtitleLine) -> Bool)? = nil) {
-        let game = queue.mode == .game
-        let pending = queue.pacingWork(at: now, base: base, backgroundRole: backgroundRole, nextDuration: nextDuration)
-        replyWaiting = pending.firstWait != nil
-        let secondsAtBase = pending.duration > 0 ? (remainingSeconds + pending.duration) / base : 0
-        let pressure = game ? (secondsAtBase - 1.25) / 2.5 : (secondsAtBase - 1.5) / 9
-        var target = min(0.50, max(0, pressure))
-        // A two-row subtitle can leave just one reply stuck behind a long
-        // recording. Use the burst limit for that wait as well, without
-        // accelerating an isolated long line or a background-only queue.
-        var urgent = false
-        if let wait = pending.firstWait {
-            let projectedWait = wait + remainingSeconds / base
-            urgent = projectedWait >= 1
-            target = urgent ? 0.80 : max(target, min(0.75, (projectedWait - 0.40) / 0.35))
+        let target: Double, rise: Double, fall: Double
+        if queue.mode == .game {
+            // Speed up only as much as the waiting replies need, and settle on that rate.
+            let required = queue.requiredRate(at: now, remainingSeconds: remainingSeconds, startingWithin: Self.replyLimit,
+                                              nextDuration: nextDuration, backgroundRole: backgroundRole)
+            replyWaiting = required != nil
+            target = min(0.80, max(0, (required ?? 0) / base - 1))
+            rise = 4
+            fall = 0.80
+        } else {
+            replyWaiting = false
+            let pending = queue.pendingSeconds
+            let secondsAtBase = pending > 0 ? (remainingSeconds + pending) / base : 0
+            target = min(0.50, max(0, (secondsAtBase - 1.5) / 9))
+            rise = 0.65
+            fall = 0.30
         }
-        if let later = pending.laterWait {
-            let projectedWait = later + remainingSeconds / base
-            target = max(target, min(0.75, (projectedWait - 0.8) / 1.6))
-        }
-        // Reach the existing 2× ceiling in one 50 ms tick at the default
-        // speed for a reply projected to wait at least a second.
-        let replyRamp = urgent ? 16.0 : 7.5
-        let ramp = game ? (pending.firstWait == nil ? 2.4 : replyRamp) : 0.65
-        let maxChange = min(0.25, max(0, elapsed)) * (target > boost ? ramp : 0.30)
+        let maxChange = min(0.25, max(0, elapsed)) * (target > boost ? rise : fall)
         boost += min(maxChange, max(-maxChange, target - boost))
     }
 }

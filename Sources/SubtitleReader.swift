@@ -278,6 +278,7 @@ final class Reader: ObservableObject {
     private var historySessionID = UUID()
     private var scene = SubtitleScene()
     private var dialogueScenes = DialogueSceneTracker()
+    private var dialogueLanguage = DialogueLanguage()
     private let regionPreview = RegionPreviewCoordinator()
     private var replayHotKey: ReplayHotKey?
     @Published private var currentSubtitle: SubtitleQueue.Item?
@@ -722,8 +723,9 @@ final class Reader: ObservableObject {
         // Start a selected Silero or TeraTTSv2 voice while the user chooses a source. Wait for
         // capture intent before reserving memory for a large model or the cast.
         requested.formIntersection(selectingSource ? [.silero, .terattsv2] : [.silero, .terattsv2, .voxcpm2])
-        // Cached dialogue and unrelated voices must not keep Tera alive or reload it.
-        if time != nil { requested.remove(.terattsv2) }
+        // A new line can follow a minute of saved recordings, so dialogue keeps a selected TeraTTSv2 ready.
+        // During a memory warning only its own speech does.
+        if time != nil, voice.memoryPressure != .normal { requested.remove(.terattsv2) }
         for backend in requested {
             voice.prewarm(backend, extendIdleLifetime: starting || time != nil)
         }
@@ -1147,6 +1149,7 @@ final class Reader: ObservableObject {
         sessionID = id
         historySessionID = id
         dialogueScenes = DialogueSceneTracker()
+        dialogueLanguage = DialogueLanguage()
         dialogueFiles.beginCapture()
         defer {
             if sessionID == id {
@@ -1292,12 +1295,13 @@ final class Reader: ObservableObject {
         var captions = [String]()
         for captured in frame.subtitles {
             var dialogue = captured
+            let isStray = settleLanguage(of: &dialogue, at: time)
             let character = resolveDialogueCharacter(&dialogue)
             if !dialogue.isObjective {
                 dialogue = collectDialogue(dialogue, character: character)
             }
             captions.append(dialogue.caption)
-            guard canSpeak(dialogue) else { continue }
+            guard !isStray, canSpeak(dialogue) else { continue }
             if captured.speakerLabel != nil && (queue.mode != .game || character?.status == .blocked) {
                 dialogue.speakerLabel = nil
                 dialogue.detectedSpeakerLabel = nil
@@ -1328,6 +1332,26 @@ final class Reader: ObservableObject {
             startQueueMonitor()
         } else {
             playNext()
+        }
+    }
+
+    /// Returns true for a sign or misread text in the middle of a Russian dialogue. It stays in the history but is not spoken.
+    private func settleLanguage(of line: inout SubtitleLine, at time: TimeInterval) -> Bool {
+        guard queue.mode == .game, !line.isObjective else { return false }
+        let text = line.fullDialogue ?? line.text
+        switch dialogueLanguage.read(line, at: time, isRussianGameText: {
+            (try? dialogueStore(for: activeGame.id).isGameText(text, language: .russian)) == true
+        }) {
+        case .asDetected: return false
+        case .russian:
+            line.language = .russian
+            if let text = DialogueLanguage.cyrillicHesitation(line.text) {
+                line.originalCaption = line.caption
+                line.text = text
+                line.fullDialogue = line.fullDialogue.map { DialogueLanguage.cyrillicHesitation($0) ?? $0 }
+            }
+            return false
+        case .stray: return true
         }
     }
 
