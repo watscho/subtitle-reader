@@ -84,7 +84,7 @@ The reader works out the scene from subtitle text alone and stores no pictures. 
 
 The line's panel lists these takes under **Scene recordings** with the scene each belongs to. **Replace…** there changes that scene only. A file imported with the main button changes the general recording.
 
-Scene recordings travel with a full profile and need no extra setup. Builds before 1.7.6 (128) reject a profile that contains them. A tool that prepares such a profile stores the recording in `cached_tracks` with a `route_key` of 32 zeros followed by the first 32 hexadecimal digits of the SHA-256 of the scene name.
+Scene recordings travel with a full profile and need no extra setup. Versions before 1.7.7 reject a profile that contains them. A tool that prepares such a profile stores the recording in `cached_tracks` with a `route_key` of 32 zeros followed by the first 32 hexadecimal digits of the SHA-256 of the scene name.
 
 **Check on saved history, December 25.** The replay used 9,140 Russian lines from 41 real sessions, 7,208 of them present in the subtitle file.
 

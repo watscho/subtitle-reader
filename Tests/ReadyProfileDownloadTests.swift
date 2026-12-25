@@ -9,6 +9,7 @@ struct ReadyProfileDownloadTests {
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: root) }
         try await checkCheckpoint(in: root)
+        try checkOutdated(in: root)
         if CommandLine.arguments.count == 2 {
             try await checkNetworkProgress(URL(string: CommandLine.arguments[1])!, in: root)
         }
@@ -44,6 +45,18 @@ struct ReadyProfileDownloadTests {
         try ReadyProfileDownload.discard(at: archive)
         precondition(!FileManager.default.fileExists(atPath: archive.path))
         print("Ready profile download: saved checkpoints, ordered parts, SHA-256 and discard passed")
+    }
+
+    private static func checkOutdated(in root: URL) throws {
+        let current = fixture([], contents: Data("current".utf8)), old = fixture([], contents: Data("old".utf8))
+        let kept = ReadyProfileDownload.archive(for: current, in: root), outdated = ReadyProfileDownload.archive(for: old, in: root)
+        try FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let other = kept.deletingLastPathComponent().appending(path: "notes.txt")
+        for url in [kept, outdated, other] { try Data([1]).write(to: url) }
+        ReadyProfileDownload.discardOutdated(in: root, keeping: [current])
+        precondition(FileManager.default.fileExists(atPath: kept.path) && FileManager.default.fileExists(atPath: other.path))
+        precondition(!FileManager.default.fileExists(atPath: outdated.path))
+        print("Ready profile download: only partial files of replaced archives are removed")
     }
 
     /// The HTTP fixture serves a known length slowly enough to show intermediate progress.

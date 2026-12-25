@@ -5,7 +5,7 @@
 <p align="center"><strong>Hear subtitles while you play games or watch movies.</strong><br>
 Offline English and Russian subtitle reading for macOS.</p>
 
-<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="https://github.com/watscho/subtitle-reader/releases/tag/v1.7.6">Version 1.7.6 (127)</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/watscho/subtitle-reader/releases/latest/download/Subtitle-Reader.dmg">Download DMG</a> · <a href="https://github.com/watscho/subtitle-reader/releases/tag/v1.7.7">Version 1.7.7 (131)</a> · <a href="#get-started">Get started</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 ## Screenshots
 
@@ -105,7 +105,7 @@ The preview and live reading automatically correct horizontally mirrored text in
 
 To update, quit Subtitle Reader and replace it in **Applications** using the new DMG. Your saved region, character profiles, settings, and installed voice packs carry over.
 
-To verify the [1.7.6 installer](https://github.com/watscho/subtitle-reader/releases/download/v1.7.6/Subtitle-Reader.dmg) saved in Downloads, run `shasum -a 256 ~/Downloads/Subtitle-Reader.dmg` in Terminal and compare the result with the [published SHA-256](docs/progress.md#verification-results).
+To verify the [1.7.7 installer](https://github.com/watscho/subtitle-reader/releases/download/v1.7.7/Subtitle-Reader.dmg) saved in Downloads, run `shasum -a 256 ~/Downloads/Subtitle-Reader.dmg` in Terminal and compare the result with the [published SHA-256](docs/progress.md#verification-results).
 
 ## Download voices
 
@@ -166,7 +166,14 @@ log stream --info --predicate 'subsystem == "local.subtitlesreader.reader" AND c
 
 ### Move a voiced profile to another Mac
 
-**Ready-made profiles** downloads the 3.19 GB GTA VI Russian dubbing profile with 119,627 recordings. Keep around 10 GB free during installation. Pause the download and choose **Resume** after reopening the app or reconnecting. **Cancel download** removes the partial file. Subtitle Reader verifies the archive, installs it as a separate profile, and selects it when installation finishes. The downloaded profile uses compressed audio and requires Subtitle Reader 1.7.0 or later.
+**Ready-made profiles** offers two Russian dubs of GTA VI. In both, lines heard in several scenes [follow the scene](docs/dialogue-library.md#recordings-for-scenes).
+
+| Profile | Recordings | Download | Free space during installation |
+| --- | --- | --- | --- |
+| **Profile 1** | 119,627, made for Subtitle Reader | 3.2 GB | 10 GB |
+| **Profile 2 (new)** | 350,493, mostly from a third-party AI dub | 8.6 GB | 20 GB |
+
+Pause the download and choose **Resume** after reopening the app or reconnecting. **Cancel download** removes the partial file. Subtitle Reader verifies the archive, installs it as a separate profile, and selects it when installation finishes. Both profiles require Subtitle Reader 1.7.7 or later.
 
 Choose **Characters… → Transfer → Export profile…**. By default, the file includes characters, aliases, voice assignments and recorded lines with their audio. The profile name and reading settings are always included. Select the entire text catalogue, recognition history or capture settings separately. History includes raw OCR text and can contain names even if you exclude the character roster. Capture settings may include the window title, display and selected regions.
 

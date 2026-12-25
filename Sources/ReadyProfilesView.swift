@@ -105,6 +105,7 @@ struct ReadyProfilesView: View {
         phase = .download
         feedback = nil
         discardOnStop = false
+        ReadyProfileDownload.discardOutdated(in: reader.dialogueFiles.root)
         operation = Task {
             defer {
                 if discardOnStop { discard(archive) }
