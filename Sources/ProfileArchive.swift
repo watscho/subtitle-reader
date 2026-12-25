@@ -42,17 +42,23 @@ enum ProfileArchive {
         names += try files.contentsOfDirectory(atPath: package.appendingPathComponent("audio").path).sorted().map { "audio/" + $0 }
         for name in names {
             guard valid(name) else { throw invalid }
-            let input = try FileHandle(forReadingFrom: package.appendingPathComponent(name))
-            defer { try? input.close() }
-            let size = try input.seekToEnd()
-            try input.seek(toOffset: 0)
-            try append(Data([UInt8(name.utf8.count)]) + Data(name.utf8))
-            try append(withUnsafeBytes(of: size.bigEndian) { Data($0) })
-            while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
-                try Task.checkCancellation()
-                try append(chunk)
+            // FileHandle returns autoreleased data. Without a pool the whole archive would stay in memory.
+            try autoreleasepool {
+                let input = try FileHandle(forReadingFrom: package.appendingPathComponent(name))
+                defer { try? input.close() }
+                let size = try input.seekToEnd()
+                try input.seek(toOffset: 0)
+                try append(Data([UInt8(name.utf8.count)]) + Data(name.utf8))
+                try append(withUnsafeBytes(of: size.bigEndian) { Data($0) })
+                func copyChunk() throws -> Bool {
+                    guard let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty else { return false }
+                    try Task.checkCancellation()
+                    try append(chunk)
+                    return true
+                }
+                while try autoreleasepool(invoking: copyChunk) {}
+                guard try input.offset() == size else { throw invalid }
             }
-            guard try input.offset() == size else { throw invalid }
         }
         try append(Data([0]))
         try output.write(contentsOf: Data(hash.finalize()))
@@ -79,9 +85,9 @@ enum ProfileArchive {
         defer { if !complete { try? files.removeItem(at: directory) } }
         try files.createDirectory(at: directory.appendingPathComponent("audio"), withIntermediateDirectories: false)
         var names = Set<String>()
-        while true {
+        func unpackRecord() throws -> Bool {
             let length = Int(try read(1)[0])
-            if length == 0 { break }
+            if length == 0 { return false }
             guard let name = String(data: try read(length), encoding: .utf8), valid(name),
                   names.insert(name).inserted else { throw invalid }
             var remaining = try read(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
@@ -91,12 +97,16 @@ enum ProfileArchive {
             defer { try? output.close() }
             while remaining > 0 {
                 try Task.checkCancellation()
-                let chunk = try read(Int(min(remaining, 1024 * 1024)))
-                try output.write(contentsOf: chunk)
-                remaining -= UInt64(chunk.count)
+                try autoreleasepool {
+                    let chunk = try read(Int(min(remaining, 1024 * 1024)))
+                    try output.write(contentsOf: chunk)
+                    remaining -= UInt64(chunk.count)
+                }
             }
             try output.close()
+            return true
         }
+        while try autoreleasepool(invoking: unpackRecord) {}
         guard required.allSatisfy(names.contains),
               try input.read(upToCount: 32) == Data(hash.finalize()),
               try input.read(upToCount: 1)?.isEmpty != false else { throw invalid }
