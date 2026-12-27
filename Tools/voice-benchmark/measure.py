@@ -21,6 +21,8 @@ VOICES = {
     'silero': ('aidar', 'kseniya'), 'kokoro': ('af_bella', 'af_heart'),
     'qwen-design': ('qwen_design_male_ru', 'qwen_design_ru'), 'qwen': ('qwen_ru', 'qwen_ru'),
     'voxcpm2': ('voxcpm2_male_ru', 'voxcpm2_female_ru'), 'fish-s2-pro': ('fish_male_ru', 'fish_female_ru'),
+    'xtts-v2': ('xtts_male_ru', 'xtts_female_ru'), 'f5-tts-ru': ('f5_male_ru', 'f5_female_ru'),
+    'espeech': ('espeech_male_ru', 'espeech_female_ru'),
     'macos': ('macos.ru:com.apple.voice.compact.ru-RU.Milena',) * 2,
 }
 
@@ -36,7 +38,8 @@ def command(backend):
     bootstrap = resources / 'mlx_worker_bootstrap.py'
     if backend in ('voxcpm2', 'fish-s2-pro') and bootstrap.is_file():
         cmd.append(str(bootstrap))
-    return cmd + [str(resources / 'experimental_worker.py'), str(pack), backend]
+    worker = 'cloning_worker.py' if backend in ('xtts-v2', 'f5-tts-ru', 'espeech') else 'experimental_worker.py'
+    return cmd + [str(resources / worker), str(pack), backend]
 
 
 def measure(backend, result, memory, cycles=1, stop_gib=None, idle=0):

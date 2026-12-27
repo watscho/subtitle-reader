@@ -111,7 +111,7 @@ struct VoiceSettingsTests {
         let packs = VoiceBackend.downloadablePacks
         precondition(Set(packs) == Set(VoiceBackend.allCases).subtracting([.macos, .piper]))
         for language in AppLanguage.allCases {
-            let ranked: [VoiceBackend] = [.terattsv2, .voxcpm2, .qwenDesign, .silero, .fish]
+            let ranked: [VoiceBackend] = [.terattsv2, .voxcpm2, .qwenDesign, .silero, .fish, .xtts, .f5, .espeech]
                 + (language == .russian ? [.qwen, .kokoro] : [.kokoro, .qwen])
             for mask in 0..<(1 << packs.count) {
                 let installed = Set(packs.indices.filter { mask & (1 << $0) != 0 }.map { packs[$0] })
@@ -162,6 +162,20 @@ struct VoiceSettingsTests {
         let fish = VoiceSettings.load(from: defaults)
         precondition(fish.russianSpeaker == .fishMaleRU && fish.englishSpeaker == .fishFemaleEN)
         precondition(fish.speed(for: .fish) == 1)
+        for backend in [VoiceBackend.xtts, .f5, .espeech] {
+            let voices = backend.packVoices
+            precondition(backend.clonesReference && voices.count == 2 && voices.allSatisfy { $0.language == .russian })
+            precondition(Set(voices.map(\.characterGender)) == [.female, .male])
+            precondition(VoiceSpeedProfile(backend: backend, inGame: true) == .standard)
+            // A slower or less accurate voice never replaces a missing choice while another one is available.
+            precondition(original.speaker(for: .russian, available: voices + [.kseniya]) == .kseniya)
+            for voice in voices {
+                experimental.select(voice)
+                experimental.save(to: defaults)
+                precondition(VoiceSettings.load(from: defaults).russianSpeaker == voice)
+                precondition(FileManager.default.fileExists(atPath: "Voice/VoiceSamples/\(voice.rawValue).wav"))
+            }
+        }
         print("Voice selection, legacy migration, interface language, and audio settings passed.")
     }
 }

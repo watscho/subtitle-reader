@@ -14,6 +14,7 @@ Start with [project status](progress.md) for verified behavior and open issues. 
 | How did the OCR methods compare, and why did we keep the current one? | [PS Remote Play OCR evaluation](remote-play-ocr.md) |
 | How can I replay gameplay without PS Remote Play? | [82-second replay instructions](research/performance-build112.md#repeat-the-gameplay-check) · [Four source excerpts](research/performance-build113.md#four-russian-gameplay-excerpts) |
 | What changed in recognition, speech latency and memory use? | [Performance reports by build](#performance-reports) |
+| How fast and accurate are XTTS-v2, F5-TTS Russian and ESpeech? | [Measurements and app integration](research/gta-voices-dec15.md#app-integration-in-build-134) |
 | How do the four Russian TeraTTSv2 voices sound? | [GTA dialogue comparison and app integration](research/gta-voices-dec15.md) |
 | How did we check L2, duplicate lines, speech queue behavior, and pronunciation? | [NPC dialogue and voice comparisons](npc-dialogue-audio.md) |
 | How did earlier scenes perform with different capture regions? | [Gameplay scenes and baseline measurements](research/gta-vi-game-optimization-ru.md) |

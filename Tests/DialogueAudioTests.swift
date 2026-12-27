@@ -24,6 +24,7 @@ struct DialogueAudioTests {
             try await checkOutputChange(in: root)
         }
         try checkKeys(in: root)
+        try checkInstallerIdentity()
         try await checkLegacyKeys(in: root)
         try await checkScheduling(in: root)
         if CommandLine.arguments.contains("--real-voice") { try await checkRealVoice(in: root) }
@@ -189,6 +190,17 @@ struct DialogueAudioTests {
         try Data("updated".utf8).write(to: model, options: .atomic)
         let after = try keys.key(for: request, assets: [model], worker: nil)
         precondition(before != after)
+    }
+
+    /// Recordings made with builds 125–133 name the installer they were made with. Adding packs to it
+    /// must not orphan them. After changing how an existing pack is installed, drop the alias instead.
+    private static func checkInstallerIdentity() throws {
+        let request = DialogueAudioRequest(text: "Пошли!", speaker: .teraF1)
+        let installer = URL(fileURLWithPath: "Voice/install_voice_pack.sh")
+        let current = try DialogueAudioKeys().key(for: request, assets: [installer], worker: nil)
+        let released = try DialogueAudioKeys.key(for: request, delivery: "", assetFields: [
+            "install_voice_pack.sh", "ff6be5d9682e988d0531fb6963f758e08df8b3419291a127604af8d5d3c053a2"])
+        precondition(current == released, "The new installer orphaned existing recordings")
     }
 
     private static func checkLegacyKeys(in root: URL) async throws {

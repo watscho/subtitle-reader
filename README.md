@@ -115,7 +115,7 @@ New profiles prefer TeraTTSv2 Female 1 (`ru_f1`) for Russian and VoxCPM2 Male fo
 
 If the preferred voice is missing or disabled, **Subtitle voices** shows **Fallback** beside the temporary voice. For Russian, the reader tries enabled TeraTTSv2 voices and then VoxCPM2 Female. For either language it can then use Silero Female 1, then the first enabled voice in that language. If none is available, the menu shows **Unavailable**. Installing and enabling the preferred voice restores it unless you chose another voice in the meantime.
 
-Under **Offline voice packs**, installed packs come first. Each caption shows the approximate model size, excluding runtime dependencies. For Silero, the list shows both languages before installation and the installed languages afterwards. The selection window shows the size of any additional model files. Within each group, the suggested order for game dialogue is TeraTTSv2, VoxCPM2, VoiceDesign, Silero and Fish Audio, followed by Qwen and Kokoro. The single-language pack that matches **RU** or **EN** comes first among those last two. Hover over the **ⓘ** button for a short description or click it to keep the description open.
+Under **Offline voice packs**, installed packs come first. Each caption shows the approximate model size, excluding runtime dependencies. For Silero, the list shows both languages before installation and the installed languages afterwards. The selection window shows the size of any additional model files. Within each group, the suggested order for game dialogue is TeraTTSv2, VoxCPM2, VoiceDesign, Silero, Fish Audio, XTTS-v2, F5-TTS Russian and ESpeech, followed by Qwen and Kokoro. The single-language pack that matches **RU** or **EN** comes first among those last two. Hover over the **ⓘ** button for a short description or click it to keep the description open.
 
 You can also download a voice pack from inside Subtitle Reader. Each pack needs internet access for setup and reads subtitles offline once installed. The app shows download progress by bytes, followed by a voice check. If you quit and reopen the app during setup, it reconnects to the active installation.
 
@@ -125,11 +125,14 @@ You can also download a voice pack from inside Subtitle Reader. Each pack needs 
 | **VoiceDesign 1.7B** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with per-line delivery cues and a 1.25× default in Game mode. |
 | **VoxCPM2** | 2 | 2 | One female and one male voice per language. About 2.3 GB, with a 1.15× default relative to the tuned tempo. |
 | **Fish Audio S2 Pro** | 2 | 2 | One female and one male voice per language. A 6.7 GB streaming model with a 1.00× default. [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro) |
+| **[XTTS-v2](https://huggingface.co/coqui/XTTS-v2)** | 2 | — | One female and one male voice. A 1.9 GB streaming model that starts quickly and can mispronounce rare words. [Coqui Public Model License](https://huggingface.co/coqui/XTTS-v2/blob/main/LICENSE.txt), non-commercial use only |
+| **[F5-TTS Russian](https://huggingface.co/Misha24-10/F5-TTS_RUSSIAN)** | 2 | — | One female and one male voice with automatic stress marking. About 1.9 GB. Prepares each phrase in full before it plays, so it suits lines recorded in advance. [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), non-commercial use only |
+| **[ESpeech RL-V2](https://huggingface.co/ESpeech/ESpeech-TTS-1_RL-V2)** | 2 | — | One female and one male voice. Works like F5-TTS with a different delivery. A 3.3 GB download, reduced to about 1.3 GB of voice weights after setup. [Apache 2.0](https://huggingface.co/ESpeech/ESpeech-TTS-1_RL-V2) |
 | **Silero** | 4 | 4 | Two female and two male voices per language. About 148 MB for Russian, 57 MB for English or 205 MB for both. Setup also installs PyTorch. |
 | **Kokoro** | — | 2 | Two female English voices. About 121 MB. |
 | **Qwen** | 1 | — | One Russian female voice with calm, tense, and sharp delivery. About 2 GB and a 1.25× default in Game mode. |
 
-Click a pack’s download button to hear its voices before installation. All 27 samples across the seven packs work offline. Switch languages where available, check the voices you want and click **Install**. Silero downloads a separate model for each selected language. The other packs share one download across their voices.
+Click a pack’s download button to hear its voices before installation. All 33 samples across the ten packs work offline. Switch languages where available, check the voices you want and click **Install**. Silero downloads a separate model for each selected language. The other packs share one download across their voices.
 
 After installation, click the **Voice settings** gear beside the pack to change the list for all profiles. Unchecking a voice hides it and keeps the shared model on disk. If a saved voice is hidden, the reader can use another enabled voice in the same language until you enable it again.
 
@@ -199,13 +202,13 @@ Each successful default build replaces the entire `build/` directory, including 
 
 For project status, source locations, and verification commands, see the [development documentation](docs/README.md).
 
-Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `terattsv2`, `silero`, `kokoro`, `qwen`, `qwen-design`, `voxcpm2`, or `fish-s2-pro` to use the same installer as the app.
+Downloaded voice packs live in `~/Library/Application Support/Subtitle Reader/Voice Models/` and are available to both the installed app and the development build. For automated setup, run `./setup-voices.sh` with `terattsv2`, `silero`, `kokoro`, `qwen`, `qwen-design`, `voxcpm2`, `fish-s2-pro`, `xtts-v2`, `f5-tts-ru`, or `espeech` to use the same installer as the app.
 
 ## License
 
 The Subtitle Reader application code and project documentation are available under the [MIT License](LICENSE). Copyright © 2026 Vacho Aivazov.
 
-Voice models have separate terms. In particular, [Silero](https://github.com/snakers4/silero-models/blob/master/LICENSE) is licensed under CC BY-NC-SA 4.0, and [Fish Audio S2 Pro](https://huggingface.co/fishaudio/s2-pro) requires a separate commercial license. Before sharing a profile, check that you can redistribute its subtitles and recordings.
+Voice models have separate terms. In particular, [Silero](https://github.com/snakers4/silero-models/blob/master/LICENSE) is licensed under CC BY-NC-SA 4.0, and [Fish Audio S2 Pro](https://huggingface.co/fishaudio/s2-pro) requires a separate commercial license. XTTS-v2 and F5-TTS Russian allow non-commercial use only. Before sharing a profile, check that you can redistribute its subtitles and recordings.
 
 ## Third-party credits
 

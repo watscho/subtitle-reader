@@ -185,7 +185,7 @@ struct PackVoicePickerCheck {
                 try await press(help)
             }
             precondition(!reader.isChangingVoicePacks)
-            print("PASS", ui.rawValue, "seven offline voice pack popovers")
+            print("PASS", ui.rawValue, "\(VoiceBackend.downloadablePacks.count) offline voice pack popovers")
             let voices = VoiceBackend.silero.packVoices.filter { $0.language == ui }
             precondition(reader.missingLanguages(for: .silero, selection: reader.initialSelection(for: .silero)) == [ui])
             for backend in VoiceBackend.downloadablePacks {

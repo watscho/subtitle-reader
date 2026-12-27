@@ -77,7 +77,7 @@ final class VoiceProcess {
         let project = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
         let developmentRuntime = backend == .silero ? project.appendingPathComponent(".silero", isDirectory: true)
             : project.appendingPathComponent(".voice-models").appendingPathComponent(backend.rawValue, isDirectory: true)
-        let worker = backend == .silero ? "silero_worker" : "experimental_worker"
+        let worker = backend == .silero ? "silero_worker" : backend.clonesReference ? "cloning_worker" : "experimental_worker"
         self.init(backend, installedModels: Self.installedModelsDirectory, developmentRuntime: developmentRuntime,
                   script: bundle.url(forResource: worker, withExtension: "py"))
     }
@@ -180,6 +180,11 @@ final class VoiceProcess {
             ["model/config.json", "model/model.safetensors", "model/tokenizer.json"]
         case .fish:
             ["model/config.json", "model/model.safetensors", "model/codec.safetensors", "model/tokenizer.json", "model/tokenizer_config.json"]
+        case .xtts:
+            ["config.json", "vocab.json", "model.safetensors"]
+        case .f5, .espeech:
+            ["vocab.txt", "model.safetensors", "vocos/config.yaml", "vocos/pytorch_model.bin", "teratts_ruaccent.py",
+             "ruaccent/nn/nn_omograph/turbo3.1/model.onnx"]
         case .piper:
             ["runtime-ready"]
         case .macos: []
@@ -201,7 +206,8 @@ final class VoiceProcess {
         let resources = script.deletingLastPathComponent()
         var names = ["install_voice_pack.sh"]
         switch backend {
-        case .fish:
+        case .fish, .xtts, .f5, .espeech:
+            if backend.clonesReference { names.append("cloning.files") }
             names += ["fish-reference.txt", "fish-\(speaker.rawValue.contains("_female_") ? "female" : "male")-ref.wav"]
         case .voxcpm2 where speaker.language == .english:
             names.append("voxcpm2-\(speaker.rawValue.contains("_female_") ? "female" : "male")-ref.wav")
@@ -388,7 +394,9 @@ final class VoiceProcess {
             self.closeProcess()
         }
         timeout = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: work)
+        // PyTorch needs about 15 seconds to load a cloning model, and longer on a busy Mac.
+        let limit: TimeInterval = backend.clonesReference && !ready ? 60 : 20
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit, execute: work)
     }
 
     func cancel(interruptImmediately: Bool = false) {

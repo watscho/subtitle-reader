@@ -64,3 +64,5 @@ for line in sys.stdin:
                 self.assertEqual(measure.command(backend)[3:5], [str(bootstrap), str(resources / 'experimental_worker.py')])
             for backend in ('qwen', 'qwen-design', 'kokoro', 'silero', 'piper', 'macos'):
                 self.assertNotIn(str(bootstrap), measure.command(backend))
+            for backend in ('xtts-v2', 'f5-tts-ru', 'espeech'):
+                self.assertEqual(measure.command(backend)[3], str(resources / 'cloning_worker.py'))

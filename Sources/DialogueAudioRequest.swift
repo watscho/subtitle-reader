@@ -122,6 +122,11 @@ final class DialogueAudioKeys {
            value == "6a63ea1f4ea37ddd45d0958c06b518e774e1f9e72b9d8a365dfa3bc15bf9d033" {
             value = "9581b0af9a65f47c29ee27f397c1a7ef5d0dcac4fcf62b1c41292eefc50c15e9"
         }
+        // Build 134 adds XTTS-v2, F5-TTS and ESpeech. The packs from builds 125–133 install the same files.
+        if url.lastPathComponent == "install_voice_pack.sh",
+           value == "46fe81374c76632117ed4c86d071c852dfd899e326a4e3157de0383ee03be5f2" {
+            value = "ff6be5d9682e988d0531fb6963f758e08df8b3419291a127604af8d5d3c053a2"
+        }
         assets[url] = (stamp, value)
         return value
     }

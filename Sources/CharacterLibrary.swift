@@ -517,9 +517,9 @@ extension SubtitleSpeaker {
         if backend == .macos { return MacSystemVoices.genders[rawValue] }
         switch self {
         case .teraM1, .teraM5, .qwenDesignMaleRussian, .qwenDesignMaleEnglish, .voxMaleRU, .voxMale, .fishMaleRU, .fishMaleEN,
-             .aidar, .eugene, .jamie, .ryan: return .male
+             .xttsMaleRU, .f5MaleRU, .espeechMaleRU, .aidar, .eugene, .jamie, .ryan: return .male
         case .teraF1, .teraF2, .qwenDesignRussian, .qwenDesignEnglish, .voxFemaleRU, .voxFemale, .fishFemaleRU, .fishFemaleEN,
-             .kseniya, .xenia, .alex, .emma, .heart, .bella, .qwenRussian: return .female
+             .xttsFemaleRU, .f5FemaleRU, .espeechFemaleRU, .kseniya, .xenia, .alex, .emma, .heart, .bella, .qwenRussian: return .female
         default: return nil // Imported Piper voices can be assigned explicitly.
         }
     }

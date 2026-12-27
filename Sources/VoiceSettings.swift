@@ -5,9 +5,13 @@ enum VoiceBackend: String, CaseIterable {
     case qwenDesign = "qwen-design"
     case voxcpm2
     case fish = "fish-s2-pro"
-    case silero, kokoro, qwen, piper, macos
+    case silero, kokoro, qwen
+    case xtts = "xtts-v2"
+    case f5 = "f5-tts-ru"
+    case espeech
+    case piper, macos
 
-    static let downloadablePacks: [Self] = [.terattsv2, .voxcpm2, .qwenDesign, .silero, .fish, .qwen, .kokoro]
+    static let downloadablePacks: [Self] = [.terattsv2, .voxcpm2, .qwenDesign, .silero, .fish, .xtts, .f5, .espeech, .qwen, .kokoro]
 
     static func packOrder(installed: Set<Self>, language: AppLanguage) -> [Self] {
         // Keep the recommendation order within each installation group.
@@ -33,6 +37,15 @@ enum VoiceBackend: String, CaseIterable {
         case .fish:
             BilingualText("For preparing character dialogue in advance. Streams longer lines in chunks and needs 6.7 GB for the model.",
                           "Подходит, если хочешь заранее озвучить диалоги. Длинные фразы читает по частям. Модель занимает 6,7 ГБ.")
+        case .xtts:
+            BilingualText("For live Russian dialogue. Speech starts quickly and plays while the rest of the line is generated. It can mispronounce rare words. Non-commercial use only.",
+                          "Для русских диалогов прямо во время игры. Быстро начинает говорить и дочитывает реплику на ходу. В редких словах может ошибиться. Только для некоммерческого использования.")
+        case .f5:
+            BilingualText("For recording Russian lines in advance. Reads clearly and places word stress automatically. Each phrase takes a few seconds to prepare. Non-commercial use only.",
+                          "Для озвучки русских реплик заранее. Читает разборчиво и сам расставляет ударения. Каждую фразу готовит несколько секунд. Только для некоммерческого использования.")
+        case .espeech:
+            BilingualText("Another option for recording Russian lines in advance. Works like F5-TTS with a different delivery, so compare their samples before downloading.",
+                          "Ещё один вариант для озвучки русских реплик заранее. Работает как F5-TTS, но звучит иначе. Сравни их примеры до загрузки.")
         case .qwen:
             BilingualText("For Russian narration with one female voice. The delivery changes for calm, tense or sharp lines.",
                           "Для чтения русского текста одним женским голосом. В зависимости от реплики голос звучит спокойно, напряжённо или резко.")
@@ -42,6 +55,9 @@ enum VoiceBackend: String, CaseIterable {
         case .piper, .macos: nil
         }
     }
+
+    /// PyTorch voices that follow a bundled reference clip.
+    var clonesReference: Bool { self == .xtts || self == .f5 || self == .espeech }
 
     var supportsVoiceDirection: Bool { self == .qwenDesign || self == .voxcpm2 }
 
@@ -54,6 +70,9 @@ enum VoiceBackend: String, CaseIterable {
         case .qwenDesign: "VoiceDesign 1.7B"
         case .voxcpm2: "VoxCPM2"
         case .fish: "Fish Audio S2 Pro"
+        case .xtts: "XTTS-v2"
+        case .f5: "F5-TTS Russian"
+        case .espeech: "ESpeech"
         case .piper: "Piper"
         case .macos: "macOS"
         }
@@ -70,6 +89,8 @@ enum VoiceBackend: String, CaseIterable {
         case .qwen: return ui.text("2 GB", "2 ГБ")
         case .qwenDesign, .voxcpm2: return ui.text("2.3 GB", "2,3 ГБ")
         case .fish: return ui.text("6.7 GB", "6,7 ГБ")
+        case .xtts, .f5: return ui.text("1.9 GB", "1,9 ГБ")
+        case .espeech: return ui.text("3.3 GB", "3,3 ГБ")
         case .piper, .macos: return nil
         }
     }
@@ -88,6 +109,7 @@ enum VoiceBackend: String, CaseIterable {
             case .terattsv2: voices = ui.text("4 Russian voices", "4 русских голоса")
             case .kokoro: voices = ui.text("2 English voices", "2 английских голоса")
             case .qwen: voices = ui.text("1 Russian voice", "1 русский голос")
+            case .xtts, .f5, .espeech: voices = ui.text("2 Russian voices", "2 русских голоса")
             default: voices = ui.text("2 Russian · 2 English", "2 русских · 2 английских")
             }
         }
@@ -191,6 +213,13 @@ struct SubtitleSpeaker: Hashable {
     static let fishFemaleEN = Self(rawValue: "fish_female_en", title: "Fish S2 Pro · Female (EN)", language: .english, backend: .fish)
     static let fishMaleEN = Self(rawValue: "fish_male_en", title: "Fish S2 Pro · Male (EN)", language: .english, backend: .fish)
 
+    static let xttsFemaleRU = Self(rawValue: "xtts_female_ru", title: "XTTS-v2 · Женский (RU)", language: .russian, backend: .xtts)
+    static let xttsMaleRU = Self(rawValue: "xtts_male_ru", title: "XTTS-v2 · Мужской (RU)", language: .russian, backend: .xtts)
+    static let f5FemaleRU = Self(rawValue: "f5_female_ru", title: "F5-TTS · Женский (RU)", language: .russian, backend: .f5)
+    static let f5MaleRU = Self(rawValue: "f5_male_ru", title: "F5-TTS · Мужской (RU)", language: .russian, backend: .f5)
+    static let espeechFemaleRU = Self(rawValue: "espeech_female_ru", title: "ESpeech · Женский (RU)", language: .russian, backend: .espeech)
+    static let espeechMaleRU = Self(rawValue: "espeech_male_ru", title: "ESpeech · Мужской (RU)", language: .russian, backend: .espeech)
+
     var naturalPlaybackRate: Double {
         // Match the tempo of the two unaccelerated English VoxCPM2 listening samples.
         switch self {
@@ -205,7 +234,8 @@ struct SubtitleSpeaker: Hashable {
                                    .voxFemaleRU, .voxMaleRU, .voxFemale, .voxMale,
                                    .fishFemaleRU, .fishMaleRU, .fishFemaleEN, .fishMaleEN,
                                    .kseniya, .xenia, .aidar, .eugene, .alex, .jamie, .emma, .ryan,
-                                   .heart, .bella, .qwenRussian]
+                                   .heart, .bella, .qwenRussian,
+                                   .xttsFemaleRU, .xttsMaleRU, .f5FemaleRU, .f5MaleRU, .espeechFemaleRU, .espeechMaleRU]
 }
 
 enum VoiceSpeedProfile {

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Three more Russian voice packs with a female and a male voice each: XTTS-v2, F5-TTS Russian and ESpeech. Listen to the samples and read a short description of each pack before downloading. XTTS-v2 starts speaking in about 0.2 seconds and suits live dialogue. F5-TTS and ESpeech need a few seconds per phrase and suit recording lines in advance. XTTS-v2 and F5-TTS Russian are for non-commercial use only. [Measurements](docs/research/gta-voices-dec15.md#app-integration-in-build-134)
+
+- Downloads for these packs continue from the same point after a dropped connection. Existing recordings and installed packs stay in place.
+
 ## [1.7.8](https://github.com/watscho/subtitle-reader/releases/tag/v1.7.8) · 2026-12-25
 
 Build 133 · [Download for Apple silicon](https://github.com/watscho/subtitle-reader/releases/download/v1.7.8/Subtitle-Reader.dmg) · [Installer checksum and test results](docs/progress.md#verification-results)

@@ -7,13 +7,17 @@ backend="${1:-}"
 root="${2:-}"
 operation="${3:-install}"
 if [[ -z "$root" || ( "$backend" != silero && "$backend" != terattsv2 && "$backend" != kokoro && "$backend" != qwen \
-      && "$backend" != qwen-design && "$backend" != voxcpm2 && "$backend" != fish-s2-pro && "$backend" != piper ) \
+      && "$backend" != qwen-design && "$backend" != voxcpm2 && "$backend" != fish-s2-pro && "$backend" != piper \
+      && "$backend" != xtts-v2 && "$backend" != f5-tts-ru && "$backend" != espeech ) \
       || ( "$operation" != install && "$operation" != --remove && ! ( "$backend" == silero && ( "$operation" == install-ru || "$operation" == install-en ) ) ) \
       || ( "$operation" == --remove && "$backend" == piper ) ]]; then
-    echo "Usage: $0 silero|terattsv2|kokoro|qwen|qwen-design|voxcpm2|fish-s2-pro|piper /path/to/voice-models [--remove (except Piper)]" >&2
+    echo "Usage: $0 silero|terattsv2|kokoro|qwen|qwen-design|voxcpm2|fish-s2-pro|xtts-v2|f5-tts-ru|espeech|piper /path/to/voice-models [--remove (except Piper)]" >&2
     exit 64
 fi
 resources="$(cd "$(dirname "$0")" && pwd -P)"
+# These packs speak after a reference clip and run on PyTorch through cloning_worker.py.
+cloning=false
+case "$backend" in xtts-v2|f5-tts-ru|espeech) cloning=true ;; esac
 mkdir -p "$root"
 if [[ "${4:-}" != --locked ]]; then
     exec /usr/bin/lockf -k -t 0 "$root/.$backend.lock" /bin/bash "$resources/install_voice_pack.sh" "$backend" "$root" "$operation" --locked
@@ -47,6 +51,11 @@ if [[ "$backend" == silero ]]; then
 elif [[ "$backend" == terattsv2 ]]; then
     required=()
     while read -r hash size path; do required+=("$path"); done < "$resources/terattsv2.files"
+elif [[ "$backend" == xtts-v2 ]]; then
+    required=(config.json vocab.json model.safetensors)
+elif $cloning; then
+    required=(vocab.txt model.safetensors vocos/config.yaml vocos/pytorch_model.bin teratts_ruaccent.py
+        ruaccent/nn/nn_omograph/turbo3.1/model.onnx)
 elif [[ "$backend" == kokoro ]]; then
     required=(kokoro-v1.0.int8.onnx voices-v1.0.bin)
 elif [[ "$backend" == piper ]]; then
@@ -104,6 +113,66 @@ download_verified() {
     fi
     checksum_matches "$part" "$expected" || { echo "Checksum mismatch for $url"; return 1; }
     mv -f "$part" "$path"
+}
+
+# Gigabyte files outlast a dropped connection, so keep the partial file and continue from it.
+download_large() {
+    local url="$1" path="$2" expected="$3" size="$4" completed="$5" total="$6"
+    local part="$path.part" pid bytes percent last=-1 attempt
+    if [[ -f "$path" ]] && checksum_matches "$path" "$expected"; then return; fi
+    for attempt in 1 2 3 4 5 6; do
+        bytes=$(/usr/bin/stat -f %z "$part" 2>/dev/null || echo 0)
+        (( bytes < size )) || break
+        /usr/bin/curl -q --fail --location --silent --show-error --connect-timeout 20 \
+            --speed-limit 1024 --speed-time 45 --continue-at - --output "$part" "$url" &
+        pid=$!
+        while kill -0 "$pid" 2>/dev/null; do
+            bytes=$(/usr/bin/stat -f %z "$part" 2>/dev/null || echo 0)
+            percent=$((100 * (completed + bytes) / total))
+            (( percent < 100 )) || percent=99
+            if (( percent != last )); then
+                download_percent "$percent"
+                last=$percent
+            fi
+            sleep 0.25
+        done
+        if wait "$pid"; then break; fi
+        echo "Attempt $attempt stopped at $bytes of $size bytes for $url"
+        sleep 2
+    done
+    checksum_matches "$part" "$expected" || {
+        bytes=$(/usr/bin/stat -f %z "$part" 2>/dev/null || echo 0)
+        # Keep an unfinished file for the next installation. A full-size mismatch can't be resumed.
+        (( bytes < size )) || rm -f -- "$part"
+        echo "Incomplete download or checksum mismatch for $url"
+        return 1
+    }
+    mv -f "$part" "$path"
+}
+
+cloning_weights() {
+    local pack hash size source path donor total completed=0
+    total=$(awk -v pack="$backend" '$1 == pack {n+=$3} END {print n}' "$resources/cloning.files")
+    while read -r pack hash size source path; do
+        [[ "$pack" == "$backend" ]] || continue
+        mkdir -p "$(dirname "$staging/$path")"
+        if [[ "$path" == model.pt* && -s "$staging/model.safetensors" ]]; then
+            completed=$((completed + size))
+            continue
+        fi
+        if (( size > 1000000 )) && [[ ! -f "$staging/$path" ]]; then
+            # Share the stress models and vocoder with a pack that already has the same files.
+            for donor in terattsv2 f5-tts-ru espeech; do
+                [[ "$donor" != "$backend" && -f "$root/$donor/$path" ]] || continue
+                checksum_matches "$root/$donor/$path" "$hash" || continue
+                cp -c "$root/$donor/$path" "$staging/$path" || cp "$root/$donor/$path" "$staging/$path"
+                break
+            done
+        fi
+        download_large "https://huggingface.co/$source" "$staging/$path" "$hash" "$size" "$completed" "$total"
+        completed=$((completed + size))
+    done < "$resources/cloning.files"
+    download_percent 100
 }
 
 checksum_matches() {
@@ -173,6 +242,21 @@ if [[ "$backend" == terattsv2 ]]; then
         completed=$((completed + size))
     done < "$resources/terattsv2.files"
     download_percent 100
+elif $cloning; then
+    packages=('torch==2.16.0' 'torchaudio==2.11.1' 'transformers==4.57.6' 'safetensors==0.8.0' 'soundfile==0.14.0'
+        'num2words==0.5.14')
+    if [[ "$backend" == xtts-v2 ]]; then
+        packages+=('coqui-tts==0.29.0' 'torchcodec==1.0.0')
+    else
+        packages+=('vocos==0.1.0' 'torchdiffeq==0.2.5' 'x-transformers==2.35.27' 'librosa==1.0.1' 'matplotlib==3.11.2'
+            'pydub==0.25.1' 'pypinyin==0.56.0' 'rjieba==0.2.2' 'onnxruntime==1.32.0')
+        # The upstream package also lists its web interface and training tools.
+        "$uv" --no-config pip install --python "$python" --compile-bytecode --no-deps 'f5-tts==1.2.1'
+    fi
+    # The worker runs without writing bytecode. Compiling it here keeps every later start short.
+    "$uv" --no-config pip install --python "$python" --compile-bytecode "${packages[@]}"
+    phase weights
+    cloning_weights
 elif [[ "$backend" == silero ]]; then
     "$uv" --no-config pip install --python "$python" --only-binary :all: 'torch==2.15.0'
     phase weights
@@ -268,6 +352,10 @@ else
 fi
 
 phase verifying
+if $cloning && [[ ! -s "$staging/model.safetensors" ]]; then
+    "$python" -I -B "$resources/cloning_worker.py" "$staging" "$backend" convert
+fi
+if $cloning; then rm -f -- "$staging/model.pt" "$staging/model.pth"; fi
 complete "$staging"
 if [[ "$backend" == silero ]]; then
     if [[ "$operation" == install ]]; then
@@ -278,6 +366,8 @@ if [[ "$backend" == silero ]]; then
         verify_single "$python" "$staging"
         touch "$staging/.single-language"
     fi
+elif $cloning; then
+    "$python" -I -B "$resources/cloning_worker.py" "$staging" "$backend" </dev/null >/dev/null
 elif [[ "$backend" != piper ]]; then
     "$python" -I -B "$resources/experimental_worker.py" "$staging" "$backend" </dev/null >/dev/null
 fi
