@@ -10,7 +10,7 @@ December 13, 2026 · macOS 27.2.1 (26B131) · Apple M5 Pro · 15 logical cores �
 
 Source links point to the [1.7.2 baseline](https://github.com/watscho/subtitle-reader/tree/v1.7.2) used for this audit. See [build 110](performance-build110.md) for the first fixes and [build 123](performance-build123.md) for later OCR deadlines and recovery.
 
-The signed local app was 1.7.2 (109). Its deep signature check passed. Worker tests used the packaged executables and installed voice packs. Native tests used an optimized, testable copy of the then-current `main` sources at `b94ac8e` with local changes. Two extra print calls mirrored existing timing and expiry logs in the temporary copy. Tests used isolated profiles and sample data. No app or installer files changed.
+The signed local app was 1.7.2 (109). Its deep signature check passed. Worker tests used the packaged executables and installed voice packs. Native tests used an optimized, testable copy of the then-current `main` sources at `744d5f3` with local changes. Two extra print calls mirrored existing timing and expiry logs in the temporary copy. Tests used isolated profiles and sample data. No app or installer files changed.
 
 The OCR, playback and worker tests measured separate stages. The gameplay input was recorded. There was no live PS Remote Play session, GPU trace, audio output measurement or multi-hour endurance run. The numbers below cannot be added to estimate screen-to-ear latency. Times are in milliseconds unless marked otherwise. P50 is the median and P95 uses the nearest rank. Memory is per-process physical footprint from macOS.
 

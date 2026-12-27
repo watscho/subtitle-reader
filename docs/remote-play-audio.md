@@ -20,7 +20,7 @@ The CPU figure covers drawing the test window, capturing it and running Reader i
 
 ## Capture at 5 and 8 Hz on the chase recording
 
-On December 2, we tested whether sampling more often could start speech sooner. After the main OCR comparison, we used a separate copy of the source at `4d9963b`. On the 00:24–00:44 segment, we independently marked the first appearance of each of 11 lines at 25 ms intervals. Both rates use these reference times. The earlier measurement below used its own 5 Hz sampling grid and a different capture region.
+On December 2, we tested whether sampling more often could start speech sooner. After the main OCR comparison, we used a separate copy of the source at `9aafeb2`. On the 00:24–00:44 segment, we independently marked the first appearance of each of 11 lines at 25 ms intervals. Both rates use these reference times. The earlier measurement below used its own 5 Hz sampling grid and a different capture region.
 
 | Metric on M5 Pro | 5 Hz, two runs | 8 Hz, two runs |
 | --- | ---: | ---: |

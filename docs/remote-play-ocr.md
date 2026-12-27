@@ -64,7 +64,7 @@ The main failure was a long wait in Apple Vision during overlapping dialogue. A 
 
 ### Reproduction
 
-- Source MOV SHA-256 `a69dbf022a2ce9a22f8ca59da32da1659a9062ed22725103c7811659b871bd09`, 3600 × 2338, 349.61 s. Source revision `89a9063`. Local evidence is in `test-frames/dec04-220545/` (ignored by Git).
+- Source MOV SHA-256 `a69dbf022a2ce9a22f8ca59da32da1659a9062ed22725103c7811659b871bd09`, 3600 × 2338, 349.61 s. Source revision `bb60b22`. Local evidence is in `test-frames/dec04-220545/` (ignored by Git).
 - Extract PNGs with `fps=5:start_time=0:round=up,crop=2480:400:560:1680`. The first 40 seconds start at frame 0. The second extraction uses input seek 40 s and starts at frame 200. This taller crop retains four stacked rows at 00:02.2. The earlier 2500 × 270 crop at (550, 1860) cuts off Andrea when the next caption appears.
 - The stock replay aborted in preflight with Cocoa error 256. A scratch replay skipped preflight, kept the current Remote Play recognition and speaker confirmation code, and treated failed requests as empty observations. The full pass used a **two-second diagnostic deadline per request** to get past stalled frames. Every sampled frame was submitted in order without real-time pacing. Live capture can drop frames during a stall. Its recovery path and deadlines differ.
 - In the first 200 frames the normal-deadline scratch replay and the 1.4.0 control both confirmed the same 16 lines. The first pass still took about five seconds on frame 22. Correct final text can hide substantial waits.
@@ -523,7 +523,7 @@ Eight GTA recordings from November 29 and December 1 were available on the deskt
 
 The independent test used the entire remaining recording, a nighttime chase from November 29 at 21:01:13 (`chase`). All seven unlabeled lines are legible in the source frames. Two short replies are visible for just 1.0 and 0.6 s. The file contains no network telemetry, and the scene does not establish two distinct levels of natural degradation. After the experimental code was frozen and before any of the three modes ran on the scene, the text and intervals were manually annotated on a 5 Hz grid. The 2480 × 380 region starts at (560, 1850) in a 3600 × 2338 source. All 210 frames were saved as PNG without scaling. The reference contains 145 characters and 162 frames without subtitles.
 
-Both controls were built from tag `v1.4.0` (`7e565a67dee92f2f6dacd0842fcb07cad29a8221`). The candidate, based on the same tag, could combine the current frame with one or two previous frames. Its executable had SHA-256 `db30071173ac52f8b0ee0cafd627ab3ee4e12047f7cea60f6571f661aa6dcb09`. All three modes used the same frames at 5 Hz, Russian and English in Vision, the same warm-up and a history reset. The table gives character edits in confirmed text divided by the reference length. Event counts include objectives.
+Both controls were built from tag `v1.4.0` (`3e1c1e256aeee03c66be3fb27e245aa4761fea37`). The candidate, based on the same tag, could combine the current frame with one or two previous frames. Its executable had SHA-256 `db30071173ac52f8b0ee0cafd627ab3ee4e12047f7cea60f6571f661aa6dcb09`. All three modes used the same frames at 5 Hz, Russian and English in Vision, the same warm-up and a history reset. The table gives character edits in confirmed text divided by the reference length. Event counts include objectives.
 
 | Recording and interval, s | Frames | Events / short lines | 1.4.0 off | 1.4.0 on | Candidate on |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -555,7 +555,7 @@ The new Remote Play recording from 13:35:20 runs for 4:12.53. Manual annotation 
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 1.4.0, standard OCR | 80/81 | 31/31 | 35/1917 | 264 / 288 | 0 |
 | 1.4.0, Remote Play | 80/81 | 31/31 | 35/1917 | 265 / 289 | 3 |
-| Experiment `23415e8`, Remote Play | 80/81 | 31/31 | 35/1917 | 268 / 286 | 3 |
+| Experiment `2439773`, Remote Play | 80/81 | 31/31 | 35/1917 | 268 / 286 | 3 |
 
 All three modes produced the same text, speaker name and confirmation frame for each event. The names were correct on all 80 confirmed lines. After normalizing case and whitespace, 72 lines matched character for character. There were zero extra events or duplicates in the entire clip. The agreed release threshold was a 15% relative reduction in CER. The reduction on this clip was 0%. Across this clip and the November chase, each mode had 36 edits in 2062 characters. Build 33 uses OCR 1.4.0.
 
@@ -568,7 +568,7 @@ The 1:10–1:23.2 segment was replayed separately with the modes in reverse orde
 - At **2:23**, a tourist's line was the only complete miss. It is visible from 143.508 to 143.875 s in the source MOV. In the main run, Vision recognized both name and text in one frame. The subtitle disappeared before the second observation required for confirmation. The reader confirmed Lucia's next line. A separate diagnostic used 3.2 s of the source starting at 142.1 s. Shifting the sampling grid by 100 ms at the same 5 Hz yielded two consecutive observations of the tourist. The shipping Remote Play mode then confirmed both speakers. This repeat was excluded from the final CER.
 - At **3:57**, a faint “Угу.” (“Uh-huh.”) appears below Jason's line without a speaker label of its own. OCR missed it. The annotations group lines without a new label with the preceding line. The image alone cannot establish who speaks that line.
 
-To reproduce the run, use `--paced`, tag `v1.4.0` and commit `23415e8` with identical warm-up and history resets. The FFmpeg filter was `fps=5:start_time=0,crop=2480:400:560:1680`. The TSV contains the scene under `fresh-20261202-133520`. The SHA-256 of the header and just this scene's rows is `1c34ec534bad9e668c9b3c54fbab364f706253f6aae05dc5e65076f93d420271`. A separate audio run covers 00:24–00:44 of the same recording. [Annotations](../Tests/RemotePlay/annotations.tsv) · [Time to first audio buffer](remote-play-audio.md#phone-call-and-passersby-december-2-2026)
+To reproduce the run, use `--paced`, tag `v1.4.0` and commit `2439773` with identical warm-up and history resets. The FFmpeg filter was `fps=5:start_time=0,crop=2480:400:560:1680`. The TSV contains the scene under `fresh-20261202-133520`. The SHA-256 of the header and just this scene's rows is `1c34ec534bad9e668c9b3c54fbab364f706253f6aae05dc5e65076f93d420271`. A separate audio run covers 00:24–00:44 of the same recording. [Annotations](../Tests/RemotePlay/annotations.tsv) · [Time to first audio buffer](remote-play-audio.md#phone-call-and-passersby-december-2-2026)
 
 ## Short lines, language tags and speaker changes
 
@@ -578,7 +578,7 @@ A separate synthetic sequence of 33 frames changed colored speaker labels in the
 
 ## Frame fusion experiment after 1.4.0
 
-The experimental version is preserved under the local tag `archive/remote-play-ocr2-experiment`. Commit `23415e8` freezes the candidate source before the final measurements. Instructions and per-filter results are in `Tests/RemotePlay/fusion` at that tag.
+The experimental version is preserved under the local tag `archive/remote-play-ocr2-experiment`. Commit `2439773` freezes the candidate source before the final measurements. Instructions and per-filter results are in `Tests/RemotePlay/fusion` at that tag.
 
 The 50-frame drive to Peewees contained six events and 120 reference characters. With artificial downscaling to 32% and JPEG q25, standard 1.4.0 produced 11 errors in confirmed text, Remote Play 1.4.0 produced 10 and the candidate produced 7. All three confirmed six events and produced two duplicates. With clean input the error counts were 1/1/1, and at 52% resolution they were 0/0/0. These measurements used the development scene.
 
